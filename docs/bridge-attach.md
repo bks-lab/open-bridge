@@ -1,7 +1,7 @@
 ---
 summary: "bridge-attach: the skill /bridge-attach gives a session in any repo exactly one Bridge (an attach text from Phase 0 and Phase 1, at start or later); the shortcut bin/bridge-attach adds the Bridge's hooks and memory at start, also for Codex and Copilot CLI. What each way brings, what was measured, the limits that stay."
 type: guide
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 related:
   - ../skills/bridge-attach/SKILL.md
   - ../scripts/bridge-attach.py
@@ -26,10 +26,11 @@ that starts in a repo gets the Bridge, at start or in the middle of the work.
 | 3 · automatic | not built, see [Why it is built this way](#why-it-is-built-this-way) | |
 
 The skill is the core: [`skills/bridge-attach/SKILL.md`](../skills/bridge-attach/SKILL.md) runs
-`scripts/bridge-attach.py slice` and puts its output into the session. Text that a skill puts
-into a session is conversation content, so after `/compact` the most recent skill output
-survives up to 5,000 tokens, and a skill cannot add hooks or settings to a running session.
-The shortcut exists for exactly that:
+`scripts/bridge-attach.py slice` from the repo's folder, through `bin/bridge-run`, and puts its
+output into the session. That output is conversation content: `/compact` re-attaches the
+skill's own text (up to 5,000 tokens) but summarizes the attach text with the rest of the
+conversation, and a skill cannot add hooks or settings to a running session. The shortcut
+exists for exactly that:
 
 ```bash
 cd ~/Developer/some-repo
@@ -75,11 +76,21 @@ one asks until then. A new repo folder gets the usual folder trust question once
 | Bridge memory | `--settings {"autoMemoryDirectory"}`, except inside a cmux-style terminal or when the caller passes `--settings` | the text names the memory folder | the text names the memory folder |
 | Write to the Bridge | add-dir is writable | `--add-dir <root>` makes it a writable root | `--add-dir <root>` |
 
-Measured on 2026-11-27 with Claude Code 2.1.332, codex-cli 0.172.0 and Copilot CLI 1.0.116
-(Copilot only against a local recording endpoint, no model access on the test machine), end to
-end against a generated instance of open-bridge-testbed: knowledge, a Bridge command, a log row
-written from the repo (Claude Code and Codex), the skill in a running session, the text after
-`/compact` (print mode and interactive), auto memory, and the Bridge's hooks run in its root.
+Measured with Claude Code 2.1.332, codex-cli 0.172.0 and Copilot CLI 1.0.116 (Copilot only
+against a local recording endpoint, no model access on the test machine), end to end against a
+generated instance of open-bridge-testbed placed outside any other Bridge, so that no other
+`AGENTS.md` was on the repo's parent path, and with every transcript checked for it (2026-11-28):
+
+- way 2: knowledge from the system prompt, a Bridge command through `bin/bridge-run`, a log row
+  written from the repo (only `work/log.md` changed in the Bridge, the repo stayed clean), auto
+  memory, the Bridge's SessionStart and SessionEnd hooks run in its root, the text after a real
+  `/compact` in an interactive session;
+- way 1: `/bridge-attach` in print mode, and interactively with `--add-dir` at start and with
+  `/add-dir` in the session; the session knew the root and the tag after a real `/compact`;
+- no inbox item that does not name the repo's project in any attach text, and no data of a
+  neighbour instance in any session;
+- Codex wrote a log row from the repo on 2026-11-27 (on 2026-11-28 its shell tool failed on the
+  test machine even without a Bridge).
 
 ## Why it is built this way
 
@@ -104,7 +115,12 @@ written from the repo (Claude Code and Codex), the skill in a running session, t
 - Codex lists no Bridge skills. Their SKILL.md files stay readable under the root.
 - The Bridge's log check (Stop hook) checks the Bridge's tree, not the repo's changes.
 - A running session attached with the skill (`/bridge-attach`) gets no hooks and no memory
-  setting, and its attach text is conversation content that compaction may shorten.
+  setting, and its attach text is conversation content that `/compact` summarizes.
+- With the skill, the model sometimes still runs `cd <root>` before a Bridge command (3 of 5
+  measured sessions), and the session's shell then stays in the Bridge. The shortcut's sessions
+  did not (0 of 4). A skill's `` !`command` `` would insert the text without a model step, but
+  Claude Code 2.1.332 does not run it for a skill from an added directory; it hands the command
+  to the model instead.
 - Exactly one Bridge per session. Which Bridge a workspace uses is the launcher's choice; a
   terminal app that starts agents per workspace can call `bridge-attach.py plan` and merge the
   result into its own wrapper.

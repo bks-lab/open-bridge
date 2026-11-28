@@ -237,6 +237,25 @@ def test_render_is_factual_not_imperative(tmp_path):
         assert word not in text
 
 
+def test_render_says_which_session_start_step_ran(tmp_path):
+    # only the Phase 0 state check runs against the root; Phase 1 (standing orders, config,
+    # day block) does not, and the text must not claim it did
+    root = make_bridge(tmp_path)
+    text = ba.render(root, make_repo(tmp_path / "w"))
+    assert "already ran" not in text
+    assert "Phase 1 did not run" in text
+    assert "scripts/standing-orders.py --index" in text
+    assert "Neither runs in this repo" in text
+
+
+def test_render_says_bridge_run_keeps_the_shell_in_the_repo(tmp_path):
+    # measured: without it the model ran `cd <root> && ./bin/bridge-run ...` and the session's
+    # shell stayed in the Bridge for the rest of the session
+    root = make_bridge(tmp_path)
+    text = ba.render(root, make_repo(tmp_path / "w"))
+    assert "no `cd`" in text
+
+
 def test_render_respects_max_chars(tmp_path):
     many = [{"id": f"i{n}", "state": "open", "summary": f"widget item {n} " + "x" * 300} for n in range(80)]
     root = make_bridge(tmp_path, inbox=many)
