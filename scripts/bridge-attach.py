@@ -313,12 +313,16 @@ def render(root: Path, cwd: Path, max_chars: int = DEFAULT_MAX_CHARS, tag: str |
         "this repo, the repo's own CLAUDE.md or AGENTS.md wins.",
         f"- Bridge commands (scripts/..., skills/<name>/scripts/..., and every skill step that names a "
         f"Bridge-relative path) run through {run}, which executes them in the Bridge root, "
-        f"for example `{run} python3 scripts/inbox.py list`. File tools take absolute paths under {root}.",
+        f"for example `{run} python3 scripts/inbox.py list`, with no `cd`: the session's shell stays "
+        f"in this repo. File tools take absolute paths under {root}.",
         f"- Each unit of work gets one row in the Bridge's work log, written with `{run} python3 "
         f"scripts/worklog.py --append --context {tag} --glyph <glyph> --what \"<what and why>\"`. "
         "This repo has no log of its own.",
         "- Open items go into the Bridge inbox (`scripts/inbox.py add`), not into this repo.",
-        "- Phase 0 and Phase 1 already ran for this session against the Bridge root; they do not run in this repo.",
+        f"- Of the Bridge's session start, only the Phase 0 state check ran for this attach, against its "
+        f"root (state {st} above). Phase 1 did not run: the inbox, board and log below are the part of it "
+        f"this text carries, and the standing orders are listed by `{run} python3 scripts/standing-orders.py "
+        "--index`. Neither runs in this repo.",
         "- Exactly one Bridge is attached. Other Bridge instances on this machine stay unread.",
     ]
     if mem:
