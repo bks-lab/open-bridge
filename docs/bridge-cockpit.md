@@ -2929,7 +2929,9 @@ task the view linked the row to) is no item of its own: the issue's state and
 text join the task's evidence as `tracked:` lines. The same holds for a row an
 open inbox item names (the row id at the end of its `briefing:` key, the ref of
 a triage proposal, or the issue its `closes_when` or `waits_for` probe
-watches). A task wins over an inbox item for the same ref.
+watches). A task wins over an inbox item for the same ref. An inbox item also
+carries the log rows that name its id, so a row saying it is done reaches the
+model.
 
 **Letting the verdicts take effect.** `triage.py apply [--dry-run] [--json]`
 applies the last run's verdicts, and only under your policy. Without
@@ -2978,9 +2980,16 @@ refuses it until the triage ran again. The
 cockpit runs it through `POST /api/triage/apply` (`{"dry_run": true}` only
 lists); the policy is always the config's, the page cannot send one.
 
+**The evaluation set.** `scripts/tests/fixtures/triage/eval.yaml` holds
+generic regression cases that pin the behaviour end to end, run by
+`scripts/tests/test_triage_eval.py`: a fake model answers a case only when the
+prompt carries the evidence and the guidance it needs, so a prompt or an
+evidence path that loses either fails there. Add a case when the triage gets
+something wrong; keep names invented.
+
 **Upgrading.** Opt-in: without `work.review.apply` apply changes nothing, and
 the evidence lookup needs no configuration beyond the profiles you have. The
-prompt version went up (the waiting `on` and `until`), so the
+prompt version went up (the waiting `on` and `until`, the new guidance), so the
 first run after the update rates every item once again.
 
 ### The taskboard

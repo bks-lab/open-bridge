@@ -55,8 +55,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(".bridge") / "triage.json"
-PROMPT_VERSION = 5              # 2: the level for the model an agent starts with; 3: the topic, a gist beyond the title;
-                                # 4: the person's rules, a task's waiting line; 5: on and until of a wait
+PROMPT_VERSION = 6              # 2: the level for the model an agent starts with; 3: the topic, a gist beyond the title;
+                                # 4: the person's rules, a task's waiting line; 5: on and until of a wait;
+                                # 6: the guidance the evaluation set pins (scripts/tests/fixtures/triage/eval.yaml)
 RULES_MAX = 6000                # characters of the person's rules a prompt carries; a longer file is cut
 CHUNK = 20                     # items per model call: small batches keep a small model reliable
 BUDGET_SEC = 280               # the dashboard gives a run 300 s
@@ -93,11 +94,16 @@ For every item answer:
   one of close (what it reports is resolved or answered, its condition holds, or a log row says it is done), keep,
   waiting, unclear. A task with a `waiting:` line has its next move with someone or something else (a blocker, a
   step for another person, a day it is put off until): its verdict is waiting unless the evidence shows it done.
+  A next step that names another person as the one who acts ("Alex reviews the draft") waits on that person,
+  whatever its `who` says. A report of success (a green run, passed checks, a job that finished) is information:
+  close, never keep. An old question whose answer nobody needs any more (a past figure, no current one asked for)
+  is close. A log row that says an inbox item is done or settled closes it.
 - on: for verdict waiting, whom or what it waits on in a few words, else null.
 - until: for verdict waiting, the day to look again as YYYY-MM-DD when the evidence names one, else null.
 - doer: ai when an agent can finish it alone (code, docs, analysis, config in the repositories, checks), you when
   it needs the person (a decision, an answer only they have, a meeting, a signature, anything sent to others, any
-  merge, deploy, payment or credential), either when an agent can prepare it and the person only confirms.
+  merge, deploy, payment or credential), either when an agent can prepare it and the person only confirms. Work an
+  agent can do alone (reading logs, running checks, code, docs, looking something up) is never you.
   Anything that sends, publishes, merges, deploys, pays or creates credentials is never ai.
 - effort: for doer ai or either, small (under an hour), medium (a few hours), large (more); else null.
 - level: for doer ai or either, how complex the work is for the agent, else null:
@@ -200,13 +206,21 @@ def inbox_evidence(root: Path) -> list:
             root / "work" / "inbox", actor="triage").open_items()
     except Exception:  # noqa: BLE001 - no inbox, nothing to sort
         return []
+    try:
+        b = _task()._briefing()
+        rows = b._log_rows(root)
+    except Exception:  # noqa: BLE001 - no log, no log evidence
+        rows = []
     out = []
     for i in items:
+        logged = b.task_log(rows, i.id) if rows else []
         ev = {"kind": i.kind, "gate": i.gate, "urgency": i.urgency, "created": str(i.created or ""),
               "summary": _clip(i.summary, 200), "detail": _clip(i.detail, 400), "task": i.task, "state": i.state,
               "closes_when": json.dumps(i.closes_when, ensure_ascii=False, default=str)[:200] if i.closes_when else None,
               "action": (i.action or {}).get("label") if isinstance(i.action, dict) else None,
               "events": [e.verb for e in i.events][-6:]}
+        if logged:          # a log row that names the item: "done" there closes it
+            ev["log"] = logged
         out.append({"key": f"inbox:{i.id}", "kind": "inbox", "title": _clip(i.summary, 120) or i.id, "evidence": ev,
                     "refs": inbox_refs(i), "source": i.source})
     return out
@@ -432,6 +446,8 @@ def _block(item: dict) -> str:
     for k in ("kind", "gate", "urgency", "created", "state", "task", "detail", "closes_when", "action"):
         if ev.get(k):
             lines.append(f"{k}: {ev[k]}")
+    if ev.get("log"):
+        lines.append("log: " + " | ".join(ev["log"]))
     if ev.get("events"):
         lines.append("events: " + ", ".join(ev["events"]))
     return "\n".join(lines + _tracked_lines(ev.get("tracked") or []))
@@ -455,7 +471,8 @@ def why_words(cfg: dict) -> dict:
 
 def _rules(item: dict, got: dict, words: dict | None = None) -> dict:
     """Hard rules over the model: the person's gate, a question to the person, anything outbound. `rule` names the
-    one that held (only_you, asked, outbound), None when none did; `triage.py apply` never acts on such an item."""
+    one that held (only_you, asked, outbound), None when none did; `triage.py apply` never acts on such an item.
+    A question the model closes (answered, moot) is no work of the person's, so `asked` leaves it alone."""
     words = words or WHY["en"]
     ev = item["evidence"]
     text = " ".join(str(x) for x in (item["title"], ev.get("summary"), ev.get("detail"), ev.get("next"), ev.get("headline"),
@@ -463,7 +480,8 @@ def _rules(item: dict, got: dict, words: dict | None = None) -> dict:
     if item["kind"] == "inbox" and ev.get("gate") == "only-you":
         return {**got, "doer": "you", "effort": None, "rule": "only_you",
                 "why": got.get("why") if got.get("doer") == "you" else words["only_you"]}
-    if item["kind"] == "inbox" and ev.get("kind") in ("question", "decision") and got.get("doer") == "ai":
+    if item["kind"] == "inbox" and ev.get("kind") in ("question", "decision") and got.get("doer") == "ai" \
+            and got.get("verdict") != "close":
         return {**got, "doer": "you", "effort": None, "why": words["asked"], "rule": "asked"}
     if got.get("doer") == "ai" and OUTBOUND.search(text):
         return {**got, "doer": "either", "why": words["outbound"], "rule": "outbound"} if got.get("effort") else \

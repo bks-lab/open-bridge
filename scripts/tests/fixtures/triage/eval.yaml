@@ -1,0 +1,163 @@
+# The triage's evaluation set: generic, anonymised regression cases that pin what the triage makes of a person's
+# open work, end to end (scripts/tests/test_triage_eval.py runs every case). Names are invented (Kim, Alex).
+#
+# A case sets up a Bridge (tasks, inbox items, log rows, the cockpit's view rows, a briefing profile and accounts),
+# answers the model with a fake (`model`: per key an `answer`, given only when every `when` text is in the prompt,
+# else `otherwise`), runs `triage.py run` and checks `expect`. A case with `apply` then runs `triage.py apply` under
+# that policy and checks what changed. `prompt_has` names texts the prompt must carry (the evidence or the guidance
+# a real model needs to get the case right). Where the case is pure logic the model answer does not matter.
+#
+# Keys of `expect`: per item key {verdict, doer_not, doer}; `absent` lists keys that must not be items; `once` lists
+# keys that must stand exactly once.
+cases:
+  - id: next-step-for-another-person-waits
+    about: a task whose next step names another person is waiting, even when next.who says the person
+    tasks:
+      - slug: report-draft
+        extra: "next: {what: 'Alex checks the figures and sends comments', who: me}\n"
+    model:
+      - key: task:report-draft
+        when: ["Alex checks the figures", "names another person as the one who acts"]
+        answer: {verdict: waiting, doer: you, on: Alex, reason: "Alex checks the figures"}
+        otherwise: {verdict: continue, doer: you, reason: "next step is mine"}
+    expect:
+      task:report-draft: {verdict: waiting}
+
+  - id: success-report-is-closed
+    about: a success report is information, so it closes instead of staying in the list
+    inbox:
+      - id: 20261008-0900-nightly-a1b2
+        kind: finding
+        summary: "Nightly run green: all 40 checks passed"
+    model:
+      - key: inbox:20261008-0900-nightly-a1b2
+        when: ["all 40 checks passed", "A report of success"]
+        answer: {verdict: close, doer: ai, effort: small, reason: "a green run, nothing to do"}
+        otherwise: {verdict: keep, doer: you, reason: "a finding"}
+    expect:
+      inbox:20261008-0900-nightly-a1b2: {verdict: close}
+
+  - id: agent-work-is-never-the-persons
+    about: work an agent can do alone stays with the agent, also when its text says deploy
+    tasks:
+      - slug: build-failure
+        title: "Read the deploy log and find why the build fails"
+    model:
+      - key: task:build-failure
+        when: ["Work an agent can do alone"]
+        answer: {verdict: continue, doer: ai, effort: small, reason: "logs and code in the repo"}
+        otherwise: {verdict: continue, doer: you, reason: "?"}
+    expect:
+      task:build-failure: {doer_not: you}
+
+  - id: old-cost-question-is-not-the-persons
+    about: an old cost question with no current figure is not the person's work, even as a question to them
+    inbox:
+      - id: 20260401-0900-cost-c3d4
+        kind: question
+        created: "2026-04-01T09:00"
+        summary: "What did the cloud cost in March?"
+    model:
+      - key: inbox:20260401-0900-cost-c3d4
+        when: ["What did the cloud cost in March", "An old question whose answer nobody needs"]
+        answer: {verdict: close, doer: ai, effort: small, reason: "a past figure nobody asked for since"}
+        otherwise: {verdict: keep, doer: you, reason: "a question"}
+    expect:
+      inbox:20260401-0900-cost-c3d4: {verdict: close, doer_not: you}
+
+  - id: log-row-marks-an-inbox-item-done
+    about: an inbox item that a log row marks done is closed, the log row reaching the model as evidence
+    log:
+      - "| 2026-10-08 12:00 | ✅ | ops | 20261008-0905-cert-e5f6 done: Kim renewed the certificate |"
+    inbox:
+      - id: 20261008-0905-cert-e5f6
+        kind: finding
+        summary: "The certificate expires in 5 days"
+    model:
+      - key: inbox:20261008-0905-cert-e5f6
+        when: ["Kim renewed the certificate"]
+        answer: {verdict: close, doer: ai, effort: small, reason: "the log says renewed"}
+        otherwise: {verdict: keep, doer: you, reason: "expires soon"}
+    expect:
+      inbox:20261008-0905-cert-e5f6: {verdict: close}
+
+  - id: issue-tracked-by-a-task-stands-once
+    about: a tracker issue that a task tracks stands once, as the task, with the issue's state and text in it
+    tasks:
+      - slug: export-feature
+        extra: "sync:\n  bridge_only: false\n  github: {repo: example-org/app, issues: [21]}\n"
+    view:
+      - {key: "ref:example-org/app#21", title: "Export feature", ref: "example-org/app#21", sources: [boards],
+         origin_provider: github-board}
+    github:
+      r0: {n21: {__typename: Issue, state: CLOSED, stateReason: COMPLETED, title: "Export feature",
+                 body: "Shipped with release 3, Alex confirmed."}}
+    prompt_has: ["Alex confirmed"]
+    model: []
+    expect:
+      absent: ["ref:example-org/app#21"]
+      once: ["task:export-feature"]
+
+  - id: jira-row-gets-evidence-through-its-adapter
+    about: a Jira row is judged with its state and text, read through the Jira adapter when an account is there
+    profile: "id: p\nsections:\n  - {kind: tracker, id: jira, provider: jira, account_ref: identity/accounts/jira.yaml}\n"
+    accounts:
+      jira: {base_url: "https://example.atlassian.net", email: "kim@example.com", token_ref: "keychain://example/jira"}
+    view:
+      - {key: "ref:ACME-7", title: "Export for Alex", ref: "ACME-7", sources: [jira], origin_provider: jira}
+    jira:
+      issues:
+        - key: ACME-7
+          fields: {status: {name: Done, statusCategory: {key: done}}, description: "Released on Monday."}
+    prompt_has: ["state: Done", "Released on Monday."]
+    model:
+      - key: ref:ACME-7
+        when: ["state: Done"]
+        answer: {verdict: close, doer: ai, effort: small, reason: "Done in Jira"}
+        otherwise: {verdict: keep, doer: you, reason: "open"}
+    expect:
+      ref:ACME-7: {verdict: close}
+
+  - id: apply-with-an-empty-policy-changes-nothing
+    about: without work.review.apply nothing changes, whatever the verdicts
+    tasks:
+      - {slug: old-idea}
+    inbox:
+      - {id: 20261008-0906-done-a7b8, kind: finding, summary: "Backup finished"}
+    model:
+      - key: task:old-idea
+        answer: {verdict: close, doer: ai, effort: small, reason: "moot"}
+      - key: inbox:20261008-0906-done-a7b8
+        answer: {verdict: close, doer: ai, effort: small, reason: "a success report"}
+    apply:
+      policy: null
+      expect: {changed: false, done: 0}
+
+  - id: apply-never-writes-a-tracker-item
+    about: a tracker row the triage would close becomes a proposal; no tracker command runs
+    view:
+      - {key: "ref:example-org/app#30", title: "Old bug", ref: "example-org/app#30", sources: [boards],
+         origin_provider: github-board}
+    github:
+      r0: {n30: {__typename: Issue, state: OPEN, title: "Old bug", body: "Fixed by the new parser."}}
+    model:
+      - key: ref:example-org/app#30
+        answer: {verdict: close, doer: ai, effort: small, reason: "fixed by the new parser"}
+    apply:
+      policy: {tracker: [close]}
+      expect: {done: 0, proposals: 1, tracker_commands: 0}
+
+  - id: apply-skips-what-a-person-changed-after-the-verdict
+    about: a task a person edited after the verdict is left alone, the others go ahead
+    tasks:
+      - {slug: touched}
+      - {slug: untouched}
+    model:
+      - key: task:touched
+        answer: {verdict: close, doer: ai, effort: small, reason: "done"}
+      - key: task:untouched
+        answer: {verdict: close, doer: ai, effort: small, reason: "done"}
+    apply:
+      policy: {task: [close]}
+      touch: [touched]
+      expect: {done: 1, skipped: ["task:touched"]}
