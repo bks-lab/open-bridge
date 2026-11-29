@@ -43,7 +43,7 @@ OWNER_GET = frozenset({
     "/api/timeline", "/api/usage", "/api/workers"})
 PERSON_POST = frozenset({"/api/action", "/api/ask", "/api/presence"})
 OWNER_POST = frozenset({"/api/reload", "/api/route", "/api/seen", "/api/clicks", "/api/flow/attach",
-                        "/api/triage/run"})
+                        "/api/triage/run", "/api/triage/apply"})
 
 # the tabs of a person's page, in this order; the dates stand after Today where their workspaces name calendars
 PERSON_PAGES = ("@start", "briefing", "@files", "@chat", "@settings")

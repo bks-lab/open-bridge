@@ -322,3 +322,9 @@ def _ask_dates(wanted: list, items: list, ctx) -> bool:
         if node.get("createdAt") and not items[i].get("created_at"):
             items[i]["created_at"] = node["createdAt"]
     return True
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """A board card is a GitHub issue or pull request: the github provider's lookup (a draft card has no ref)."""
+    from . import github
+    return github.lookup(refs, section, ctx)

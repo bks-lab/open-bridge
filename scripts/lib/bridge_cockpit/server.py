@@ -1976,6 +1976,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, app.actions.execute("flow_attach", body))
             elif path == "/api/triage/run":
                 app.triage.handle_post(self, body)
+            elif path == "/api/triage/apply":
+                app.triage.handle_apply(self, body)
             elif path.startswith("/api/jev/") and jev is None:
                 self.send_json(404, {"ok": False, "error": {"code": "jev_off", "message": "Jev is not installed here"}})
             elif path.startswith("/api/jev/"):

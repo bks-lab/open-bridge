@@ -132,6 +132,11 @@ work:
   #   stale_days: 21         # no activity this long and no blocker: the model may say stale
   #   skip_sections: []      # briefing section ids whose tracker rows the triage leaves out (tasks and inbox items stay), e.g. [applications]
   #   triage_rules: docs/user/sorting-rules.md   # your own sorting rules (Markdown, relative to the Bridge root) the triage applies; unset: none
+  #   apply:                 # `triage.py apply`: the last triage's verdicts take effect; unset or empty: nothing changes
+  #     inbox: [close, waiting]          # close with the reason; defer with whom and a day (a week when none)
+  #     task: [close, waiting, stale]    # task.py close; task.py wait; status backlog with "Parked: <reason>"
+  #     tracker: [close]                 # never a tracker write: an inbox proposal you answer (GitHub: to review)
+  #     # never touched: gate only-you, a hard rule's item, anything outbound, anything changed after the run
   # The models come from `models:` below: mechanical/routine first, directed/analysis for the unclear ones.
 
 # ─── Inbox ────────────────────────────────────────────────────────────

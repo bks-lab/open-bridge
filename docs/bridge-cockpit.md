@@ -2910,6 +2910,88 @@ again.
 of them reaches a prompt. The prompt version went up with the waiting line, so
 the first run after the update rates every item once again.
 
+**Evidence from any tracker.** A tracker row is judged with its state and the
+start of its text whatever tracker it comes from. Each adapter under
+`scripts/lib/briefing_providers/` offers `lookup(refs, section, ctx)`, read only
+and batched: GitHub (`github`, `github-board`, `github-work`) keeps its one
+GraphQL call for every ref, Jira asks one `key in (...)` search, Azure DevOps one
+WIQL `[System.Id] IN (...)` query through `az boards query`, GitLab one
+`glab api` call per project, Linear one GraphQL call with an alias per
+identifier. The section comes from the briefing profile the view was built
+from (its `account_ref` and `query`), so a Jira or Linear row needs that
+profile's account file. A provider whose CLI, login or account is missing, or
+that does not answer within 30 seconds, gives no evidence: the row is judged on
+itself and the run goes on.
+
+**One row per matter.** A tracker row whose ref an open task already tracks
+(its `sync.github` issues or pull requests, its `sync.ado` work items, or the
+task the view linked the row to) is no item of its own: the issue's state and
+text join the task's evidence as `tracked:` lines. The same holds for a row an
+open inbox item names (the row id at the end of its `briefing:` key, the ref of
+a triage proposal, or the issue its `closes_when` or `waits_for` probe
+watches). A task wins over an inbox item for the same ref. An inbox item also
+carries the log rows that name its id, so a row saying it is done reaches the
+model.
+
+**Letting the verdicts take effect.** `triage.py apply [--dry-run] [--json]`
+applies the last run's verdicts, and only under your policy. Without
+`work.review.apply` it changes nothing at all:
+
+```yaml
+work:
+  review:
+    apply:
+      inbox: [close, waiting]          # close: inbox close with the reason; waiting: defer with whom and a day
+      task: [close, waiting, stale]    # close: task.py close; waiting: task.py wait; stale: status backlog
+      tracker: [close]                 # never a write: a proposal you answer
+```
+
+Each list takes only the values shown; anything else is ignored. What a step
+does:
+
+- an inbox item with verdict close is closed with a note "Triage: <reason>";
+  waiting defers it with whom it waits on and the day to look again (a week
+  from today when the run named none);
+- a task with verdict close goes through `task.py close` with the reason;
+  waiting runs `task.py wait` with whom and the day (a week when none), unless
+  it waits already; stale sets `status: backlog` with a note "Parked: <reason>";
+- a tracker row with verdict close is never written by apply. It becomes an
+  inbox decision "Close with evidence: <title>" (key
+  `triage:propose-close:<ref>`, gate your-yes) that the cockpit and the briefing
+  show like any other. For a GitHub ref your yes runs the board's write path,
+  `issue_transition.py review` of github-projects-manager: the board's review
+  column with a comment, never a direct close. For Jira, Azure DevOps, GitLab and
+  Linear there is no write path here: the proposal stays a note and you close
+  the item in its tracker. A row with no tracker behind it (an application's
+  STATUS.md, a date) gets no proposal.
+
+Apply never touches: an item a hard rule gave you (the run's `rule`: gate
+only-you, a question or decision put to you, anything outbound), an inbox item
+with gate only-you, anything whose text is outbound (send, publish, merge,
+deploy, pay, credentials), a triage proposal itself, and anything a person
+changed after the run: an inbox item with an event after the run's `at`
+(reopened, deferred, noted), a STATUS.md written after it. Every step done is
+one line in `.bridge/triage-applied.jsonl` with what, why and how to undo it
+(`inbox.py reopen <id>`, `task.py reopen <slug> --as <status>`, `task.py wait
+<slug> --clear` or `--back`, `task.py status <slug> <status> --back`, `inbox.py
+drop <id>` for a proposal). `--dry-run` lists the steps and writes nothing. A
+last run from a triage older than apply names no hard rule per item, so apply
+refuses it until the triage ran again. The
+cockpit runs it through `POST /api/triage/apply` (`{"dry_run": true}` only
+lists); the policy is always the config's, the page cannot send one.
+
+**The evaluation set.** `scripts/tests/fixtures/triage/eval.yaml` holds
+generic regression cases that pin the behaviour end to end, run by
+`scripts/tests/test_triage_eval.py`: a fake model answers a case only when the
+prompt carries the evidence and the guidance it needs, so a prompt or an
+evidence path that loses either fails there. Add a case when the triage gets
+something wrong; keep names invented.
+
+**Upgrading.** Opt-in: without `work.review.apply` apply changes nothing, and
+the evidence lookup needs no configuration beyond the profiles you have. The
+prompt version went up (the waiting `on` and `until`, the new guidance), so the
+first run after the update rates every item once again.
+
 ### The taskboard
 
 A second way to see the work, beside Work and leaving Work as it is: a page that starts from the

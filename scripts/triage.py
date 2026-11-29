@@ -3,6 +3,7 @@
 """What each open task and inbox item is about, whether it can go, and who does it.
 
     triage.py run [--fresh] [--json]
+    triage.py apply [--dry-run] [--json]
 
 For every task under work/tasks/ that is not done (streams never close, so they are left out), every
 open inbox item and, with `--view`, every board, application and issue row of the cockpit's view (read
@@ -20,8 +21,18 @@ The evidence is the task check's (`task.py review`: STATUS.md, log rows, GitHub 
 inbox items) plus each inbox item's own fields. The mechanical model tier answers in batches; an item
 reaches a model only when its evidence changed or its answer is older than `work.review.max_age_days`.
 Hard rules stand over every answer: an inbox gate `only-you`, a question or decision put to the person,
-and anything outbound (send, publish, merge, deploy, pay, credentials) is the person's. Never changes a
+and anything outbound (send, publish, merge, deploy, pay, credentials) is the person's. `run` never changes a
 task or an item. The cache and the last run live in .bridge/triage.json, which the dashboard reads.
+
+A tracker row is read with its state and text through its provider's adapter (briefing_providers `evidence`:
+GitHub, Jira, Azure DevOps, GitLab, Linear); no CLI or credentials is no evidence, never a failed run. A row whose
+ref an open task (its sync block) or an open inbox item (its key or probe) already carries is no row of its own:
+its evidence joins that item's (`tracked:` lines), so a matter stands once.
+
+`apply` lets the last run's verdicts take effect under `work.review.apply` (empty by default: no change at all):
+inbox close and defer, task close, wait and park. It never touches what a hard rule gave the person, anything
+outbound or anything changed after the run, and never writes a tracker item: a close there becomes an inbox
+proposal the person answers. Every step goes to .bridge/triage-applied.jsonl with what, why and how to undo it.
 
 The person's own sorting rules (`work.review.triage_rules`: a Markdown file, relative to the Bridge root)
 go into the prompt as data the model applies, cut to RULES_MAX characters; their digest is part of the
@@ -32,6 +43,7 @@ says so in its block, by the rule Work's buckets use (briefing_view.task_who).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import importlib.util
@@ -43,8 +55,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(".bridge") / "triage.json"
-PROMPT_VERSION = 4              # 2: the level for the model an agent starts with; 3: the topic, a gist beyond the title;
-                                # 4: the person's rules, a task's waiting line
+PROMPT_VERSION = 6              # 2: the level for the model an agent starts with; 3: the topic, a gist beyond the title;
+                                # 4: the person's rules, a task's waiting line; 5: on and until of a wait;
+                                # 6: the guidance the evaluation set pins (scripts/tests/fixtures/triage/eval.yaml)
 RULES_MAX = 6000                # characters of the person's rules a prompt carries; a longer file is cut
 CHUNK = 20                     # items per model call: small batches keep a small model reliable
 BUDGET_SEC = 280               # the dashboard gives a run 300 s
@@ -58,6 +71,8 @@ EFFORTS = ("small", "medium", "large")
 TOPICS = ("decision", "reply", "research", "bug", "build", "docs", "ops", "review", "admin", "money", "meeting",
           "application", "idea")
 GIST_MAX = 90
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+PROPOSE_KEY = "triage:propose-close:"   # the inbox key of a proposal to close a tracker item (triage.py apply)
 # outbound or irreversible: never the AI's to do, whatever it answers (rules/, AGENTS.md). The words cover
 # English and German task texts; a fork that writes in another language adds its verbs here. A safety net
 # over free text, so it errs towards "yours".
@@ -79,9 +94,16 @@ For every item answer:
   one of close (what it reports is resolved or answered, its condition holds, or a log row says it is done), keep,
   waiting, unclear. A task with a `waiting:` line has its next move with someone or something else (a blocker, a
   step for another person, a day it is put off until): its verdict is waiting unless the evidence shows it done.
+  A next step that names another person as the one who acts ("Alex reviews the draft") waits on that person,
+  whatever its `who` says. A report of success (a green run, passed checks, a job that finished) is information:
+  close, never keep. An old question whose answer nobody needs any more (a past figure, no current one asked for)
+  is close. A log row that says an inbox item is done or settled closes it.
+- on: for verdict waiting, whom or what it waits on in a few words, else null.
+- until: for verdict waiting, the day to look again as YYYY-MM-DD when the evidence names one, else null.
 - doer: ai when an agent can finish it alone (code, docs, analysis, config in the repositories, checks), you when
   it needs the person (a decision, an answer only they have, a meeting, a signature, anything sent to others, any
-  merge, deploy, payment or credential), either when an agent can prepare it and the person only confirms.
+  merge, deploy, payment or credential), either when an agent can prepare it and the person only confirms. Work an
+  agent can do alone (reading logs, running checks, code, docs, looking something up) is never you.
   Anything that sends, publishes, merges, deploys, pays or creates credentials is never ai.
 - effort: for doer ai or either, small (under an hour), medium (a few hours), large (more); else null.
 - level: for doer ai or either, how complex the work is for the agent, else null:
@@ -90,7 +112,7 @@ For every item answer:
 - reason: one sentence in {language} for the verdict, naming the evidence.
 {rules}
 Answer with a JSON array only, one object per item, using the item's key:
-[{{"key": "<key>", "gist": "...", "topic": "...", "verdict": "...", "doer": "ai|you|either", "effort": "small|medium|large|null", "level": 0, "why": "...", "reason": "..."}}]
+[{{"key": "<key>", "gist": "...", "topic": "...", "verdict": "...", "doer": "ai|you|either", "effort": "small|medium|large|null", "level": 0, "why": "...", "reason": "...", "on": null, "until": null}}]
 
 Items:
 
@@ -184,48 +206,192 @@ def inbox_evidence(root: Path) -> list:
             root / "work" / "inbox", actor="triage").open_items()
     except Exception:  # noqa: BLE001 - no inbox, nothing to sort
         return []
+    try:
+        b = _task()._briefing()
+        rows = b._log_rows(root)
+    except Exception:  # noqa: BLE001 - no log, no log evidence
+        rows = []
     out = []
     for i in items:
+        logged = b.task_log(rows, i.id) if rows else []
         ev = {"kind": i.kind, "gate": i.gate, "urgency": i.urgency, "created": str(i.created or ""),
               "summary": _clip(i.summary, 200), "detail": _clip(i.detail, 400), "task": i.task, "state": i.state,
               "closes_when": json.dumps(i.closes_when, ensure_ascii=False, default=str)[:200] if i.closes_when else None,
               "action": (i.action or {}).get("label") if isinstance(i.action, dict) else None,
               "events": [e.verb for e in i.events][-6:]}
-        out.append({"key": f"inbox:{i.id}", "kind": "inbox", "title": _clip(i.summary, 120) or i.id, "evidence": ev})
+        if logged:          # a log row that names the item: "done" there closes it
+            ev["log"] = logged
+        out.append({"key": f"inbox:{i.id}", "kind": "inbox", "title": _clip(i.summary, 120) or i.id, "evidence": ev,
+                    "refs": inbox_refs(i), "source": i.source})
     return out
 
 
 GITHUB_REF = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)$")
+GITHUB_PROVIDERS = ("github", "github-board", "github-work")
+LOOKUP_SEC = 30                 # one provider's evidence lookup, all its refs together
+TRACKED_MAX = 5                 # tracker rows a task or inbox item carries as evidence
 
 
-def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = frozenset()) -> list:
-    """The rows of the cockpit's view that come from a tracker (a `ref`, no task, no inbox item): a board card, an
-    issue, an application, a date. The evidence is the row itself, the issue's state and the start of its text
-    (one GraphQL call for all), and a local STATUS.md the row links to. A missing or broken view is none.
-    A row whose every source section is in `skip` (`work.review.skip_sections`) is not judged and so keeps the
-    bucket the briefing gave it."""
+def _view_data(view: Path | None) -> tuple:
+    """(rows, profile id) of the cockpit's view.json; a missing or broken view is ([], None)."""
     try:
         data = json.loads(Path(view).read_text(encoding="utf-8")) if view else {}
         v = data.get("view", data) if isinstance(data, dict) else {}
         rows = [r for b in v.get("buckets") or [] for r in b.get("rows") or [] if isinstance(r, dict)]
+        return rows, (v.get("profile") if isinstance(v.get("profile"), str) else None)
     except (OSError, ValueError, AttributeError, TypeError):
-        return []
-    seen, picked = set(), []
+        return [], None
+
+
+def _provider(row: dict) -> str | None:
+    """Which adapter owns a row's ref: the one the view names, else GitHub for an owner/repo#n."""
+    named = row.get("origin_provider")
+    if isinstance(named, str) and named:
+        return named
+    return "github" if GITHUB_REF.match(str(row.get("ref") or "")) else None
+
+
+def _sections(root: Path, cfg: dict, pid: str | None) -> dict:
+    """{section id: section} of the briefing profile the view was built from; none when it cannot be read."""
+    try:
+        b = _task()._briefing()
+        profile = b.with_setup(b.select(root, cfg, pid), root, cfg)
+        return {b.section_id(x): x for x in profile.get("sections") or [] if isinstance(x, dict)}
+    except Exception:  # noqa: BLE001 - no profile, no account: rows are judged without evidence
+        return {}
+
+
+def _context(root: Path, cfg: dict, run, http=None, secret=None):
+    """A briefing context whose CLI calls go through `run` (the triage's runner) and that fails, never hangs:
+    a non-zero exit is the briefing's SourceError, which the evidence lookup turns into no evidence."""
+    b = _task()._briefing()
+
+    def text_run(argv, timeout=None, cwd=None):
+        done = run(list(argv), timeout=timeout or LOOKUP_SEC)
+        if getattr(done, "returncode", 1) != 0:
+            raise b.SourceError(str(getattr(done, "stderr", "") or "failed")[-200:])
+        return done.stdout or ""
+
+    kw = {"secret": secret} if secret else {}
+    return b.Context(root, cfg=cfg, run=text_run, http=http, timeout=LOOKUP_SEC, **kw)
+
+
+def tracker_evidence(root: Path, cfg: dict, rows: list, sections: dict, run, http=None, secret=None) -> dict:
+    """{ref: {state, done, merged, text}} for the rows' refs, asked through each provider's adapter
+    (briefing_providers.evidence): every GitHub ref in one call, the others one call per provider and section.
+    A provider with no lookup, no CLI or no credentials gives nothing; the rows are then judged on themselves."""
+    groups: dict = {}
     for r in rows:
+        provider = _provider(r)
+        if not provider:
+            continue
+        sid = (r.get("sources") or [None])[0]
+        key = ("github", None) if provider in GITHUB_PROVIDERS else (provider, sid)
+        groups.setdefault(key, []).append(str(r["ref"]))
+    if not groups:
+        return {}
+    _task()
+    from lib import briefing_providers
+    ctx = _context(root, cfg, run, http, secret)
+    out: dict = {}
+    for (provider, sid), refs in groups.items():
+        ctx.deadline = time.monotonic() + LOOKUP_SEC
+        out.update(briefing_providers.evidence(provider, refs, sections.get(sid) or {}, ctx))
+    return out
+
+
+def owned_refs(fm: dict) -> list:
+    """The tracker refs a task tracks itself, in the ids the briefing's rows carry: `sync.github` issues and pull
+    requests (owner/repo#n) and `sync.ado` work items (#n), the two trackers work/templates/_schema.status.yaml has."""
+    sync = fm.get("sync") if isinstance(fm.get("sync"), dict) else {}
+    gh = sync.get("github") if isinstance(sync.get("github"), dict) else {}
+    out = []
+    repo = gh.get("repo") if isinstance(gh.get("repo"), str) and "/" in gh.get("repo") else None
+    for key in ("issues", "pull_requests", "prs"):
+        for n in gh.get(key) or []:
+            if repo and str(n).lstrip("#").isdigit():
+                out.append(f"{repo}#{str(n).lstrip('#')}")
+            elif GITHUB_REF.match(str(n)):
+                out.append(str(n))
+    ado = sync.get("ado") if isinstance(sync.get("ado"), dict) else {}
+    out += [f"#{n}" for n in ado.get("work_items") or [] if str(n).isdigit()]
+    return list(dict.fromkeys(out))
+
+
+PROBE_REF_KEYS = ("gh_issue", "gh_pr")
+
+
+def inbox_refs(item) -> list:
+    """The tracker refs an inbox item names: the row id at the end of a briefing key
+    (`briefing:<profile>:<section>:<row id>`), the ref of a triage proposal (`triage:propose-close:<ref>`) and
+    the issue or pull request its closes_when or waits_for probe watches."""
+    out = []
+    key = str(getattr(item, "key", None) or "")
+    parts = key.split(":", 3)
+    if parts[0] == "briefing" and len(parts) == 4 and parts[3]:
+        out.append(parts[3])
+    if key.startswith(PROPOSE_KEY):
+        out.append(key[len(PROPOSE_KEY):])
+    for probe in (getattr(item, "closes_when", None), getattr(item, "waits_for", None)):
+        if isinstance(probe, dict):
+            out += [str(probe[k]) for k in PROBE_REF_KEYS if isinstance(probe.get(k), str)]
+    return list(dict.fromkeys(r for r in out if r))
+
+
+def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = frozenset(), owners: dict | None = None,
+                  cfg: dict | None = None, http=None, secret=None) -> tuple:
+    """The rows of the cockpit's view that come from a tracker (a `ref`): a board card, an issue, an application, a
+    date, with the issue's state and the start of its text (through its provider's adapter) and a local STATUS.md
+    the row links to. A missing or broken view is none.
+
+    Returns (items, folded). A row whose ref an open task or an open inbox item already carries (`owners`: ref ->
+    item key, from the task's sync block and the item's key or probe, or the row's own `task`) is no item of its
+    own: its evidence joins that item's (`folded`: item key -> list of {ref, title, state, text}), so a matter
+    stands once. A row whose every source section is in `skip` (`work.review.skip_sections`) is not judged and so
+    keeps the bucket the briefing gave it."""
+    rows, pid = _view_data(view)
+    owners = owners or {}
+    seen, picked, fold = set(), [], []
+    for r in rows:
+        if not r.get("ref") or not r.get("key"):
+            continue
         if skip and r.get("sources") and all(src in skip for src in r["sources"]):
             continue
-        if r.get("ref") and not r.get("task") and not r.get("inbox_id") and r.get("key") and r["key"] not in seen:
+        ref = str(r["ref"])
+        into = owners.get(ref)
+        if r.get("inbox_id"):
+            into = into or f"inbox:{r['inbox_id']}"
+        elif r.get("task"):
+            into = into or f"task:{r['task']}"
+        if into:
+            if r.get("inbox_id") and str(r["inbox_id"]) == ref:
+                continue                      # the inbox item's own row
+            if r.get("task") and into == f"task:{r['task']}" and ref == r["task"]:
+                continue                      # the task's own row
+            fold.append((into, r))
+        elif r["key"] not in seen:
             seen.add(r["key"])
             picked.append(r)
-    refs = [(m.group(1), int(m.group(2))) for r in picked if (m := GITHUB_REF.match(str(r["ref"])))]
-    states = _task().resolve_refs(refs, run, body=True) if refs else {}
+    cfg = cfg if cfg is not None else _task()._config(root)
+    sections = _sections(root, cfg, pid) if any(_provider(r) not in (None, *GITHUB_PROVIDERS)
+                                                  for r in picked + [r for _, r in fold]) else {}
+    states = tracker_evidence(root, cfg, picked + [r for _, r in fold], sections, run, http, secret)
+    folded: dict = {}
+    for into, r in fold:
+        st = states.get(str(r["ref"]))
+        if st and len(folded.setdefault(into, [])) < TRACKED_MAX and \
+                all(x["ref"] != str(r["ref"]) for x in folded[into]):
+            folded[into].append({"ref": str(r["ref"]), "title": _clip(r.get("title"), 80) or None,
+                                 "state": st.get("state"), "text": st.get("text")})
     out = []
     for r in picked:
         ev = {"ref": r["ref"], "sources": list(r.get("sources") or []), "why": list(r.get("why") or [])[:4],
               "area": r.get("area"), "priority": r.get("priority"), "due": r.get("due")}
+        if _provider(r):
+            ev["provider"] = _provider(r)
         st = states.get(str(r["ref"]))
-        if st and st.get("state") != "unknown":
-            ev.update(state=("MERGED" if st.get("merged") else st.get("state")), text=st.get("body") or None)
+        if st:
+            ev.update(state=st.get("state"), text=st.get("text") or None)
         url = str(r.get("url") or "")
         if url.endswith(".md") and "://" not in url:
             path = (root / url).resolve()
@@ -233,7 +399,12 @@ def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = fr
                 body = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), flags=re.S)
                 ev["text"] = _clip(body, 600)
         out.append({"key": r["key"], "kind": "track", "title": _clip(r.get("title"), 120) or r["key"], "evidence": ev})
-    return out
+    return out, folded
+
+
+def _tracked_lines(tracked: list) -> list:
+    return [f"tracked: {x['ref']} {x.get('state') or ''}".rstrip() + (f" \"{x['title']}\"" if x.get("title") else "")
+            + (f": {x['text']}" if x.get("text") else "") for x in tracked]
 
 
 def _task_items(root: Path, run, person: str | None = None) -> list:
@@ -253,7 +424,8 @@ def _task_items(root: Path, run, person: str | None = None) -> list:
             head, _, rest = block.partition("\n")
             block = "\n".join((head, f"waiting: on {wait['on']}" + (f", look again {wait['until']}" if wait["until"]
                                                                     else ""), rest))
-        out.append({"key": f"task:{g['slug']}", "kind": "task", "title": g["title"], "evidence": ev, "block": block})
+        out.append({"key": f"task:{g['slug']}", "kind": "task", "title": g["title"], "evidence": ev, "block": block,
+                    "refs": owned_refs(fm)})
     return out
 
 
@@ -274,9 +446,11 @@ def _block(item: dict) -> str:
     for k in ("kind", "gate", "urgency", "created", "state", "task", "detail", "closes_when", "action"):
         if ev.get(k):
             lines.append(f"{k}: {ev[k]}")
+    if ev.get("log"):
+        lines.append("log: " + " | ".join(ev["log"]))
     if ev.get("events"):
         lines.append("events: " + ", ".join(ev["events"]))
-    return "\n".join(lines)
+    return "\n".join(lines + _tracked_lines(ev.get("tracked") or []))
 
 
 # why a hard rule took the item from the AI, in the Bridge's language (rules/language-policy.md section 3:
@@ -296,19 +470,23 @@ def why_words(cfg: dict) -> dict:
 
 
 def _rules(item: dict, got: dict, words: dict | None = None) -> dict:
+    """Hard rules over the model: the person's gate, a question to the person, anything outbound. `rule` names the
+    one that held (only_you, asked, outbound), None when none did; `triage.py apply` never acts on such an item.
+    A question the model closes (answered, moot) is no work of the person's, so `asked` leaves it alone."""
     words = words or WHY["en"]
-    """Hard rules over the model: the person's gate, a question to the person, anything outbound."""
     ev = item["evidence"]
     text = " ".join(str(x) for x in (item["title"], ev.get("summary"), ev.get("detail"), ev.get("next"), ev.get("headline"),
                                      " ".join(ev.get("steps") or []), ev.get("action")) if x)
     if item["kind"] == "inbox" and ev.get("gate") == "only-you":
-        return {**got, "doer": "you", "effort": None, "why": got.get("why") if got.get("doer") == "you" else words["only_you"]}
-    if item["kind"] == "inbox" and ev.get("kind") in ("question", "decision") and got.get("doer") == "ai":
-        return {**got, "doer": "you", "effort": None, "why": words["asked"]}
+        return {**got, "doer": "you", "effort": None, "rule": "only_you",
+                "why": got.get("why") if got.get("doer") == "you" else words["only_you"]}
+    if item["kind"] == "inbox" and ev.get("kind") in ("question", "decision") and got.get("doer") == "ai" \
+            and got.get("verdict") != "close":
+        return {**got, "doer": "you", "effort": None, "why": words["asked"], "rule": "asked"}
     if got.get("doer") == "ai" and OUTBOUND.search(text):
-        return {**got, "doer": "either", "why": words["outbound"]} if got.get("effort") else \
-            {**got, "doer": "you", "why": words["outbound"]}
-    return got
+        return {**got, "doer": "either", "why": words["outbound"], "rule": "outbound"} if got.get("effort") else \
+            {**got, "doer": "you", "why": words["outbound"], "rule": "outbound"}
+    return {**got, "rule": None}
 
 
 def _clean(item: dict, raw: dict | None, model: str | None, words: dict | None = None) -> dict:
@@ -325,7 +503,9 @@ def _clean(item: dict, raw: dict | None, model: str | None, words: dict | None =
            "verdict": verdict if verdict in verdicts else "unclear",
            "doer": doer if doer in DOERS else "either",
            "effort": effort if effort in EFFORTS and doer in ("ai", "either") else None,
-           "why": _clip(raw.get("why"), 80), "reason": _clip(raw.get("reason"), 300), "model": model if raw else None}
+           "why": _clip(raw.get("why"), 80), "reason": _clip(raw.get("reason"), 300), "model": model if raw else None,
+           "on": (_clip(raw.get("on"), 60) or None) if verdict == "waiting" and raw.get("on") else None,
+           "until": str(raw["until"]) if verdict == "waiting" and DAY.fullmatch(str(raw.get("until") or "")) else None}
     got = _rules(item, got, words)
     return {**got, "level": got["level"] if got["doer"] in ("ai", "either") else None, "jev": None}
 
@@ -407,7 +587,7 @@ def _check_verdicts(root: Path) -> dict:
 
 
 def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None = None, save: bool = True,
-           jev=None, view: Path | None = None) -> dict:
+           jev=None, view: Path | None = None, http=None, secret=None) -> dict:
     t = _task()
     run = run or t.default_run
     now = now or dt.datetime.now()
@@ -417,8 +597,21 @@ def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None
     language = t._language(cfg)
     words = why_words(cfg)
     model = t.service_model(root, "triage", t.tier_model(cfg, "mechanical"))
-    items = (_task_items(root, run, _person(cfg)) + inbox_evidence(root)
-             + tracker_items(root, view, run, set(rcfg["skip_sections"])))
+    items = _task_items(root, run, _person(cfg)) + inbox_evidence(root)
+    owners = {}
+    for it in items:                       # a task's sync refs first: a task is the stronger home of a matter
+        for ref in it.get("refs") or ():
+            owners.setdefault(ref, it["key"])
+    track, folded = tracker_items(root, view, run, set(rcfg["skip_sections"]), owners, cfg, http, secret)
+    by_key = {it["key"]: it for it in items}
+    for key, tracked in folded.items():
+        it = by_key.get(key)
+        if it is None:
+            continue
+        it["evidence"] = {**it["evidence"], "tracked": tracked}
+        if it.get("block"):
+            it["block"] = "\n".join([it["block"], *_tracked_lines(tracked)])
+    items += track
     rules = person_rules(root, rcfg["triage_rules"])
     settings = json.dumps([language, model, rcfg["stale_days"], PROMPT_VERSION,
                            t.ai.load(root, "triage"), rcfg["command"],
@@ -477,6 +670,8 @@ def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None
         else:
             got, cached = _clean(it, None, None, words), False
         row = {"key": it["key"], "kind": it["kind"], "title": it["title"], **got, "cached": cached, "verdict_from": "triage"}
+        if it["kind"] == "track":       # apply turns a close into a proposal for the provider that owns the ref
+            row.update(ref=it["evidence"].get("ref"), provider=it["evidence"].get("provider"))
         slug = it["key"].split(":", 1)[1]
         if it["kind"] == "task" and slug in checked:      # the check read GitHub: its verdict stands
             c = checked[slug]
@@ -489,7 +684,7 @@ def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None
               "ai": sum(1 for x in out if x["doer"] == "ai"),
               "you": sum(1 for x in out if x["doer"] == "you"),
               "unclear": sum(1 for x in out if x["verdict"] == "unclear")}
-    result = {"items": out, "counts": counts, "cost_usd": round(cost, 6), "cost_known": cost_known, "calls": calls,
+    result = {"items": out, "counts": counts, "prompt_version": PROMPT_VERSION, "cost_usd": round(cost, 6), "cost_known": cost_known, "calls": calls,
               "model": model, "jev_calls": jev_calls, "at": now.isoformat(timespec="seconds"), "duration_sec": round(time.monotonic() - started, 1)}
     if save:
         cache["last"] = result
@@ -502,6 +697,215 @@ def last(root: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+# ---------------------------------------------------------------- apply: the verdicts take effect
+
+APPLIED = Path(".bridge") / "triage-applied.jsonl"
+#: what `work.review.apply` may name, per kind; anything else is ignored, so a typo applies nothing
+APPLY_STEPS = {"inbox": ("close", "waiting"), "task": ("close", "waiting", "stale"), "tracker": ("close",)}
+WAIT_DAYS = 7                   # an inbox item that waits without a day to look again is looked at in a week
+ISSUE_SCRIPT = "skills/github-projects-manager/scripts/issue_transition.py"
+
+
+def apply_policy(cfg: dict) -> dict:
+    """`work.review.apply`: {inbox: [close, waiting], task: [close, waiting, stale], tracker: [close]}, only the
+    values APPLY_STEPS knows; absent, empty or junk is {} and apply changes nothing."""
+    work = cfg.get("work") if isinstance(cfg.get("work"), dict) else {}
+    rv = work.get("review") if isinstance(work.get("review"), dict) else {}
+    raw = rv.get("apply") if isinstance(rv.get("apply"), dict) else {}
+    out = {}
+    for kind, allowed in APPLY_STEPS.items():
+        steps = raw.get(kind)
+        steps = [steps] if isinstance(steps, str) else steps if isinstance(steps, list) else []
+        picked = [x for x in allowed if x in steps]
+        if picked:
+            out[kind] = picked
+    return out
+
+
+def _stamp(at: str | None) -> float | None:
+    """A verdict's `at` (local time, no zone) as a timestamp; None when it cannot be read."""
+    try:
+        return dt.datetime.fromisoformat(str(at)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _event_after(events, since: float) -> bool:
+    for e in events:
+        try:
+            if dt.datetime.fromisoformat(str(e.at)).timestamp() > since:
+                return True
+        except (TypeError, ValueError):
+            return True              # an event without a readable time: changed, to be safe
+    return False
+
+
+def _q(*argv) -> str:
+    import shlex
+    return shlex.join(str(a) for a in argv)
+
+
+def _record(root: Path, step: dict, verdict_at: str) -> None:
+    path = root / APPLIED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = {"at": dt.datetime.now().isoformat(timespec="seconds"), "verdict_at": verdict_at,
+            **{k: step.get(k) for k in ("key", "action", "what", "why", "undo")}}
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def _inbox_step(root: Path, box, row: dict, since: float, today: dt.date) -> dict:
+    """What an inbox verdict does: close with the reason, or defer with whom and the day to look again. Returns the
+    step; `skipped` says why it does nothing."""
+    iid = row["key"].split(":", 1)[1]
+    step = {"key": row["key"], "action": row["verdict"], "why": row.get("reason") or row["verdict"]}
+    try:
+        it = box.get(iid)
+    except (KeyError, OSError, ValueError):
+        return {**step, "skipped": "the item is gone"}
+    text = " ".join(str(x) for x in (it.summary, it.detail, row.get("title")) if x)
+    if it.state != "open":
+        return {**step, "skipped": f"the item is {it.state} now"}
+    if it.gate == "only-you":
+        return {**step, "skipped": "gate only-you: the person's"}
+    if it.source == "triage":
+        return {**step, "skipped": "a proposal of the triage waits for the person's answer"}
+    if OUTBOUND.search(text):
+        return {**step, "skipped": "it goes out: the person's click"}
+    if _event_after(it.events, since):
+        return {**step, "skipped": "changed after the verdict"}
+    undo = _q("python3", "scripts/inbox.py", "reopen", iid)
+    if row["verdict"] == "close":
+        return {**step, "what": f"inbox close {iid}", "undo": undo,
+                "do": lambda: box.close(iid, note=f"Triage: {step['why']}")}
+    until = row.get("until") if DAY.fullmatch(str(row.get("until") or "")) else \
+        (today + dt.timedelta(days=WAIT_DAYS)).isoformat()
+    on = row.get("on") or None
+    return {**step, "what": f"inbox defer {iid} until {until}" + (f" on {on}" if on else ""), "undo": undo,
+            "do": lambda: box.event(iid, "defer", until=until, **({"waits_on": on} if on else {}))}
+
+
+def _task_step(root: Path, row: dict, since: float, today: dt.date) -> dict:
+    """What a task verdict does: task.py close, task.py wait (whom, until when) or status backlog with "Parked: ..."."""
+    t = _task()
+    slug = row["key"].split(":", 1)[1]
+    step = {"key": row["key"], "action": row["verdict"], "why": row.get("reason") or row["verdict"]}
+    path = root / "work" / "tasks" / slug / "STATUS.md"
+    if not path.is_file():
+        return {**step, "skipped": "the task is not open under work/tasks/"}
+    text = path.read_text(encoding="utf-8")
+    fm = t._briefing()._frontmatter(text)
+    nxt = fm.get("next") if isinstance(fm.get("next"), dict) else {}
+    if OUTBOUND.search(" ".join(str(x) for x in (row.get("title"), fm.get("headline"), nxt.get("what")) if x)):
+        return {**step, "skipped": "it goes out: the person's click"}
+    if int(path.stat().st_mtime) > since:
+        return {**step, "skipped": "changed after the verdict"}
+    status = str(fm.get("status") or "doing")
+    if row["verdict"] == "close":
+        return {**step, "what": f"task close {slug}",
+                "undo": _q("python3", "scripts/task.py", "reopen", slug, "--as",
+                           status if status in t.REOPEN_STATUSES else "doing"),
+                "do": lambda: t.close_task(root, slug, reason=f"Triage: {step['why']}")}
+    if row["verdict"] == "waiting":
+        until = row.get("until") if DAY.fullmatch(str(row.get("until") or "")) else \
+            (today + dt.timedelta(days=WAIT_DAYS)).isoformat()
+        if fm.get("blocked_by") and str(fm.get("quiet_until") or "") >= today.isoformat():
+            return {**step, "skipped": "it waits already"}
+        on = row.get("on") or None
+        before = {k: str(fm[k]) for k in ("blocked_by", "blocked_since", "quiet_until") if fm.get(k)}
+        undo = (_q("python3", "scripts/task.py", "wait", slug, "--back",
+                   *(["--on", before["blocked_by"]] if "blocked_by" in before else []),
+                   *(["--since", before["blocked_since"]] if "blocked_since" in before else []),
+                   *(["--until", before["quiet_until"]] if "quiet_until" in before else []))
+                if before else _q("python3", "scripts/task.py", "wait", slug, "--clear"))
+        return {**step, "what": f"task wait {slug} until {until}" + (f" on {on}" if on else ""), "undo": undo,
+                "do": lambda: t.wait_task(root, slug, until=until, on=on, today=today.isoformat())}
+    if status == "backlog":
+        return {**step, "skipped": "it is parked already"}
+    note = " ".join(f"Parked: {step['why']}".split())
+    return {**step, "what": f"task status {slug} backlog",
+            "undo": _q("python3", "scripts/task.py", "status", slug, status, "--back",
+                       "--last-updated", str(fm.get("last_updated") or today.isoformat()), "--drop-note", note),
+            "do": lambda: t.status_task(root, slug, "backlog", note=note, today=today.isoformat())}
+
+
+def _proposal(root: Path, box, row: dict) -> dict:
+    """A tracker row the triage would close: never written here. It becomes an inbox decision the person answers;
+    on a GitHub ref their yes runs the board's write path (issue_transition.py review: the review column, never a
+    direct close), on any other tracker the proposal stays a note and the person closes it there."""
+    ref = str(row.get("ref") or row["key"].split(":", 1)[1])
+    step = {"key": row["key"], "action": "propose", "why": row.get("reason") or "the evidence says it is done"}
+    key = PROPOSE_KEY + ref
+    if not row.get("provider"):
+        return {**step, "skipped": "no tracker behind the row (a local stream or a date): nothing to propose"}
+    if any(i.key == key for i in box.items() if i.state not in ("done", "dropped")):
+        return {**step, "skipped": "proposed already"}
+    github = row.get("provider") in GITHUB_PROVIDERS and GITHUB_REF.match(ref)
+    action = {"argv": ["python3", ISSUE_SCRIPT, "--root", ".", "review", ref, "--text", step["why"][:500]],
+              "label": "Move to review"} if github else None
+    summary = _clip(f"Close with evidence: {row.get('title') or ref}", 200)
+    detail = f"{ref}: {step['why']}" + ("" if github else " (no write path for this tracker: close it there)")
+
+    out = {**step, "what": f"propose closing {ref}", "undo": "python3 scripts/inbox.py drop <id of the proposal>"}
+
+    def do():
+        iid = box.add(source="triage", kind="decision", summary=summary, detail=detail, gate="your-yes",
+                      urgency="later", key=key, action=action, closer=None if action else "person")
+        out.update(undo=_q("python3", "scripts/inbox.py", "drop", iid), inbox=iid)
+    out["do"] = do
+    return out
+
+
+def apply(root: Path, *, dry_run: bool = False, run=None, today: dt.date | None = None) -> dict:
+    """The last run's verdicts under the policy of `work.review.apply`. Empty policy: nothing at all. Never: an item
+    a hard rule gave the person (`rule`), an inbox gate only-you, anything outbound, an item or task changed after
+    the run (an event after it, a STATUS.md written after it), a triage proposal itself. A tracker item is never
+    written: a close becomes a proposal (an inbox decision). Every step done goes to .bridge/triage-applied.jsonl
+    with what, why and how to undo it. `run` is unused: apply calls no command and no model."""
+    t = _task()
+    cfg = t._config(root)
+    pol = apply_policy(cfg)
+    today = today or dt.date.today()
+    got = last(root) or {}
+    verdict_at = got.get("at")
+    since = _stamp(verdict_at)
+    out = {"policy": pol, "at": verdict_at, "dry_run": dry_run, "steps": [], "proposals": []}
+    if not pol or since is None:
+        return out
+    if got.get("prompt_version") != PROMPT_VERSION:
+        # an older run names no hard rule per item: what it gave the person cannot be told apart, so nothing goes
+        out["refused"] = "the last run is from an older triage: run it again, then apply"
+        return out
+    box = t._module("inbox", ROOT / "scripts" / "inbox.py").Inbox(root / "work" / "inbox", actor="triage")
+    for row in got.get("items") or []:
+        if not isinstance(row, dict) or not isinstance(row.get("key"), str) or ":" not in row["key"]:
+            continue
+        kind = {"inbox": "inbox", "task": "task", "track": "tracker"}.get(str(row.get("kind")))
+        if kind is None or row.get("verdict") not in pol.get(kind, ()):
+            continue
+        if row.get("rule"):
+            step = {"key": row["key"], "action": row["verdict"], "why": row.get("reason"),
+                    "skipped": f"a hard rule gives it to the person ({row['rule']})"}
+        elif kind == "inbox":
+            step = _inbox_step(root, box, row, since, today)
+        elif kind == "task":
+            step = _task_step(root, row, since, today)
+        else:
+            step = _proposal(root, box, row)
+        do = step.pop("do", None)
+        step["done"] = False
+        if do and not dry_run:
+            try:
+                with contextlib.redirect_stdout(sys.stderr):
+                    do()
+                step["done"] = True
+                _record(root, step, verdict_at)
+            except Exception as exc:  # noqa: BLE001 - one step that fails never stops the others
+                step["error"] = _clip(str(exc), 200)
+        (out["proposals"] if kind == "tracker" and not step.get("skipped") else out["steps"]).append(step)
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--root", type=Path, default=ROOT)
@@ -511,7 +915,22 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="sort every open task and inbox item (cached per item)")
     r.add_argument("--fresh", action="store_true", help="ask again for every item")
     r.add_argument("--json", action="store_true")
+    a = sub.add_parser("apply", help="let the last run's verdicts take effect under work.review.apply (empty: nothing)")
+    a.add_argument("--dry-run", action="store_true", help="list the steps, change nothing")
+    a.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "apply":
+        done = apply(args.root.resolve(), dry_run=args.dry_run)
+        if args.json:
+            json.dump(done, sys.stdout, ensure_ascii=False)
+            print()
+        else:
+            for x in done["steps"] + done["proposals"]:
+                state = "done" if x["done"] else ("skip: " + x["skipped"] if x.get("skipped") else
+                                                  "error: " + x["error"] if x.get("error") else "would do")
+                print(f"{x['key']:<50} {x.get('what') or x['action']:<40} {state}")
+            print(f"policy: {json.dumps(done['policy']) if done['policy'] else 'none (work.review.apply unset): nothing changes'}")
+        return 0
     result = triage(args.root.resolve(), fresh=args.fresh, view=args.view)
     if args.json:
         json.dump(result, sys.stdout, ensure_ascii=False)

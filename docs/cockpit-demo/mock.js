@@ -2663,6 +2663,11 @@ export function createMockTransport(opts = {}) {
         wait(() => { state.triage = opts.empty ? { ...state.triage, running: null } : triageState(now()); emit('triage', state.triage) }, 3000)
         return { status: 202, ok: true, data: { ok: true, triage: state.triage }, error: null }
       }
+      if (path === '/api/triage/apply') {
+        // the demo has no policy (work.review.apply unset): apply lists nothing and changes nothing
+        return ok({ ok: true, apply: { policy: {}, at: state.triage?.last?.at ?? null, dry_run: !!body?.dry_run,
+          steps: [], proposals: [] } })
+      }
       // Jev off refuses what would call Jev; the kept order and a read-in with Haiku work without it (jev.py _asks_jev)
       const ranker = body?.ranker ?? 'jev'
       if (path.startsWith('/api/jev/') && !jev && (path !== '/api/jev/rank' || (ranker === 'jev' && (body?.force || body?.daily)))) return fail(404, 'jev_off', 'Jev is off')

@@ -106,3 +106,18 @@ def test_a_damaged_jev_order_never_breaks_the_triage(world):
     jev._pages_state(world.app).orders = {"x": "nope", "y": {"at_ms": "soon", "items": [{"key": "task:demo-task", "rank": 1}]},
                                           "z": {"at_ms": world.app.clock(), "items": ["bad", {"key": "task:demo-task", "rank": True}]}}
     assert world.app.triage.state()["items"]["task:demo-task"]["next_rank"] is None
+
+
+def test_apply_runs_triage_py_apply_and_hands_back_its_steps(world):
+    answer = {"policy": {}, "at": None, "dry_run": True, "steps": [], "proposals": []}
+    world.runner.handlers["triage.apply"] = lambda argv: ok(answer)
+    world.runner.calls.clear()
+    status, _, body = world.post("/api/triage/apply", {"dry_run": True})
+    assert status == 200 and json.loads(body)["apply"] == answer
+    argv = world.runner.of("triage.apply")[0]
+    assert argv[1].endswith("scripts/triage.py") and argv[-3:] == ["apply", "--json", "--dry-run"]
+    world.runner.calls.clear()
+    status, _, _ = world.post("/api/triage/apply", {})
+    assert status == 200 and world.runner.of("triage.apply")[0][-2:] == ["apply", "--json"]
+    assert world.post("/api/triage/apply", {"dry_run": "yes"})[0] == 400
+    assert world.post("/api/triage/apply", {"policy": {}})[0] == 400       # the policy is the config's, never the page's

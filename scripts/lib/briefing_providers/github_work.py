@@ -280,3 +280,8 @@ def _ask(wanted: list, rows: list, ctx) -> bool:
                                     "review": str(node.get("reviewDecision") or "").lower() or None,
                                     "checks": str(rollup.get("state") or "").lower() or None}
     return True
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """The rows are GitHub issues and pull requests: the github provider's lookup."""
+    return github.lookup(refs, section, ctx)

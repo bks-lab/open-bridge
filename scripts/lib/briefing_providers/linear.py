@@ -82,3 +82,31 @@ def collect(section: dict, ctx) -> list:
     nodes = ((body.get("viewer") or {}).get("assignedIssues") or body.get("issues") or {}).get("nodes") or []
     mine = not query.get("filter")
     return [normalize(n, mine=mine) for n in nodes]
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """State and description of the issues given (`TEAM-12`), one GraphQL call with an alias per identifier
+    (Linear's `issue(id:)` takes the identifier)."""
+    import json
+    import re
+    from . import found
+    ids = [r for r in refs if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-\d+", str(r))]
+    if not ids:
+        return {}
+    account = ctx.account(section)
+    if not account.get("token_ref"):
+        return {}
+    token = ctx.secret(str(account["token_ref"]))
+    parts = " ".join(f"i{n}: issue(id: {json.dumps(i)}) {{ identifier description state {{ name type }} }}"
+                     for n, i in enumerate(ids))
+    data = ctx.http("POST", str(account.get("base_url") or ENDPOINT), {"Authorization": token},
+                    {"query": "query { " + parts + " }"})
+    body = (data.get("data") if isinstance(data, dict) else None) or {}
+    out = {}
+    for n, ident in enumerate(ids):
+        node = body.get(f"i{n}")
+        if isinstance(node, dict):
+            st = node.get("state") or {}
+            out[str(node.get("identifier") or ident)] = found(st.get("name"), st.get("type") in ("completed", "canceled"),
+                                                              node.get("description"))
+    return out
