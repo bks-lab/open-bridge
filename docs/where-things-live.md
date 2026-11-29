@@ -1,7 +1,7 @@
 ---
 summary: "A question-to-location map: the question in the words somebody asks it on the left, the file that answers it on the right. CORE ships the CORE rows; an instance appends its own in work/where-things-live.md"
 type: reference
-last_updated: 2026-11-17
+last_updated: 2026-11-29
 related:
   - ../rules/knowledge-growth.md
   - structure.md
@@ -103,6 +103,7 @@ searches again.
 | Question | Where |
 |---|---|
 | Where does a new piece of knowledge belong? | [`rules/knowledge-growth.md`](../rules/knowledge-growth.md) |
+| How do I correct or update a document, and where does the change go? | [`rules/knowledge-growth.md`](../rules/knowledge-growth.md#the-tiers) for the tier, [`rules/operations.md`](../rules/operations.md#coreuser-separation) for the upstream it reaches, [`rules/language-policy.md`](../rules/language-policy.md) for the language |
 | What goes into the memory base, and where is it on disk? | [`docs/memory.md`](memory.md) |
 | Where does a task live, and what does its status mean? | [`docs/work-system.md`](work-system.md#status-semantics) |
 | What still needs me, and how does an open item get closed? | [`docs/inbox.md`](inbox.md) |
