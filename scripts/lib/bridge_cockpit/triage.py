@@ -105,7 +105,9 @@ class Triage:
         out["last"] = {"at": last.get("at"), "count": len(items), "cost_ct": _cents(last.get("cost_usd")),
                        "cost_known": bool(last.get("cost_known", True)), "calls": last.get("calls"),
                        "model": str(last.get("model") or "").replace("claude-", "") or None,
-                       "duration_sec": last.get("duration_sec")}
+                       "duration_sec": last.get("duration_sec"),
+                       # items without an answer this run (out of time, a failed call): they keep their older verdict
+                       "unanswered": int(last.get("unanswered") or 0) + int(last.get("failed") or 0)}
         return out
 
     def ranks(self) -> dict:

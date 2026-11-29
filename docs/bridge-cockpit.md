@@ -2924,8 +2924,9 @@ that does not answer within 30 seconds, gives no evidence: the row is judged on
 itself and the run goes on.
 
 **One row per matter.** A tracker row whose ref an open task already tracks
-(its `sync.github` issues or pull requests, its `sync.ado` work items, or the
-task the view linked the row to) is no item of its own: the issue's state and
+(its `sync.github` issues or pull requests, its `sync.ado` work items, the
+`issues` of its `sync.jira`, `sync.gitlab` or `sync.linear`, or the task the
+view linked the row to) is no item of its own: the issue's state and
 text join the task's evidence as `tracked:` lines. The same holds for a row an
 open inbox item names (the row id at the end of its `briefing:` key, the ref of
 a triage proposal, or the issue its `closes_when` or `waits_for` probe
@@ -2965,20 +2966,71 @@ does:
   the item in its tracker. A row with no tracker behind it (an application's
   STATUS.md, a date) gets no proposal.
 
-Apply never touches: an item a hard rule gave you (the run's `rule`: gate
-only-you, a question or decision put to you, anything outbound), an inbox item
-with gate only-you, anything whose text is outbound (send, publish, merge,
-deploy, pay, credentials), a triage proposal itself, and anything a person
-changed after the run: an inbox item with an event after the run's `at`
-(reopened, deferred, noted), a STATUS.md written after it. Every step done is
+Apply never touches an item for what it is, never for its words:
+
+- an item a hard rule gave you for what it is (the run's `rule` only_you or
+  asked: gate only-you, a question or decision put to you). The outbound rule
+  reads words ("read the deploy log"), so it takes the item from the AI's hands
+  but never stops a close or a wait;
+- an inbox item with gate only-you, a draft to be sent, and an inbox item whose
+  own action goes out (its argv sends, publishes, merges, deploys, pushes, pays
+  or makes a credential);
+- a triage proposal itself;
+- an item whose model call failed in the last run (below);
+- anything a person changed after the run: an inbox item with an event after
+  the run's `at` (reopened, deferred, noted), a task whose STATUS.md says
+  something else than when the run read it. The run records a digest of each
+  STATUS.md (`digest`, `card_fields.brief_basis`: the sha256 prefix without the
+  `brief:` block), and apply compares it. A touch or a git checkout that leaves
+  the bytes alone is no change, and neither is the cockpit's describe pass,
+  which writes only the `brief:` block. A run that kept no digest is not
+  applied to that task.
+
+Every step done is
 one line in `.bridge/triage-applied.jsonl` with what, why and how to undo it
 (`inbox.py reopen <id>`, `task.py reopen <slug> --as <status>`, `task.py wait
 <slug> --clear` or `--back`, `task.py status <slug> <status> --back`, `inbox.py
 drop <id>` for a proposal). `--dry-run` lists the steps and writes nothing. A
 last run from a triage older than apply names no hard rule per item, so apply
-refuses it until the triage ran again. The
-cockpit runs it through `POST /api/triage/apply` (`{"dry_run": true}` only
-lists); the policy is always the config's, the page cannot send one.
+refuses it until the triage ran again. Apply writes no row into `work/log.md`
+of its own; `task.py close` writes its usual one.
+
+**Apply on the page.** The triage strip carries an Apply button beside sort
+again. Its first click asks only for the dry run (`POST /api/triage/apply` with
+`{"dry_run": true}`) and lists per item what would change and why, and what
+stays as it is with the reason. A second confirm applies; Cancel leaves
+everything as it was. With no policy the strip says so and offers nothing to
+apply. The policy is always the config's, the page cannot send one.
+
+**A model call that fails.** When the model command cannot run (a missing
+binary, a thin PATH, an error), the run says so: `error` in its JSON, a line on
+stderr and a non-zero exit, which the cockpit shows as a failed pass. The items
+of that call keep their previous verdict and cache entry untouched and carry
+`failed: true`; nothing of the failed call is cached, so the next run asks
+again. Other batches of the same run keep what they answered. A bare `claude`
+command that the PATH does not find (a cockpit or a launchd job) runs the
+installed CLI the cockpit resolves (`~/.local/bin/claude` first).
+
+**Every item within the budget.** A run asks in batches of 10 (`CHUNK`), four
+side by side (`PARALLEL`), each call at most 150 s within the run's 280 s. An
+item still without an answer when the budget ends keeps its previous verdict
+and carries `unanswered: true` (apply leaves it alone); the run counts them
+(`unanswered`, also a line on stderr) and the next run asks again. What the
+mechanical tier answers `unclear` goes once more to the directed tier
+(`models.directed`, the task check's order), within the same budget; an
+`unclear` there keeps the first answer. A task check verdict of `unclear` (also
+its "no answer from the model" when it ran out of time) no longer overrides the
+triage's own verdict.
+
+**Guards over the answer.** Two contradictions are put right in code. A close
+whose reason only argues who does it ("the Bridge can fix it itself", "not on
+your list") is no close: the matter stays open (keep or continue), the doer as
+the model said; a reason that names it done or moot stands. A wait on the
+person themselves (their `cockpit.person_name`, or me or you) is no wait: it is
+their own step (continue, doer you), and apply never turns it into `task.py
+wait`. The prompt says the same, also next to the person's rules: a rule that
+says something is not theirs decides the doer, one that says it waits maps to
+waiting, only gone, outdated or done maps to close.
 
 **The evaluation set.** `scripts/tests/fixtures/triage/eval.yaml` holds
 generic regression cases that pin the behaviour end to end, run by
