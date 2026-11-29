@@ -149,7 +149,15 @@ class JournaledUpdater(TaskUpdater):
         name = _state_name(state)
         if name != self._last_state:
             self._last_state = name
-            self._journal.record("state", state=name, **self._fields)
+            # The final message is the answer (or why there is none). The journal writes it only
+            # at level content, into the content file; below that it is dropped there.
+            text = None
+            if name in ("completed", "failed", "rejected", "canceled") and message is not None:
+                try:
+                    text = get_message_text(message) or None
+                except Exception:  # noqa: BLE001, the journal never breaks an answer
+                    text = None
+            self._journal.record("state", state=name, content=text, **self._fields)
 
 
 class ClaudeAgentExecutor(AgentExecutor):

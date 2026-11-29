@@ -284,3 +284,25 @@ def test_r6_a_request_subject_never_reaches_the_events_file(jdir):
     events = _events(jdir)
     assert any(e["event"] == "received" and e["kind"] == "request" for e in events)
     assert "invite me to x" not in json.dumps(events)
+
+
+def _content(folder):
+    return [json.loads(x) for f in sorted(folder.glob("content-*.jsonl")) for x in f.read_text().splitlines()]
+
+
+def test_drill_at_level_content_question_and_answer_reach_the_content_file_only(jdir, monkeypatch):
+    monkeypatch.setenv("A2A_JOURNAL_LEVEL", "content")
+    with _client(_cfg()) as c:
+        task = _send(c).json()["result"]["task"]
+        _final(c, task["id"])
+    texts = [(x["event"], x.get("state"), x["text"]) for x in _content(jdir)]
+    assert ("received", None, QUESTION) in [(e, None, t) for e, _, t in texts]
+    assert any(e == "state" and t == ANSWER for e, _, t in texts)
+    assert ANSWER not in json.dumps(_events(jdir)) and QUESTION not in json.dumps(_events(jdir))
+
+
+def test_drill_below_content_no_wording_anywhere(jdir, monkeypatch):
+    monkeypatch.setenv("A2A_JOURNAL_LEVEL", "steps")
+    with _client(_cfg()) as c:
+        _final(c, _send(c).json()["result"]["task"]["id"])
+    assert _content(jdir) == []

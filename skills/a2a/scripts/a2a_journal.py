@@ -295,6 +295,8 @@ class Journal:
                     entry = {"v": SCHEMA_VERSION, "ts": line["ts"], "direction": direction, "peer": line["peer"],
                              "message_id": line["message_id"], "task_id": line["task_id"], "event": event,
                              "text": text[:CONTENT_MAX] if text is not None else None}
+                    if text is not None:
+                        entry["length"] = len(text)
                     if subject:
                         entry["subject"] = str(subject)[:CONTENT_MAX]
                     if text is not None and len(text) > CONTENT_MAX:
@@ -462,12 +464,40 @@ def read_events(folder: Path, since: datetime | None = None) -> list[dict]:
                 e["_t"] = parse_ts(e["ts"])
             except (ValueError, KeyError, TypeError):
                 continue
+            e["_raw"] = raw   # the exact line, for the Raw JSON of an exchange
             out.append(e)
     out.sort(key=lambda e: e["_t"])
     if since is None:
         return out
     keep = {id(e) for ex in _exchanges(out) if ex["events"][-1]["_t"] >= since for e in ex["events"]}
     return [e for e in out if id(e) in keep]
+
+
+def read_content(folder: Path) -> list[dict]:
+    """Every line of the content files (level content only), oldest first, each with its exact line."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    out = []
+    for f in sorted(folder.glob("content-????-??.jsonl")):
+        for raw in f.read_text("utf-8").splitlines():
+            try:
+                c = json.loads(raw)
+                c["_t"] = parse_ts(c["ts"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            c["_raw"] = raw
+            out.append(c)
+    out.sort(key=lambda c: c["_t"])
+    return out
+
+
+def short_id(ident: str | None) -> str | None:
+    """A uuid-like id cut to its first block for a table; anything short stays as it is."""
+    if not ident:
+        return ident
+    head = str(ident).split("-")[0]
+    return head if len(head) >= 6 and len(str(ident)) > 14 else str(ident)
 
 
 def _max_level(levels) -> str:
@@ -541,7 +571,7 @@ def _row(ex: dict, now: datetime) -> dict:
     local = next((e["local"] for e in evs if e.get("local")), {})
     tokens = [e["tokens"] for e in evs if isinstance(e.get("tokens"), (int, float))]
     return {
-        "id": ex["id"], "direction": direction, "peer": pick("peer"), "kind": kind, "subject": pick("subject"),
+        "id": ex["id"], "short_id": short_id(ex["id"]), "direction": direction, "peer": pick("peer"), "kind": kind, "subject": pick("subject"),
         "state": state or "unknown", "waiting_on": waiting, "error": error,
         "opened": first["ts"], "last_change": last["ts"],
         "message_id": pick("message_id"), "task_id": pick("task_id"), "context_id": pick("context_id"),
@@ -578,18 +608,33 @@ def overview(events: list[dict], *, now: datetime | None = None, hours: float | 
             "counts": counts, "rows": rows}
 
 
-def _chain_entry(e: dict, opened: datetime) -> dict:
-    keep = ("event", "ts", "state", "direction", "agent", "turn", "outcome", "duration_ms", "model",
-            "tokens", "input_tokens", "output_tokens", "error", "cause", "verdict", "auto", "what", "kind")
-    entry = {k: e[k] for k in keep if e.get(k) is not None}
+def _chain_entry(e: dict, opened: datetime, previous: datetime) -> dict:
+    """Every field of the event as written (the Exchange view shows them all), plus its offset from
+    the start (``at_ms``), from the step before (``delta_ms``) and on which side it happened."""
+    entry = {k: v for k, v in e.items() if not k.startswith("_") and v is not None}
     entry["level"] = e.get("level")
     entry["at_ms"] = int((e["_t"] - opened).total_seconds() * 1000)
+    entry["delta_ms"] = int((e["_t"] - previous).total_seconds() * 1000)
     entry["where"] = "me" if e.get("direction") == "in" or e.get("event") in ("prepared", "send_failed") else "peer"
     return entry
 
 
+QUESTION_EVENTS = ("prepared", "received")
+
+
+def _content_of(ex: dict, content: list[dict] | None) -> list[dict]:
+    """The content lines of one exchange: same direction, and its message id or task id."""
+    if not content:
+        return []
+    ids = {e.get("message_id") for e in ex["events"]} | {e.get("task_id") for e in ex["events"]}
+    ids.discard(None)
+    return [c for c in content if c.get("direction") == ex["direction"]
+            and (c.get("message_id") in ids or c.get("task_id") in ids)]
+
+
 def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
-             settings: Settings | None = None, direction: str | None = None) -> dict | None:
+             settings: Settings | None = None, direction: str | None = None,
+             content: list[dict] | None = None) -> dict | None:
     """One exchange as a chain of events, with the gaps a lower level leaves named as not recorded.
 
     Outbound and inbound may share a task id (a Bridge asking an agent of its own):
@@ -605,7 +650,9 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
     for ex, row in picked[:1]:
         also = [{"direction": r["direction"], "id": r["id"]} for x, r in matches if x is not ex]
         opened = ex["events"][0]["_t"]
-        chain = [_chain_entry(e, opened) for e in ex["events"]]
+        chain = [_chain_entry(e, opened, ex["events"][i - 1]["_t"] if i else opened)
+                 for i, e in enumerate(ex["events"])]
+        mine = _content_of(ex, content)
         level = row["recorded_level"]
         if row["direction"] == "in":
             has_steps = any(e.get("event") in ("turn_started", "turn_finished", "step") for e in ex["events"])
@@ -622,9 +669,58 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
         if row["waiting_on"] != "none":
             chain.append({"event": "wait", "waiting_on": row["waiting_on"], "since": row["last_change"],
                           "running_ms": int((now - ex["events"][-1]["_t"]).total_seconds() * 1000)})
+        texts = [{"role": "question" if c.get("event") in QUESTION_EVENTS else "answer", "event": c.get("event"),
+                  "ts": c.get("ts"), "text": c.get("text"), "subject": c.get("subject"),
+                  "length": c.get("length", len(c.get("text") or "")), "truncated": bool(c.get("truncated"))}
+                 for c in mine]
         return {"row": row, "chain": chain, "steps": steps, "tokens": row["tokens"],
-                "waiting_on": row["waiting_on"], "also": also, "generated": _iso(now)}
+                "waiting_on": row["waiting_on"], "also": also, "generated": _iso(now),
+                "total_ms": int((ex["events"][-1]["_t"] - opened).total_seconds() * 1000),
+                "content": texts, "content_status": "recorded" if texts else "not_recorded",
+                "content_level": level,
+                "raw": {"events": [e["_raw"] for e in ex["events"] if e.get("_raw")],
+                        "content": [c["_raw"] for c in mine if c.get("_raw")]}}
     return None
+
+
+LOG_MAX = 500
+
+
+def log(events: list[dict], *, now: datetime | None = None, hours: float | None = None, peer: str | None = None,
+        direction: str | None = None, event: str | None = None, q: str | None = None, limit: int = LOG_MAX,
+        settings: Settings | None = None) -> dict:
+    """Every event as written, newest first, each with the exchange it belongs to (``xid``).
+
+    Filters: direction, peer, event type, and ``q`` as a substring of any id. The list is
+    cut at ``limit``; ``total`` says how many matched.
+    """
+    now = now or datetime.now(timezone.utc)
+    s = settings or Settings()
+    xid = {}
+    for ex in _exchanges(events):
+        for e in ex["events"]:
+            xid[id(e)] = ex["id"]
+    cutoff = now - timedelta(hours=hours) if hours else None
+    needle = (q or "").strip().lower()
+    keys = ("message_id", "task_id", "context_id", "trace_id", "ref")
+    rows = []
+    for e in reversed(events):
+        if cutoff and e["_t"] < cutoff:
+            continue
+        if direction and e.get("direction") != direction:
+            continue
+        if peer and e.get("peer") != peer:
+            continue
+        if event and e.get("event") != event:
+            continue
+        if needle and not any(needle in str(e.get(k) or "").lower() for k in keys):
+            continue
+        row = {k: v for k, v in e.items() if not k.startswith("_")}
+        row["xid"] = xid.get(id(e))
+        rows.append(row)
+    return {"generated": _iso(now), "hours": hours, "level": s.level, "total": len(rows),
+            "rows": rows[:max(1, int(limit))], "event_types": sorted(EVENTS),
+            "peers": sorted({str(e.get("peer")) for e in events if e.get("peer")})}
 
 
 def health(events: list[dict], *, now: datetime | None = None, hours: float | None = None,
@@ -674,7 +770,7 @@ def health(events: list[dict], *, now: datetime | None = None, hours: float | No
 def plain(obj):
     """A view as JSON can carry it: the parsed timestamps the query keeps on each event left out."""
     if isinstance(obj, dict):
-        return {k: plain(v) for k, v in obj.items() if k != "_t"}
+        return {k: plain(v) for k, v in obj.items() if not str(k).startswith("_")}
     if isinstance(obj, list):
         return [plain(v) for v in obj]
     return obj
@@ -693,12 +789,17 @@ def _print_rows(view: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="a2a_journal", description="Read the A2A journal of this Bridge.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("list", "health"):
+    for name in ("list", "health", "log"):
         q = sub.add_parser(name)
         q.add_argument("--hours", type=float, default=48)
         q.add_argument("--peer")
         q.add_argument("--json", action="store_true")
         q.add_argument("--dir", type=Path)
+        if name == "log":
+            q.add_argument("--direction", choices=["in", "out"])
+            q.add_argument("--event", choices=sorted(EVENTS))
+            q.add_argument("--q", help="a substring of any id")
+            q.add_argument("--limit", type=int, default=LOG_MAX)
     sh = sub.add_parser("show")
     sh.add_argument("id")
     sh.add_argument("--direction", choices=["in", "out"])
@@ -717,7 +818,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"removed {Journal(settings).prune(now=now)} line(s)")
         return 0
     if args.cmd == "show":
-        found = exchange(read_events(settings.dir), args.id, now=now, settings=settings, direction=args.direction)
+        found = exchange(read_events(settings.dir), args.id, now=now, settings=settings, direction=args.direction,
+                         content=read_content(settings.dir))
         if found is None:
             print(json.dumps({"error": "not_found", "id": args.id}) if args.json else f"no exchange {args.id}")
             return 1
@@ -731,6 +833,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     since = now - timedelta(hours=args.hours) if args.hours else None
     events = read_events(settings.dir, since=since)
+    if args.cmd == "log":
+        view = log(events, now=now, hours=args.hours, peer=args.peer, direction=args.direction, event=args.event,
+                   q=args.q, limit=args.limit, settings=settings)
+        if args.json:
+            print(json.dumps(plain(view), ensure_ascii=False))
+        else:
+            for r in view["rows"]:
+                ids = " ".join(f"{k}={r[k]}" for k in ("message_id", "task_id", "trace_id") if r.get(k))
+                print(f"{r['ts']}  {r['direction']:<3} {str(r.get('peer') or '(anonymous)'):<14} {r['event']:<18} "
+                      f"{r.get('state') or r.get('error') or r.get('cause') or '':<16} {ids}")
+        return 0
     if args.cmd == "list":
         view = overview(events, now=now, hours=args.hours, peer=args.peer, settings=settings)
         if args.json:

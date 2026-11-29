@@ -129,7 +129,8 @@ def test_content_goes_to_its_own_file_and_only_at_level_content(tmp_path):
     assert "the question" not in json.dumps(lines(tmp_path))
     content = lines(tmp_path, "content-*.jsonl")
     assert content == [{"v": 1, "ts": content[0]["ts"], "direction": "out", "peer": "p",
-                        "message_id": "m-2", "task_id": None, "event": "prepared", "text": "the question"}]
+                        "message_id": "m-2", "task_id": None, "event": "prepared", "text": "the question",
+                        "length": 12}]
 
 
 def test_a_journal_failure_never_raises_into_the_caller(tmp_path, capsys):
@@ -672,3 +673,98 @@ def test_demo_a_peer_whose_card_cannot_be_read_is_journaled_as_send_failed(bridg
     assert [(e["event"], e["error"], e["stage"]) for e in events] == [("send_failed", "connection_refused", "card")]
     row = aj.overview(aj.read_events(bridge / ".bridge" / "a2a-journal"), settings=aj.Settings())["rows"][0]
     assert row["state"] == "send_failed" and row["waiting_on"] == "me" and row["reason"] == "issue#9"
+
+
+# ------------------------------------------------- drill down to the log (PR 719, round 3)
+
+def drill_story(j):
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", context_id="c-1", trace_id="a" * 32,
+             kind="question", session="s-1", reason="issue#7", content="What is the plan?", now=at(0))
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1", state="working",
+             now=at(0.025))
+    j.record("state", direction="out", peer="peer-b", task_id="k-1", state="completed",
+             content="The plan stands.", now=at(1.5))
+
+
+def test_drill_every_step_carries_all_its_fields_and_the_delta_to_the_previous(tmp_path):
+    j = journal(tmp_path, level="steps")
+    drill_story(j)
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(2), settings=j.settings)
+    first, second, third = [s for s in ex["chain"] if s["event"] in ("prepared", "accepted", "state")]
+    assert first["message_id"] == "m-1" and first["context_id"] == "c-1" and first["trace_id"] == "a" * 32
+    assert first["local"] == {"session": "s-1", "reason": "issue#7"} and first["peer"] == "peer-b"
+    assert first["ts"] == "2026-11-30T12:00:00.000Z" and first["level"] == "steps"
+    assert first["delta_ms"] == 0 and second["delta_ms"] == 1500 and third["delta_ms"] == 88500
+    assert ex["total_ms"] == 90000
+
+
+def test_drill_at_level_content_the_exchange_carries_question_and_answer(tmp_path):
+    j = journal(tmp_path, level="content")
+    drill_story(j)
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(2), settings=j.settings,
+                     content=aj.read_content(j.settings.dir))
+    assert ex["content_status"] == "recorded"
+    assert [(c["role"], c["text"], c["length"], c["truncated"]) for c in ex["content"]] == [
+        ("question", "What is the plan?", 17, False), ("answer", "The plan stands.", 16, False)]
+
+
+def test_drill_below_content_the_exchange_says_the_wording_was_not_recorded(tmp_path):
+    j = journal(tmp_path, level="steps")
+    drill_story(j)
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(2), settings=j.settings,
+                     content=aj.read_content(j.settings.dir))
+    assert ex["content"] == [] and ex["content_status"] == "not_recorded" and ex["content_level"] == "steps"
+
+
+def test_drill_raw_is_the_exact_journal_lines_of_the_exchange(tmp_path):
+    j = journal(tmp_path, level="content")
+    drill_story(j)
+    j.record("received", direction="in", peer="other", task_id="k-other", now=at(3))
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(4), settings=j.settings,
+                     content=aj.read_content(j.settings.dir))
+    file_lines = (tmp_path / "j" / "events-2026-11.jsonl").read_text().splitlines()
+    assert ex["raw"]["events"] == file_lines[:3]
+    assert len(ex["raw"]["content"]) == 2 and all(json.loads(x)["task_id"] in (None, "k-1") for x in ex["raw"]["content"])
+
+
+def test_drill_the_log_is_every_event_newest_first_with_its_exchange(tmp_path):
+    j = journal(tmp_path)
+    outbound_story(j)
+    events = aj.read_events(j.settings.dir)
+    log = aj.log(events, now=at(20), settings=j.settings)
+    assert log["total"] == 11 and len(log["rows"]) == 11
+    assert log["rows"][0]["event"] == "approval_requested" and log["rows"][0]["xid"] == "k-5"
+    prepared = [r for r in log["rows"] if r["event"] == "prepared" and r["message_id"] == "m-1"][0]
+    assert prepared["xid"] == "k-1" and prepared["direction"] == "out"
+    assert set(log["event_types"]) >= {"prepared", "accepted", "received", "send_failed"}
+    assert {r["direction"] for r in aj.log(events, now=at(20), direction="in", settings=j.settings)["rows"]} == {"in"}
+    assert {r["peer"] for r in aj.log(events, now=at(20), peer="peer-c", settings=j.settings)["rows"]} == {"peer-c"}
+    assert {r["event"] for r in aj.log(events, now=at(20), event="state", settings=j.settings)["rows"]} == {"state"}
+    found = aj.log(events, now=at(20), q="m-2", settings=j.settings)["rows"]
+    assert {r["event"] for r in found} == {"prepared", "send_failed"}
+    assert aj.log(events, now=at(20), limit=3, settings=j.settings)["rows"].__len__() == 3
+
+
+def test_drill_overview_rows_carry_a_short_id(tmp_path):
+    j = journal(tmp_path)
+    j.record("received", direction="in", peer="p", task_id="49161471-f451-4d05-b676-3cdfc8a05a3b", now=at())
+    row = aj.overview(aj.read_events(j.settings.dir), now=at(1), settings=j.settings)["rows"][0]
+    assert row["short_id"] == "49161471" and row["id"].startswith(row["short_id"])
+
+
+def test_drill_the_cli_log_takes_the_same_filters(tmp_path, capsys):
+    j = journal(tmp_path)
+    outbound_story(j)
+    assert aj.main(["log", "--json", "--hours", "100000", "--direction", "out", "--peer", "peer-c",
+                    "--event", "send_failed", "--dir", str(tmp_path / "j")]) == 0
+    rows = json.loads(capsys.readouterr().out)["rows"]
+    assert [(r["event"], r["message_id"]) for r in rows] == [("send_failed", "m-2")]
+
+
+def test_drill_ask_records_the_answer_at_level_content(bridge, monkeypatch, capsys):
+    (bridge / "bridge-config.yaml").write_text(yaml.safe_dump({"a2a": {"journal": {"level": "content"}}}))
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    a2a.main(["ask", "open", "the question"])
+    content = [json.loads(x) for f in (bridge / ".bridge" / "a2a-journal").glob("content-*.jsonl")
+               for x in f.read_text().splitlines()]
+    assert [(c["event"], c["text"]) for c in content] == [("prepared", "the question"), ("accepted", "answer")]

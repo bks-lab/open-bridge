@@ -393,8 +393,10 @@ def _send_once(card: dict, question: str, protocol: str, url: str, *, token: str
         raise A2AError(failure[1])
     task = _task_of(body.get("result") or {})
     state = _state(task)
+    # the answer's wording reaches only the content file, and only at level content
     exchange.record("accepted", message_id=message_id, task_id=task.get("id"),
-                    context_id=task.get("contextId") or context_id, state=state or None)
+                    context_id=task.get("contextId") or context_id, state=state or None,
+                    content=task_text(task) if state == "completed" else None)
     deadline = time.monotonic() + wait
     while _state(task) not in TERMINAL and task.get("id") and time.monotonic() < deadline:
         time.sleep(poll_every)
@@ -432,7 +434,8 @@ def get_task(card: dict, task_id: str, *, token: str | None, timeout: float = 60
         if exchange.journal is not None and state:
             last = known if known is not None else exchange.journal.last_state(task_id, direction="out")
             if state != last:
-                exchange.record("state", task_id=task_id, state=state)
+                exchange.record("state", task_id=task_id, state=state,
+                                content=task_text(task) if state == "completed" else None)
         return task
     return None
 
