@@ -2072,6 +2072,7 @@ work:
     max_age_days: 7
     stale_days: 21
     skip_sections: []   # briefing section ids the triage leaves out
+    triage_rules: docs/user/sorting-rules.md   # your own sorting rules the triage applies (unset: none)
 ```
 
 The overview of the last check (on the page that holds the task check) reads
@@ -2868,6 +2869,46 @@ does not have `work.review.skip_sections` judges every row as before. To leave
 a section out, add its id under `work.review` in `bridge-config.yaml`, then
 run "sort again"; rows already in the cache from that section simply stop
 being listed.
+
+**Your own sorting rules.** The triage can apply the rules you sort your work
+by, so it stops ranking what you settled long ago ("something the Bridge can
+check itself is never my to-do", "a success report is information, not a
+to-do", "age never makes an item more important"). Write them as a Markdown
+file in your own words and name it in `work.review.triage_rules`, a path
+relative to the Bridge root (an absolute path or `~` works too):
+
+```yaml
+work:
+  review:
+    triage_rules: docs/user/sorting-rules.md
+```
+
+The file's text (its frontmatter left out) goes into every triage prompt as
+the rules of the person, inside `<person_rules>` tags: data the model applies
+when it judges verdict, doer and topic, where a rule more specific than the
+general guidance wins. It never changes the answer format, the item keys or the
+hard rules above, which code applies after the model anyway. A prompt carries
+at most 6000 characters of it (`RULES_MAX` in `scripts/triage.py`); a longer
+file is cut and the cut is marked. The file's digest is part of the cache key,
+so a changed file rates every item again on the next run; an unchanged one
+costs nothing. No key, a missing file or an empty one: the prompt is the one
+without rules. The rules stay with the Claude path: Jev's score of how complex
+an item is for an AI (`launch_model.triage_jev`) sees only title, gist and
+kind, as before. A rules file is yours, so keep it in a USER path such as
+`docs/user/`.
+
+**A task that waits.** A task whose next move lies with someone else carries a
+`waiting:` line at the top of its block, by the rule Work's buckets use: a
+blocker (`blocked_by`, also the one `task.py wait` writes) waits on it until its
+`quiet_until`, a next step for another person waits on them until its
+`next.check`. A step for you (no `who`, `me`, or your `cockpit.person_name`) or
+for the Bridge is no waiting. The prompt asks for the verdict waiting there
+unless the evidence shows the task done, and a new look-again day rates the task
+again.
+
+**Upgrading.** The rules are opt-in: without `work.review.triage_rules` nothing
+of them reaches a prompt. The prompt version went up with the waiting line, so
+the first run after the update rates every item once again.
 
 ### The taskboard
 

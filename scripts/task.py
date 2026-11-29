@@ -1467,11 +1467,14 @@ def _review_cfg(cfg: dict) -> dict:
             return default
     skip = rv.get("skip_sections")
     skip = [skip] if isinstance(skip, str) else skip if isinstance(skip, list) else []
+    rules = rv.get("triage_rules")
     return {"command": rv.get("command") or DEFAULT_REVIEW_COMMAND,
             "max_age_days": number("max_age_days", DEFAULT_MAX_AGE_DAYS),
             "stale_days": number("stale_days", DEFAULT_STALE_DAYS),
             # briefing section ids whose rows the triage leaves out (triage.py); empty = every row is judged
-            "skip_sections": [str(x) for x in skip if x]}
+            "skip_sections": [str(x) for x in skip if x],
+            # the person's own sorting rules, a Markdown file the triage applies (triage.py); none = no rules
+            "triage_rules": (rules.strip() or None) if isinstance(rules, str) else None}
 
 
 def _plain(value):
