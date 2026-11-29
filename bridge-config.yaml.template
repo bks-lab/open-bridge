@@ -131,6 +131,7 @@ work:
   #   max_age_days: 7        # a cached verdict with unchanged evidence is reused this long
   #   stale_days: 21         # no activity this long and no blocker: the model may say stale
   #   skip_sections: []      # briefing section ids whose tracker rows the triage leaves out (tasks and inbox items stay), e.g. [applications]
+  #   triage_rules: docs/user/sorting-rules.md   # your own sorting rules (Markdown, relative to the Bridge root) the triage applies; unset: none
   # The models come from `models:` below: mechanical/routine first, directed/analysis for the unclear ones.
 
 # ─── Inbox ────────────────────────────────────────────────────────────
