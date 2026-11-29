@@ -196,7 +196,7 @@ const store = createStore({
   workers: { status: 'idle', data: null, error: null },
   usage: { status: 'idle', data: null, error: null, days: 7 },
   // the A2A traffic tab (views/a2a.js): GET /api/a2a/traffic for hours and peer, and one exchange when opened
-  a2a: { status: 'idle', data: null, error: null, hours: 48, peer: '', exchange: null },   // days: the range the overview page asked for (7, 30, 90)
+  a2a: { status: 'idle', data: null, error: null, hours: 48, peer: '', exchange: null, log: null },   // days: the range the overview page asked for (7, 30, 90)
   costs: { status: 'idle', data: null, error: null },   // the cloud costs per account (cloud-costs.py, read by bridge-resources.py costs)
   noise: { status: 'idle', data: null, error: null },   // the loud inbox sources and the mute rules (inbox.py stats)
   jevOrder: {},   // per page with `jev:`: { order, error, running }
@@ -1893,6 +1893,17 @@ const ctl = {
     if (now?.id !== id || now?.direction !== direction) return
     store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: res.ok ? { status: 'ok', id, direction, data: res.data.exchange, error: null }
       : { status: 'error', id, direction, data: null, error: res.error?.message ?? null } } }))
+  },
+  // the Log view: every event newest first (a2a_journal.py log); an answer for filters no longer asked for is dropped
+  loadA2ALog: async (filters = {}) => {
+    const f = { hours: 48, peer: '', direction: '', event: '', q: '', ...filters }
+    const key = JSON.stringify(f)
+    store.set(s => ({ ...s, a2a: { ...s.a2a, log: { ...(s.a2a.log ?? {}), status: s.a2a.log?.data ? 'ok' : 'loading', filters: f, key } } }))
+    const params = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]))
+    const res = await api.get(`/api/a2a/log?${new URLSearchParams(params)}`)
+    if (store.get().a2a.log?.key !== key) return
+    store.set(s => ({ ...s, a2a: { ...s.a2a, log: res.ok ? { status: 'ok', data: res.data.log, error: null, filters: f, key }
+      : { ...s.a2a.log, status: 'error', error: res.error?.message ?? null } } }))
   },
   closeA2AExchange: () => store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: null } })),
   // days: 7, 30 or 90; without it the range asked for last

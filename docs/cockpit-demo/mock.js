@@ -1745,6 +1745,17 @@ function a2aTraffic(now, peer) {
   }
 }
 
+// the Log view: every event of the invented journal, newest first, as a2a_journal.py log prints it
+function a2aLog(now, params) {
+  const rows = a2aRows(now).flatMap(r => (a2aExchange(now, r.id)?.chain ?? []).filter(st => st.ts)
+    .map(st => ({ ...st, direction: r.direction, peer: r.peer, message_id: r.message_id, task_id: r.task_id, trace_id: r.trace_id, xid: r.id })))
+    .sort((a, b) => b.ts.localeCompare(a.ts))
+    .filter(e => ['direction', 'peer', 'event'].every(k => !params.get(k) || e[k] === params.get(k)))
+    .filter(e => !params.get('q') || [e.message_id, e.task_id, e.trace_id].some(v => String(v ?? '').includes(params.get('q'))))
+  return { total: rows.length, rows, event_types: ['prepared', 'accepted', 'send_failed', 'state', 'received', 'turn_started',
+    'turn_finished', 'approval_requested', 'approval_decided'], peers: ['peer-b', 'peer-c'] }
+}
+
 function a2aExchange(now, id) {
   const r = a2aRows(now).find(x => [x.id, x.task_id, x.message_id].includes(id))
   if (!r) return null
@@ -1757,9 +1768,14 @@ function a2aExchange(now, id) {
     : [step('received', 0, { where: 'me' }), step('turn_started', 1, { where: 'me', level: 'steps', turn: 1, model: 'sonnet' }),
       step('turn_finished', 39, { where: 'me', level: 'steps', turn: 1, outcome: 'ok', model: 'sonnet', duration_ms: 38200, tokens: r.tokens }),
       ...(r.state === 'completed' ? [step('state', 40, { where: 'me', state: 'completed' })] : [step('approval_requested', 40, { where: 'me' })])]
+  chain.forEach((st, i) => { if (st.ts) st.delta_ms = i ? st.at_ms - (chain[i - 1].at_ms ?? 0) : 0 })
   if (r.waiting_on !== 'none') chain.push({ event: 'wait', waiting_on: r.waiting_on, since: r.last_change, running_ms: now - Date.parse(r.last_change) })
+  const recorded = chain.filter(st => st.ts)
   return { row: r, chain, steps: r.direction === 'in' ? 'recorded' : 'not_recorded', tokens: r.tokens, waiting_on: r.waiting_on,
-    generated: new Date(now).toISOString() }
+    generated: new Date(now).toISOString(), total_ms: recorded.length ? recorded[recorded.length - 1].at_ms : 0,
+    content_status: 'not_recorded', content_level: r.recorded_level, content: [],
+    raw: { events: recorded.map(st => JSON.stringify({ v: 1, ts: st.ts, level: st.level, event: st.event, direction: r.direction, peer: r.peer,
+      message_id: r.message_id, task_id: r.task_id, trace_id: r.trace_id, state: st.state ?? null })), content: [] } }
 }
 
 // the cloud costs (bridge-resources.py costs -> costs-view.json): invented accounts, 35 days up to today; one over
@@ -2620,6 +2636,7 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       // the A2A traffic tab: an invented journal (a2aTraffic), the shape skills/a2a/scripts/a2a_journal.py prints
       if (url.pathname === '/api/a2a/traffic') return ok({ ok: true, ...a2aTraffic(now(), url.searchParams.get('peer') || '') })
+      if (url.pathname === '/api/a2a/log') return ok({ ok: true, log: a2aLog(now(), url.searchParams) })
       if (url.pathname === '/api/a2a/exchange') {
         const found = a2aExchange(now(), url.searchParams.get('id') || '')
         return found ? ok({ ok: true, exchange: found }) : fail(404, 'not_found', 'no such exchange in the journal')

@@ -1465,6 +1465,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error_json("invalid_argument", str(error), error.field, status=400)
                 return
             self.send_json(200, {"ok": True, **data})
+        elif path == "/api/a2a/log":
+            # the Log view of the A2A traffic tab: every event newest first (`a2a_journal.py log --json`)
+            try:
+                data = app.scrub_tree(a2a_traffic.log(app.root, one("hours"), one("peer"), one("direction"),
+                                                      one("event"), one("q")))
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            self.send_json(200, {"ok": True, "log": data})
         elif path == "/api/a2a/exchange":
             # one exchange as its chain (`a2a_journal.py show <id> --json`), by task id or message id
             try:

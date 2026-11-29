@@ -126,3 +126,33 @@ def test_r11_a_bad_journal_config_is_no_500(world):
     cfg.write_text(cfg.read_text() + "a2a:\n  journal:\n    peers: [peer-b]\n", encoding="utf-8")
     status, _, body = world.request("GET", "/api/a2a/traffic", headers=world.cookie)
     assert status == 200 and json.loads(body)["warnings"]
+
+
+# ------------------------------------------------- drill down to the log (PR 719, round 3)
+
+def test_drill_the_log_endpoint_is_the_cli_log_with_its_filters(world):
+    write_story(world.root)
+    data = json.loads(world.request("GET", "/api/a2a/log?hours=48&direction=out&event=send_failed",
+                                    headers=world.cookie)[2])
+    assert data["ok"] is True and [(r["event"], r["xid"]) for r in data["log"]["rows"]] == [("send_failed", "m-2")]
+    found = json.loads(world.request("GET", "/api/a2a/log?q=k-3", headers=world.cookie)[2])["log"]["rows"]
+    assert {r["event"] for r in found} == {"received", "state"}
+
+
+@pytest.mark.parametrize("query", ["?direction=up", "?event=nonsense", "?q=" + "x" * 200, "?q=a%0Ab"])
+def test_drill_bad_log_filters_are_refused(world, query):
+    assert world.request("GET", "/api/a2a/log" + query, headers=world.cookie)[0] == 400
+
+
+def test_drill_the_exchange_carries_raw_lines_and_content_scrubbed(world):
+    j = aj.Journal(aj.load_settings(world.root, environ={"A2A_JOURNAL_LEVEL": "content"}))
+    j.record("prepared", direction="out", peer="p", message_id="m-c", content="what is new?")
+    j.record("accepted", direction="out", peer="p", message_id="m-c", task_id="k-c", state="completed",
+             content="nothing new")
+    seen = []
+    real = world.app.scrub_tree
+    world.app.scrub_tree = lambda v: (seen.append(1) if isinstance(v, dict) and "raw" in v else None) or real(v)
+    data = json.loads(world.request("GET", "/api/a2a/exchange?id=k-c", headers=world.cookie)[2])["exchange"]
+    assert [c["text"] for c in data["content"]] == ["what is new?", "nothing new"]
+    assert len(data["raw"]["events"]) == 2 and len(data["raw"]["content"]) == 2 and seen
+    assert world.request("GET", "/api/a2a/log")[0] == 401

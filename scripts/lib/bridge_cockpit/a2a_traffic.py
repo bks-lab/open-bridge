@@ -21,6 +21,8 @@ MAX_HOURS = 24 * 400
 # a peer id, or the host[:port] the journal names a URL target by (a2a.py journal_peer)
 PEER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?::[0-9]{1,5})?$")
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+# the Log view's text search: a piece of an id, no control characters
+Q_RE = re.compile(r"^[A-Za-z0-9_.:-]{0,128}$")
 
 
 class TrafficError(ValueError):
@@ -95,5 +97,25 @@ def exchange(root: Path, ident: str, direction: str = "") -> dict | None:
         raise TrafficError("direction must be in or out", "direction")
     lib = library()
     settings = lib.load_settings(root)
-    found = lib.exchange(lib.read_events(settings.dir), ident, settings=settings, direction=direction or None)
+    found = lib.exchange(lib.read_events(settings.dir), ident, settings=settings, direction=direction or None,
+                         content=lib.read_content(settings.dir))
     return lib.plain(found) if found else None
+
+
+def log(root: Path, hours_raw: str = "", peer: str = "", direction: str = "", event: str = "", q: str = "") -> dict:
+    """The Log view: every event newest first, filtered (``a2a_journal.py log --json``)."""
+    hours = hours_of(hours_raw)
+    lib = library()
+    if peer and not PEER_RE.match(peer):
+        raise TrafficError("not a peer id", "peer")
+    if direction not in ("", "in", "out"):
+        raise TrafficError("direction must be in or out", "direction")
+    if event and event not in lib.EVENTS:
+        raise TrafficError("not an event of the journal", "event")
+    if not Q_RE.match(q):
+        raise TrafficError("search for a piece of an id: letters, digits, . _ : -", "q")
+    settings = lib.load_settings(root)
+    now = datetime.now(timezone.utc)
+    events = lib.read_events(settings.dir, since=now - timedelta(hours=hours))
+    return lib.plain(lib.log(events, now=now, hours=hours, peer=peer or None, direction=direction or None,
+                             event=event or None, q=q or None, settings=settings))
