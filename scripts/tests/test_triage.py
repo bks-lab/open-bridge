@@ -23,6 +23,13 @@ from test_task_review import Fake, add, HAIKU, NOW  # noqa: E402
 import pytest  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def bare_claude(monkeypatch):
+    """The fake model command answers to the bare name `claude`; a ~/.local/bin/claude on the machine must not rename it."""
+    import lib.bridge_cockpit.quick as quick
+    monkeypatch.setattr(quick, "resolve_claude", lambda: "claude")
+
+
 @pytest.fixture()
 def repo(tmp_path):
     (tmp_path / "work").mkdir()
@@ -747,7 +754,7 @@ def test_a_thin_path_still_finds_the_installed_claude(monkeypatch, tmp_path):
     assert seen[0][0] == "/home/kim/.local/bin/claude"
     monkeypatch.setattr(t.shutil, "which", lambda name, *a, **k: "/usr/bin/claude")
     t.ask_model("claude -p --model {model}", HAIKU, "x", run, 5)
-    assert seen[1][0] == "claude"                    # on the PATH: the command stays as configured
+    assert seen[1][0] == "/home/kim/.local/bin/claude"   # a wrapper on the PATH does not win over the installed CLI
 
 
 # ---------------------------------------------------------------- every item within the budget

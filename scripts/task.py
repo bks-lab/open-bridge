@@ -1705,10 +1705,12 @@ def _installed_claude() -> str | None:
 
 def ask_model(command: str, model: str, prompt: str, run, timeout: int) -> dict:
     """One model call. Claude's JSON envelope gives cost and the models actually used; any other
-    command's plain stdout is read as the answer, cost unknown. A bare `claude` that the PATH does not find (a
-    cockpit or a launchd job with a thin PATH) runs the installed CLI the cockpit resolves."""
+    command's plain stdout is read as the answer, cost unknown. A bare `claude` always runs the CLI the cockpit
+    resolves (installed first, then PATH): inside a host app's terminal the PATH starts with that app's wrapper,
+    which can fail for nested calls, and a cockpit or launchd job may have a thin PATH. A path or another program
+    stays as written."""
     argv = [a.replace("{model}", model) for a in shlex.split(command)]
-    if argv and argv[0] == "claude" and not shutil.which("claude"):
+    if argv and argv[0] == "claude":
         argv[0] = _installed_claude() or "claude"
     done = run(argv, input=prompt, timeout=timeout)
     text, cost, used = (done.stdout or "") if done.returncode == 0 else "", None, []
