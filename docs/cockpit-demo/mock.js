@@ -1704,6 +1704,64 @@ function usageView(now, n = 7) {
       { host: 'my-workstation', ok: false, error: 'ssh: connect timed out', at: null, local: false }] }
 }
 
+// the A2A traffic tab (GET /api/a2a/traffic, /api/a2a/exchange): an invented journal of two peers, the shape
+// skills/a2a/scripts/a2a_journal.py list, health and show print. One send broke on the way (written before send),
+// one answer waits for the owner here, one question to a peer is still being worked on
+function a2aRows(now) {
+  const at = min => new Date(now - min * MIN).toISOString()
+  const row = over => ({ kind: 'question', subject: null, error: null, message_id: null, context_id: null, trace_id: null,
+    agent: null, reason: null, session: null, recorded_level: 'states', events: 2, tokens: null, ...over })
+  return [
+    row({ id: 'tsk-demo-0005', direction: 'in', peer: 'peer-b', state: 'awaiting_approval', waiting_on: 'me', task_id: 'tsk-demo-0005',
+      opened: at(12), last_change: at(11), tabs: ['inbound', 'open'], agent: 'my-agent', recorded_level: 'steps', tokens: 2300 }),
+    row({ id: 'tsk-demo-0004', direction: 'in', peer: 'peer-c', state: 'completed', waiting_on: 'none', task_id: 'tsk-demo-0004',
+      opened: at(40), last_change: at(39), tabs: ['inbound'], agent: 'my-agent', recorded_level: 'steps', tokens: 4100 }),
+    row({ id: 'msg-demo-55c1', direction: 'out', peer: 'peer-c', state: 'send_failed', waiting_on: 'me', error: 'ssl_eof',
+      message_id: 'msg-demo-55c1', task_id: null, opened: at(65), last_change: at(65), tabs: ['outbound', 'open'], reason: 'issue#000' }),
+    row({ id: 'tsk-demo-0007', direction: 'out', peer: 'peer-b', state: 'working', waiting_on: 'machine', message_id: 'msg-demo-7f3a',
+      task_id: 'tsk-demo-0007', context_id: 'ctx-demo-21', trace_id: '0af7651916cd43dd8448eb211c80demo', opened: at(90), last_change: at(88),
+      tabs: ['outbound', 'open'], reason: 'task demo-task' }),
+  ]
+}
+
+function a2aTraffic(now, peer) {
+  const rows = a2aRows(now).filter(r => !peer || r.peer === peer)
+  const count = tab => rows.filter(r => r.tabs.includes(tab)).length
+  const day = new Date(now).toISOString().slice(0, 10)
+  const health = ['peer-b', 'peer-c'].filter(p => !peer || p === peer).map(p => {
+    const mine = rows.filter(r => r.peer === p)
+    return { peer: p, day, out: mine.filter(r => r.direction === 'out').length, in: mine.filter(r => r.direction === 'in').length,
+      completed: mine.filter(r => r.state === 'completed').length, errors: mine.filter(r => r.state === 'send_failed').length,
+      open: mine.filter(r => r.waiting_on !== 'none').length, tokens: mine.reduce((n, r) => n + (r.tokens ?? 0), 0),
+      median_accept_ms: p === 'peer-b' ? 410 : null, median_turn_ms: 38200, recorded_levels: ['states', 'steps'],
+      level_now: 'steps', share_now: 'none' }
+  })
+  return {
+    overview: { generated: new Date(now).toISOString(), hours: 48, peer: peer || null, level: 'steps', share: 'none',
+      counts: { inbound: count('inbound'), outbound: count('outbound'), open: count('open'), info_only: 0 }, rows },
+    health: { generated: new Date(now).toISOString(), hours: 48, peer: peer || null, level: 'steps', share: 'none', rows: health,
+      peers: Object.fromEntries(['peer-b', 'peer-c'].map(p => [p, { peer: p, level_now: 'steps', share_now: 'none' }])) },
+    peers: ['peer-b', 'peer-c'], warnings: [],
+  }
+}
+
+function a2aExchange(now, id) {
+  const r = a2aRows(now).find(x => [x.id, x.task_id, x.message_id].includes(id))
+  if (!r) return null
+  const opened = Date.parse(r.opened)
+  const step = (event, sec, over = {}) => ({ event, ts: new Date(opened + sec * 1000).toISOString(), at_ms: sec * 1000, level: 'states', ...over })
+  const chain = r.direction === 'out'
+    ? [step('prepared', 0, { where: 'me' }), ...(r.task_id ? [step('accepted', 0.4, { where: 'peer', state: 'submitted' }),
+      step('state', 120, { where: 'peer', state: r.state })] : [step('send_failed', 0.2, { where: 'me', error: r.error })]),
+      { event: 'gap', what: 'peer_steps', recorded: false, why: "the peer's steps come back only through its share level, not built yet" }]
+    : [step('received', 0, { where: 'me' }), step('turn_started', 1, { where: 'me', level: 'steps', turn: 1, model: 'sonnet' }),
+      step('turn_finished', 39, { where: 'me', level: 'steps', turn: 1, outcome: 'ok', model: 'sonnet', duration_ms: 38200, tokens: r.tokens }),
+      ...(r.state === 'completed' ? [step('state', 40, { where: 'me', state: 'completed' })] : [step('approval_requested', 40, { where: 'me' })])]
+  if (r.waiting_on !== 'none') chain.push({ event: 'wait', waiting_on: r.waiting_on, since: r.last_change, running_ms: now - Date.parse(r.last_change) })
+  return { row: r, chain, steps: r.direction === 'in' ? 'recorded' : 'not_recorded', tokens: r.tokens, waiting_on: r.waiting_on,
+    generated: new Date(now).toISOString() }
+}
+
 // the cloud costs (bridge-resources.py costs -> costs-view.json): invented accounts, 35 days up to today; one over
 // its forecast, one that needs a key, one fixed contract. Nothing here is a real tenant or account
 function costsView(now) {
@@ -2453,7 +2511,9 @@ export function createMockTransport(opts = {}) {
         return ok({ ok: true, csrf: 'mock', language: opts.lang || 'en', version: '0.1.0', config_warnings: [],
           config: { port: 8797, relay: true, tabs_seconds: 10, full_minutes: 10, voice: false, target: 'area', control: 'Control', profile: 'morning',
             // the areas an inbox item can be given (workplace.workspaces), as the rows of the demo name them
-            areas: ['Demo', 'Docs', 'Ops'] } })
+            areas: ['Demo', 'Docs', 'Ops'],
+            // the A2A traffic tab behind More, with the invented journal of a2aTraffic
+            a2a_traffic: true } })
       }
       if (url.pathname === '/api/state') return ok(state)
       if (url.pathname === '/api/inbox') return ok(inboxDetail(url.searchParams.get('id'), state))
@@ -2558,6 +2618,12 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/history') return ok({ ok: true, entries: history })
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
+      // the A2A traffic tab: an invented journal (a2aTraffic), the shape skills/a2a/scripts/a2a_journal.py prints
+      if (url.pathname === '/api/a2a/traffic') return ok({ ok: true, ...a2aTraffic(now(), url.searchParams.get('peer') || '') })
+      if (url.pathname === '/api/a2a/exchange') {
+        const found = a2aExchange(now(), url.searchParams.get('id') || '')
+        return found ? ok({ ok: true, exchange: found }) : fail(404, 'not_found', 'no such exchange in the journal')
+      }
       if (url.pathname === '/api/ticker') return ok({ ok: true, ticker: state.ticker })
       if (url.pathname === '/api/usage') {
         const n = Number(url.searchParams.get('days'))

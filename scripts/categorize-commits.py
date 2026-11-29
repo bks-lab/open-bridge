@@ -686,6 +686,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_themes.py",
     "scripts/lib/bridge_cockpit/prio.py",                 # Prio's read-in rows and its second ranker, Haiku
     "scripts/tests/test_bridge_cockpit_prio.py",
+    "scripts/lib/bridge_cockpit/a2a_traffic.py",          # the A2A traffic tab: the journal query of skills/a2a
     "scripts/lib/bridge_cockpit/activity.py",             # Work through: the Activity of a point, its documents, attach
     "scripts/tests/test_bridge_cockpit_activity.py",
     "scripts/lib/bridge_cockpit/checkin.py",              # Work through: the Bridge looks before a check-in
@@ -754,6 +755,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/api.js",
     "scripts/web/components.js",
     "scripts/web/views/agents.js",
+    "scripts/web/views/a2a.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",

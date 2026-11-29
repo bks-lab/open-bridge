@@ -194,7 +194,9 @@ const store = createStore({
   history: [],
   jev: { enabled: false, ready: false, reason: 'off' },
   workers: { status: 'idle', data: null, error: null },
-  usage: { status: 'idle', data: null, error: null, days: 7 },   // days: the range the overview page asked for (7, 30, 90)
+  usage: { status: 'idle', data: null, error: null, days: 7 },
+  // the A2A traffic tab (views/a2a.js): GET /api/a2a/traffic for hours and peer, and one exchange when opened
+  a2a: { status: 'idle', data: null, error: null, hours: 48, peer: '', exchange: null },   // days: the range the overview page asked for (7, 30, 90)
   costs: { status: 'idle', data: null, error: null },   // the cloud costs per account (cloud-costs.py, read by bridge-resources.py costs)
   noise: { status: 'idle', data: null, error: null },   // the loud inbox sources and the mute rules (inbox.py stats)
   jevOrder: {},   // per page with `jev:`: { order, error, running }
@@ -1873,6 +1875,24 @@ const ctl = {
       ctl.walkFrom(walkRefs((store.get().tabs?.tabs ?? []).filter(t => inProject(t, area))))
     }
   },
+  // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter
+  // no longer asked for is dropped
+  loadA2A: async ({ hours = 48, peer = '' } = {}) => {
+    store.set(s => ({ ...s, a2a: { ...s.a2a, hours, peer, status: s.a2a.data ? 'ok' : 'loading' } }))
+    const res = await api.get(`/api/a2a/traffic?${new URLSearchParams({ hours: String(hours), peer })}`)
+    if (store.get().a2a.hours !== hours || store.get().a2a.peer !== peer) return
+    store.set(s => ({ ...s, a2a: res.ok ? { ...s.a2a, status: 'ok', data: res.data, error: null }
+      : { ...s.a2a, status: 'error', error: res.error?.message ?? null } }))
+  },
+  // one exchange as its chain (a2a_journal.py show), by task or message id
+  openA2AExchange: async id => {
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: { status: 'loading', id, data: null, error: null } } }))
+    const res = await api.get(`/api/a2a/exchange?${new URLSearchParams({ id })}`)
+    if (store.get().a2a.exchange?.id !== id) return
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: res.ok ? { status: 'ok', id, data: res.data.exchange, error: null }
+      : { status: 'error', id, data: null, error: res.error?.message ?? null } } }))
+  },
+  closeA2AExchange: () => store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: null } })),
   // days: 7, 30 or 90; without it the range asked for last
   loadUsage: async days => {
     const n = [7, 30, 90].includes(days) ? days : store.get().usage.days ?? 7

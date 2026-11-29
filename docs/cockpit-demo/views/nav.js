@@ -17,12 +17,18 @@ export const SESSIONS_PAGE = '@sessions'
 export const WORKERS_PAGE = '@workers'
 export const CHAT_PAGE = '@chat'
 export const AGENTS_PAGE = '@agents'
+// the A2A traffic tab (views/a2a.js): what went in and out over A2A, from this Bridge's journal
+export const A2A_TRAFFIC_PAGE = '@a2a-traffic'
 export const START_PAGE = '@start'     // the start screen: greeting, projects, cards that lead into the work
 export const SETTINGS_PAGE = '@settings'   // the cockpit's own settings, always there, always behind More
 // the id the Work through page had before it became a view of the work tab (flow.js); app.js leads it there
 export { FLOW_PAGE }
 // the files tab beside Work (views/dossier.js), where every link that opens a task's file leads (round 6c)
 export { FILES_PAGE }
+
+/** Whether the A2A traffic tab stands behind More: the server says so at bootstrap (a2a_traffic.py available),
+ *  where the Bridge knows a peer, runs an agent or already has a journal */
+export const a2aTrafficOn = s => !!s?.boot?.config?.a2a_traffic
 
 /** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces): the agents then live in it, not on a page */
 export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
@@ -254,7 +260,8 @@ function pageList(s) {
   if (person) return person.pages.map(id => ({ id }))
   return [{ id: START_PAGE }, { id: 'briefing' }, ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
-    ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
+    ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []),
+    ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
     ...(s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? [{ id: JEV_PAGE, more: true }] : []),
     ...(s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && !parentOf(s, p.id))
       .map(p => ({ id: p.id, more: p.group === 'more' })),

@@ -1,0 +1,95 @@
+"""The cockpit's A2A traffic tab, server side: GET /api/a2a/traffic and /api/a2a/exchange.
+
+The endpoints return what ``skills/a2a/scripts/a2a_journal.py list|health|show --json``
+prints, read from the Bridge's own journal, so the page and the CLI never disagree
+(docs/a2a-journal.md). Hermetic: a temp Bridge, a journal written here, invented ids.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "skills" / "a2a" / "scripts"))
+
+import a2a_journal as aj  # noqa: E402
+from test_bridge_cockpit import World, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World(tmp_path)
+    yield w
+    w.close()
+
+
+def write_story(root: Path) -> None:
+    j = aj.Journal(aj.load_settings(root, environ={}))
+    now = datetime.now(timezone.utc)
+    t = lambda minutes: now - timedelta(minutes=minutes)  # noqa: E731
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", kind="question", now=t(30))
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1", state="working", now=t(29))
+    j.record("prepared", direction="out", peer="peer-c", message_id="m-2", now=t(20))
+    j.record("send_failed", direction="out", peer="peer-c", message_id="m-2", error="ssl_eof", now=t(20))
+    j.record("received", direction="in", peer="peer-c", task_id="k-3", now=t(10))
+    j.record("state", direction="in", peer="peer-c", task_id="k-3", state="completed", now=t(9))
+
+
+def test_traffic_is_the_overview_and_health_of_the_journal(world):
+    write_story(world.root)
+    status, _, body = world.request("GET", "/api/a2a/traffic?hours=48", headers=world.cookie)
+    data = json.loads(body)
+    assert status == 200 and data["ok"] is True
+    rows = {r["id"]: r for r in data["overview"]["rows"]}
+    assert set(rows) == {"k-1", "m-2", "k-3"}
+    assert rows["m-2"]["waiting_on"] == "me" and rows["m-2"]["error"] == "ssl_eof"
+    assert data["overview"]["counts"]["outbound"] == 2
+    assert {r["peer"] for r in data["health"]["rows"]} == {"peer-b", "peer-c"}
+    assert data["peers"] == ["peer-b", "peer-c"]
+
+
+def test_traffic_equals_what_the_cli_prints(world):
+    write_story(world.root)
+    data = json.loads(world.request("GET", "/api/a2a/traffic?hours=48&peer=peer-c", headers=world.cookie)[2])
+    # the CLI finds the Bridge it runs in by AGENTS.md and skills/
+    (world.root / "AGENTS.md").write_text("x", encoding="utf-8")
+    (world.root / "skills").mkdir(exist_ok=True)
+    cli = subprocess.run([sys.executable, str(ROOT / "skills" / "a2a" / "scripts" / "a2a_journal.py"),
+                          "list", "--json", "--hours", "48", "--peer", "peer-c"],
+                         cwd=world.root, capture_output=True, text=True, check=True,
+                         env={"PATH": "/usr/bin:/bin", "HOME": str(world.root)})
+    printed = json.loads(cli.stdout)
+    strip = lambda v: {k: x for k, x in v.items() if k != "generated"}  # noqa: E731
+    assert strip(data["overview"]) == strip(printed)
+
+
+def test_an_empty_journal_is_no_error(world):
+    status, _, body = world.request("GET", "/api/a2a/traffic", headers=world.cookie)
+    data = json.loads(body)
+    assert status == 200 and data["overview"]["rows"] == [] and data["overview"]["hours"] == 48
+
+
+@pytest.mark.parametrize("query", ["?hours=abc", "?hours=-1", "?peer=../x", "?peer=" + "p" * 80])
+def test_bad_filters_are_refused(world, query):
+    assert world.request("GET", "/api/a2a/traffic" + query, headers=world.cookie)[0] == 400
+
+
+def test_the_exchange_view_by_task_or_message_id(world):
+    write_story(world.root)
+    status, _, body = world.request("GET", "/api/a2a/exchange?id=m-1", headers=world.cookie)
+    data = json.loads(body)
+    assert status == 200 and data["exchange"]["row"]["id"] == "k-1"
+    assert any(s.get("recorded") is False for s in data["exchange"]["chain"])
+    assert world.request("GET", "/api/a2a/exchange?id=nope", headers=world.cookie)[0] == 404
+    assert world.request("GET", "/api/a2a/exchange?id=a%20b", headers=world.cookie)[0] == 400
+
+
+def test_both_need_the_owner_session(world):
+    assert world.request("GET", "/api/a2a/traffic")[0] == 401
+    assert world.request("GET", "/api/a2a/exchange?id=k-1")[0] == 401

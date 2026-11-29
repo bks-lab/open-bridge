@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import VERSION
+from . import a2a_traffic
 from . import activity as act
 from . import card as cd
 from . import details
@@ -1425,7 +1426,9 @@ class Handler(BaseHTTPRequestHandler):
                                             "control": cfg.control, "profile": cfg.profile,
                                             "areas": list(cfg.areas),
                                             "area_aliases": dict(getattr(cfg, "area_aliases", ())),
-                                            "area_tags": {k: list(v) for k, v in getattr(cfg, "area_tags", ())}, "clicks": bool(getattr(cfg, "usage_clicks", True))}})
+                                            "area_tags": {k: list(v) for k, v in getattr(cfg, "area_tags", ())}, "clicks": bool(getattr(cfg, "usage_clicks", True)),
+                                            # the A2A traffic tab stands behind More where there is traffic to show
+                                            "a2a_traffic": a2a_traffic.available(app.root)}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":
@@ -1452,6 +1455,26 @@ class Handler(BaseHTTPRequestHandler):
             # fresh=1 is the page's "check again": every card is fetched, also one inside its CARD_TTL
             app.agents.refresh_cards(force=one("fresh") == "1")
             self.send_json(200, {"ok": True, **app.agents.state()})
+        elif path == "/api/a2a/traffic":
+            # the A2A traffic tab: the Overview and Health of this Bridge's A2A journal, exactly what
+            # `skills/a2a/scripts/a2a_journal.py list --json` and `health --json` print; read only (a2a_traffic.py)
+            try:
+                data = a2a_traffic.traffic(app.root, one("hours"), one("peer"))
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            self.send_json(200, {"ok": True, **data})
+        elif path == "/api/a2a/exchange":
+            # one exchange as its chain (`a2a_journal.py show <id> --json`), by task id or message id
+            try:
+                found = a2a_traffic.exchange(app.root, one("id"))
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            if found is None:
+                self.send_error_json("not_found", "no such exchange in the journal")
+            else:
+                self.send_json(200, {"ok": True, "exchange": found})
         elif path == "/api/workers":
             # the full worker view the Resources section keeps (scripts/bridge-resources.py workers), read only
             # a Bridge without one (no workers declared) is no error: view null, and the page shows no Worker tab

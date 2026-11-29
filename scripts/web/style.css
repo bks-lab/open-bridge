@@ -3543,3 +3543,14 @@ details.hl-block:not([open]) > summary > svg { transform: rotate(-90deg); }
 
 .person-engine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 0; }
 .person-engine strong { min-width: 6em; text-transform: capitalize; }
+
+/* ---------------------------------------------------------------- A2A traffic (views/a2a.js) */
+
+.a2a-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 4px; }
+.a2a-peer { display: inline-flex; align-items: center; gap: 8px; }
+.a2a-overview .ptabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.a2a-chain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.a2a-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 10px;
+  border-left: 3px solid var(--border-strong); background: var(--surface-muted); border-radius: var(--radius-sm); }
+.a2a-step.is-gap { border-left-style: dashed; border-left-color: var(--border); background: transparent; }
+.a2a-step.is-wait { border-left-color: var(--warning); }

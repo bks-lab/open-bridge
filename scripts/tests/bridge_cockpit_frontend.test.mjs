@@ -3123,7 +3123,7 @@ test('mock parity: every server route has a well-formed mock answer, unless it i
     const query = {
       '/api/page': `page=${page.id}&section=${page.sections[0].id}`, '/api/tab/screen': `ref=${encodeURIComponent(st.tabs.tabs[0].ref)}`,
       '/api/task': 'slug=demo-task', '/api/find': 'q=demo', '/api/timeline': 'q=demo', '/api/inbox': `id=${inbox.inbox_id}`, '/api/github': `ref=${encodeURIComponent('example/repo#12')}`,
-      '/api/graph/node': `id=${encodeURIComponent(node)}`, '/api/flow/activity': 'key=task:demo-task',
+      '/api/graph/node': `id=${encodeURIComponent(node)}`, '/api/flow/activity': 'key=task:demo-task', '/api/a2a/exchange': 'id=tsk-demo-0007',
     }
     const body = {
       '/api/action': { verb: 'snapshot_list', args: {} }, '/api/ask': { kind: 'free', args: { text: 'hi' }, via: 'quick' },

@@ -1,0 +1,96 @@
+"""The A2A traffic tab: GET /api/a2a/traffic and /api/a2a/exchange (docs/a2a-journal.md).
+
+Both return what ``skills/a2a/scripts/a2a_journal.py list|health|show --json`` print,
+so the cockpit, k2a-gui and a terminal read one query and never disagree. The library
+comes from the code tree this server runs from; the journal it reads is the Bridge's
+own (``a2a.journal`` in its ``bridge-config.yaml``, default ``.bridge/a2a-journal/``).
+All logic lives in the library: this module only checks the filters and loads it.
+Read only, owner only (not in access.py PERSON_GET).
+"""
+from __future__ import annotations
+
+import importlib.util
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+LIBRARY = Path(__file__).resolve().parents[3] / "skills" / "a2a" / "scripts" / "a2a_journal.py"
+DEFAULT_HOURS = 48
+MAX_HOURS = 24 * 400
+PEER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+
+
+class TrafficError(ValueError):
+    """A filter the endpoint refuses; ``field`` names it for the error payload."""
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+_lib = None
+
+
+def library():
+    global _lib
+    if _lib is None:
+        spec = importlib.util.spec_from_file_location("a2a_journal", LIBRARY)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("a2a_journal", module)
+        spec.loader.exec_module(module)
+        _lib = module
+    return _lib
+
+
+def available(root: Path) -> bool:
+    """Whether the tab has something to show: a peer declared, an agent instance, or a journal already there."""
+    try:
+        peers = root / "infra" / "a2a-peers"
+        if peers.is_dir() and any(not f.name.startswith("_") for f in peers.glob("*.yaml")):
+            return True
+        agents = root / "agents"
+        if agents.is_dir() and any((d / "agent.yaml").is_file() for d in agents.iterdir() if not d.name.startswith("_")):
+            return True
+        return library().load_settings(root).dir.is_dir()
+    except Exception:  # noqa: BLE001, a tab that cannot tell stays hidden, the page still loads
+        return False
+
+
+def hours_of(raw: str) -> float:
+    if raw == "":
+        return DEFAULT_HOURS
+    try:
+        hours = float(raw)
+    except ValueError:
+        raise TrafficError("hours must be a number", "hours") from None
+    if not 0 < hours <= MAX_HOURS:
+        raise TrafficError(f"hours must be above 0 and at most {MAX_HOURS}", "hours")
+    return hours
+
+
+def traffic(root: Path, hours_raw: str = "", peer: str = "") -> dict:
+    """Overview and Health of the last ``hours``, for one peer or all."""
+    hours = hours_of(hours_raw)
+    if peer and not PEER_RE.match(peer):
+        raise TrafficError("not a peer id", "peer")
+    lib = library()
+    settings = lib.load_settings(root)
+    now = datetime.now(timezone.utc)
+    events = lib.read_events(settings.dir, since=now - timedelta(hours=hours))
+    over = lib.overview(events, now=now, hours=hours, peer=peer or None, settings=settings)
+    # the peer filter lists every peer of the window, whichever one is picked
+    every = lib.health(events, now=now, hours=hours, settings=settings)
+    health = lib.health(events, now=now, hours=hours, peer=peer or None, settings=settings)
+    return {"overview": lib.plain(over), "health": lib.plain(health),
+            "peers": sorted(every["peers"]), "warnings": list(settings.warnings)}
+
+
+def exchange(root: Path, ident: str) -> dict | None:
+    if not ID_RE.match(ident or ""):
+        raise TrafficError("not a task or message id", "id")
+    lib = library()
+    settings = lib.load_settings(root)
+    found = lib.exchange(lib.read_events(settings.dir), ident, settings=settings)
+    return lib.plain(found) if found else None
