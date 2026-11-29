@@ -1,7 +1,7 @@
 ---
 summary: "bridge-attach: the skill /bridge-attach gives a session in any repo exactly one Bridge (an attach text from Phase 0 and Phase 1, at start or later); the shortcut bin/bridge-attach adds the Bridge's hooks and memory at start, also for Codex and Copilot CLI. What each way brings, what was measured, the limits that stay."
 type: guide
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 related:
   - ../skills/bridge-attach/SKILL.md
   - ../scripts/bridge-attach.py
@@ -53,7 +53,9 @@ cd ~/Developer/some-repo
    as system commands can trigger prompt-injection defenses.
 3. **The tool** (shortcut only), with the environment `BRIDGE_ROOT`, `BRIDGE_ATTACH=1`, `BRIDGE_ATTACH_TAG` for
    that process only. Nothing is written into the repo. Run files live in
-   `~/.bridge/attach/<bridge folder>/<time>-<pid>/` and are pruned after 7 days.
+   `~/.bridge/attach/<bridge folder>/<time>-<pid>/` and are pruned after 7 days. For Codex the
+   shortcut also keeps two files per Bridge in `$CODEX_HOME` (default `~/.codex`), see
+   [Codex skills](#codex-skills); `config.toml` is never touched.
 
 The context tag is the registry entry whose `github:` matches the repo's origin or whose
 `local_path` matches its folder (`ecosystem*.yaml`), else the folder name. An inbox item is
@@ -70,7 +72,7 @@ one asks until then. A new repo folder gets the usual folder trust question once
 
 | | Claude Code | Codex | Copilot CLI |
 |---|---|---|---|
-| Bridge skills | `--add-dir <root>` (with subagents and commands) | no: an added dir contributes no skills | `--add-dir <root>` (`.github/skills`) |
+| Bridge skills | `--add-dir <root>` (with subagents and commands) | `-p <profile>`: a generated plugin lists them as `bridge:<name>` | `--add-dir <root>` (`.github/skills`) |
 | Attach text | `--append-system-prompt-file`: no size cap, survives compaction | `-c developer_instructions=<text>`: additive, arrives whole | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` → generated `.github/instructions/bridge.instructions.md` |
 | Bridge hooks | generated plugin (`--plugin-dir`) that replays the Bridge's own `.claude/settings*.json` hooks with `CLAUDE_PROJECT_DIR=<root>` | not replayed | not replayed |
 | Bridge memory | `--settings {"autoMemoryDirectory"}`, except inside a cmux-style terminal or when the caller passes `--settings` | the text names the memory folder | the text names the memory folder |
@@ -90,7 +92,26 @@ generated instance of open-bridge-testbed placed outside any other Bridge, so th
 - no inbox item that does not name the repo's project in any attach text, and no data of a
   neighbour instance in any session;
 - Codex wrote a log row from the repo on 2026-11-27 (on 2026-11-28 its shell tool failed on the
-  test machine even without a Bridge).
+  test machine even without a Bridge); on 2026-11-29 a Codex session started with the shortcut
+  listed the instance's 45 skills as `bridge:<name>`, used `bridge:bridge-status` (it read that
+  SKILL.md under the root, ran no `cd`, left the repo clean), and a Codex session started
+  without the shortcut listed none of them.
+
+### Codex skills
+
+Codex lists skills only from fixed places: the user's `~/.codex/skills` and `~/.agents/skills`,
+the repo's own `.agents/skills`, and the plugins in its cache. An added directory contributes
+none, and plugin switches given with `-c` are ignored (codex-cli 0.172.0). What switches a
+plugin on for one start is a profile file, `$CODEX_HOME/<name>.config.toml`, chosen with `-p`.
+So the shortcut keeps, per Bridge (`<name>` = `bridge-attach-<folder>-<hash of the root>`):
+
+- `$CODEX_HOME/plugins/cache/<name>/bridge/1.0.0/`: a plugin manifest and `skills`, a link to
+  `<root>/skills`, so the listing follows the Bridge without a copy;
+- `$CODEX_HOME/<name>.config.toml`: the profile that enables `bridge@<name>`.
+
+Codex then starts with `-p <name>`. A Codex session started without it lists none of the Bridge
+skills, and two Bridges never mix: each has its own plugin and profile. `codex plugin add` is
+not used, because it copies the plugin and drops links.
 
 ## Why it is built this way
 
@@ -112,7 +133,9 @@ generated instance of open-bridge-testbed placed outside any other Bridge, so th
 
 ## Limits that stay
 
-- Codex lists no Bridge skills. Their SKILL.md files stay readable under the root.
+- Codex sees the Bridge skills only through the shortcut, and not when the caller passes its own
+  `-p`/`--profile` (Codex takes one profile). The skill `/bridge-attach` in a running Codex
+  session cannot add them.
 - The Bridge's log check (Stop hook) checks the Bridge's tree, not the repo's changes.
 - A running session attached with the skill (`/bridge-attach`) gets no hooks and no memory
   setting, and its attach text is conversation content that `/compact` summarizes.

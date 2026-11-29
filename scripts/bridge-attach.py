@@ -16,8 +16,11 @@ starts the tool with:
            --plugin-dir <generated plugin> (replays the Bridge's own project
            hooks; plugin hooks merge, `--settings` does not) and, outside a
            cmux-style terminal, --settings with autoMemoryDirectory only.
-  codex    --add-dir <root> (writable root) and -c developer_instructions=.
-           Codex loads no skills from an added directory: stated, not hidden.
+  codex    --add-dir <root> (writable root), -c developer_instructions= and
+           -p <profile>: a profile file in $CODEX_HOME that enables a plugin
+           whose skills folder links to the Bridge's skills/. Codex lists no
+           skills of an added directory and ignores plugin switches given with
+           -c; a profile switches the plugin on for this one start.
   copilot  --add-dir <root> (skills) and COPILOT_CUSTOM_INSTRUCTIONS_DIRS
            pointing at a generated .github/instructions file.
 
@@ -37,6 +40,7 @@ Exit codes: 0 ok, 2 usage, 3 refused (state not NORMAL, unknown tool, self-attac
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -56,6 +60,7 @@ HOOK_EVENTS = ("SessionStart", "SessionEnd", "Stop", "UserPromptSubmit", "PreCom
 # Claude Code applies only the last --settings, so the launcher adds none inside them.
 WRAPPER_SURFACE_VARS = ("CMUX_SURFACE_ID",)
 KEEP_DAYS = 7
+CODEX_PLUGIN_VERSION = "1.0.0"
 
 
 class Refused(Exception):
@@ -425,6 +430,40 @@ def _prune(state_dir: Path) -> None:
             pass
 
 
+def _codex_profile_name(root: Path) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", root.name.lower()).strip("-") or "bridge"
+    digest = hashlib.sha1(str(root).encode()).hexdigest()[:6]
+    return f"bridge-attach-{slug}-{digest}"
+
+
+def _write_codex_profile(root: Path, codex_home: Path) -> str | None:
+    """A plugin in Codex's plugin cache whose skills folder is a link to <root>/skills, and a
+    profile file that enables it. Only a session started with -p <profile> lists the skills,
+    as bridge:<name>. Codex reads plugin switches from config files only, not from -c."""
+    if not (root / "skills").is_dir():
+        return None
+    name = _codex_profile_name(root)
+    plugin = codex_home / "plugins/cache" / name / "bridge" / CODEX_PLUGIN_VERSION
+    (plugin / ".codex-plugin").mkdir(parents=True, exist_ok=True)
+    (plugin / ".codex-plugin/plugin.json").write_text(json.dumps({
+        "name": "bridge", "version": CODEX_PLUGIN_VERSION,
+        "description": f"The skills of the Bridge at {root}", "skills": "./skills/",
+    }, indent=2) + "\n")
+    link = plugin / "skills"
+    if link.is_symlink() or link.exists():
+        if link.is_symlink() and Path(os.readlink(link)) == root / "skills":
+            pass
+        else:
+            link.unlink() if link.is_symlink() else shutil.rmtree(link)
+            link.symlink_to(root / "skills")
+    else:
+        link.symlink_to(root / "skills")
+    (codex_home / f"{name}.config.toml").write_text(
+        f"# written by bridge-attach for the Bridge at {root}\n"
+        f'[plugins."bridge@{name}"]\nenabled = true\n', encoding="utf-8")
+    return name
+
+
 def plan(tool: str, root: Path, cwd: Path, args: list[str], env: dict, state_dir: Path | None = None) -> dict:
     root, cwd = Path(root).resolve(), Path(cwd).resolve()
     if tool not in TOOLS:
@@ -473,8 +512,16 @@ def plan(tool: str, root: Path, cwd: Path, args: list[str], env: dict, state_dir
             files.append(str(settings))
     elif tool == "codex":
         argv = ["codex", "--add-dir", str(root), "-c", f"developer_instructions={text}"]
-        notes.append("codex loads no skills from an added directory; Bridge skills are not listed in this "
-                     "session, their SKILL.md files stay readable under the Bridge root")
+        caller_profile = any(a in ("-p", "--profile") or a.startswith("--profile=") for a in args)
+        if caller_profile:
+            notes.append("the caller passes a profile; Codex takes one, so the Bridge skills are not "
+                         "listed in this session, their SKILL.md files stay readable under the Bridge root")
+        else:
+            codex_home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+            profile = _write_codex_profile(root, codex_home)
+            if profile:
+                argv += ["-p", profile]
+                files.append(str(codex_home / f"{profile}.config.toml"))
     else:
         inst = run_dir / "copilot"
         (inst / ".github/instructions").mkdir(parents=True, exist_ok=True)
