@@ -113,6 +113,10 @@ shape (a list where a mapping belongs) degrades to the defaults with a warning.
 | `turn_started`, `turn_finished` | in | steps | a model run: `turn`, `model`, `outcome`, `duration_ms`, `tokens` when reported |
 | `seen`, `step` | both | states, steps | reserved for the next writers |
 
+At level `content` the question goes into the content file when it is sent or received, and the
+answer when the exchange ends (`accepted` or `state` completed on the sender, the final `state` in
+the agent).
+
 **Wording never reaches the events file.** A request's `subject` is the sender's own
 words, so it is written only at level `content`, into the content file, next to the text.
 
@@ -145,6 +149,7 @@ One implementation, three outputs, all with `--json`:
 python3 skills/a2a/scripts/a2a_journal.py list   [--hours 48] [--peer ID] [--json]   # Overview
 python3 skills/a2a/scripts/a2a_journal.py show   <task_id|message_id> [--direction in|out] [--json]   # Exchange view
 python3 skills/a2a/scripts/a2a_journal.py health [--hours 48] [--peer ID] [--json]   # Health
+python3 skills/a2a/scripts/a2a_journal.py log    [--hours 48] [--peer ID] [--direction in|out] [--event NAME] [--q ID-PIECE] [--json]   # Log
 python3 skills/a2a/scripts/a2a_journal.py prune
 skills/a2a/a2a.sh journal list --json                                                # the same, through the shim
 ```
@@ -161,6 +166,12 @@ skills/a2a/a2a.sh journal list --json                                           
   `recorded: false` with why; an outbound exchange always names the peer's steps as not
   recorded, since they come back only through a share level. An open wait closes the
   chain with who it waits on and for how long.
+- **Log**: every event as written, newest first, each with the exchange it belongs to (`xid`);
+  filters direction, peer, event type and a piece of any id, cut at 500 with the total named.
+- **Exchange view, in full**: each step carries every field of its line plus `delta_ms` (time
+  since the step before); the exchange carries `total_ms`, `raw` (the exact journal lines, events
+  and content lines) and, at level `content`, the question and the answer (`content`, each with
+  its length and whether it was truncated). Below that level `content_status` is `not_recorded`.
 - **Health**: per peer and day: out, in, answered, errors, open, median accept time
   (`prepared` to `accepted`), median model run, tokens, the levels recorded that day and
   the level in force now. A configured peer at level `off` is listed as such.

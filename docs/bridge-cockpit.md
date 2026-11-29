@@ -3759,11 +3759,20 @@ journal folder already there).
 - **Exchange view**: the chain of one exchange, every event with its time, duration,
   model and tokens; a gap reads "not recorded" with the reason, and an open wait closes
   the chain.
-- **Health**: per peer and day, out, in, answered, errors, open, median accept, median
+- **Health**: per peer and day, out, in, answered, errors, refused, open, median accept, median
   model run, tokens and the levels recorded.
+- **Log** (the switch beside the title): every event as written, newest first, in a dense
+  monospace table, with the filters direction, peer, event and a search over the ids; a row
+  opens its exchange.
+- In the Exchange view a whole Overview row opens it; every step opens to all its fields in
+  full (the time to the millisecond in UTC and here, every id, state, error class, stage,
+  cause, duration, model, tokens, session, reason, count, level), each with a copy button;
+  each step shows the time since the one before and the head the total. At level content
+  the question and the answer fold out with their length; below it the page says the wording
+  was not recorded. "Raw JSON" shows the exact journal lines of the exchange to copy.
 
-`GET /api/a2a/traffic?hours=48&peer=` and `GET /api/a2a/exchange?id=<task or message id>&direction=in|out`
-return what `skills/a2a/scripts/a2a_journal.py list|health|show --json` print
+`GET /api/a2a/traffic?hours=48&peer=`, `GET /api/a2a/log?hours=&peer=&direction=&event=&q=` and `GET /api/a2a/exchange?id=<task or message id>&direction=in|out`
+return what `skills/a2a/scripts/a2a_journal.py list|health|log|show --json` print
 (`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and
 reads the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws. Both
 are read only, owner only and scrubbed like every detail read from disk. Hours are a number above 0 and at most 9600, a peer an id,
