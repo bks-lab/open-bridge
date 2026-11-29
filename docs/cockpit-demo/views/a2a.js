@@ -21,6 +21,12 @@ function clockOf(iso, lang, now = Date.now()) {
   return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString(lang, { day: '2-digit', month: '2-digit' })} ${time}`
 }
 
+/** Why a gap is not recorded, in the page's language; the server's own words only for a gap it does not know */
+function gapWhy(t, step) {
+  const why = t.gapWhy[step.what]
+  return typeof why === 'function' ? why(t.level[step.level] ?? step.level ?? '') : why ?? step.why ?? ''
+}
+
 const durationOf = n => (n == null ? '' : n < 1000 ? `${n} ms` : n < 60000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n / 60000)} min`)
 
 /** The filters: the window in hours and one peer or all */
@@ -49,7 +55,7 @@ function ExchangeRow({ r, c, lang }) {
     <td><${StateLine} token=${TONE[r.waiting_on] ?? 'on-surface-muted'} word=${t.waiting[r.waiting_on] ?? r.waiting_on} /></td>
     <td class="small">${r.reason ?? ''}</td>
     <td class="small muted">${t.level[r.recorded_level] ?? r.recorded_level}</td>
-    <td class="c-acts"><button type="button" class="btn-link mono small" onClick=${() => c.openA2AExchange(r.id)}>${r.task_id ?? r.message_id ?? r.id}</button></td>
+    <td class="c-acts"><button type="button" class="btn-link mono small" onClick=${() => c.openA2AExchange(r.id, r.direction)}>${r.task_id ?? r.message_id ?? r.id}</button></td>
   </tr>`
 }
 
@@ -79,10 +85,10 @@ function Health({ data }) {
     <h3 class="sec-title">${t.health}</h3>
     <div class="table-wrap"><table class="tbl">
       <thead><tr><th>${t.col.day}</th><th>${t.col.peer}</th><th>${t.col.out}</th><th>${t.col.in}</th><th>${t.col.completed}</th>
-        <th>${t.col.errors}</th><th>${t.col.open}</th><th>${t.col.accept}</th><th>${t.col.turn}</th><th>${t.col.tokens}</th><th>${t.col.level}</th></tr></thead>
+        <th>${t.col.errors}</th><th>${t.col.refused}</th><th>${t.col.open}</th><th>${t.col.accept}</th><th>${t.col.turn}</th><th>${t.col.tokens}</th><th>${t.col.level}</th></tr></thead>
       <tbody>${rows.map(r => html`<tr key=${`${r.peer} ${r.day}`} data-health=${`${r.peer} ${r.day}`}>
         <td class="c-when">${r.day}</td><td>${r.peer ?? t.unknownPeer}</td><td class="mono">${r.out}</td><td class="mono">${r.in}</td>
-        <td class="mono">${r.completed}</td><td class="mono">${r.errors}</td><td class="mono">${r.open}</td>
+        <td class="mono">${r.completed}</td><td class="mono">${r.errors}</td><td class="mono">${r.refused ?? 0}</td><td class="mono">${r.open}</td>
         <td class="mono">${durationOf(r.median_accept_ms)}</td><td class="mono">${durationOf(r.median_turn_ms)}</td><td class="mono">${r.tokens || ''}</td>
         <td class="small muted">${(r.recorded_levels ?? []).map(l => t.level[l] ?? l).join(', ')}${r.level_now && !(r.recorded_levels ?? []).includes(r.level_now) ? ` · ${t.levelNow(t.level[r.level_now] ?? r.level_now)}` : ''}</td>
       </tr>`)}</tbody>
@@ -103,7 +109,7 @@ function ExchangeView({ ex, c, lang }) {
     <p class="small muted mono">${[r.task_id && `task ${r.task_id}`, r.message_id && `message ${r.message_id}`, r.context_id && `context ${r.context_id}`,
       r.trace_id && `trace ${r.trace_id}`].filter(Boolean).join(' · ')}</p>
     <ol class="a2a-chain">${chain.map((step, i) => step.recorded === false
-      ? html`<li key=${i} class="a2a-step is-gap"><span class="muted">${t.notRecorded}</span> <span class="small">${t.gap[step.what] ?? step.what}: ${step.why}</span></li>`
+      ? html`<li key=${i} class="a2a-step is-gap"><span class="muted">${t.notRecorded}</span> <span class="small">${t.gap[step.what] ?? step.what}: ${gapWhy(t, step)}</span></li>`
       : html`<li key=${i} class=${`a2a-step${step.event === 'wait' ? ' is-wait' : ''}`}>
         <span class="c-when">${step.ts ? clockOf(step.ts, lang) : step.since ? clockOf(step.since, lang) : ''}</span>
         <strong>${t.event[step.event] ?? step.event}</strong>

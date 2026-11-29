@@ -74,13 +74,16 @@ test('a filter change asks the server again, and a row opens its exchange', asyn
   root.$('[data-exchange="k-1"] button').click()
   await settle()
   assert.ok(c.calls.some(x => x[0] === 'loadA2A' && x[1].hours === 168))
-  assert.ok(c.calls.some(x => x[0] === 'openA2AExchange' && x[1] === 'k-1'))
+  // the row names its direction: an inbound and an outbound exchange can share a task id (found in the demo)
+  assert.ok(c.calls.some(x => x[0] === 'openA2AExchange' && x[1] === 'k-1' && x[2] === 'out'))
 })
 
 test('the Exchange view draws the chain and says not recorded for a gap', () => {
   const root = mount(html`<${A2ATrafficPage} s=${state({ exchange: { status: 'ok', id: 'k-1', data: exchange } })} c=${recorder()} />`)
   const t = texts(root)
-  assert.ok(t.includes(en.a2a.notRecorded) && t.includes('the peer shares no steps'))
+  // the reason is the page's own words in the page's language, not the server's English
+  assert.ok(t.includes(en.a2a.notRecorded) && t.includes(en.a2a.gapWhy.peer_steps))
+  assert.ok(!t.includes('the peer shares no steps'))
   assert.ok(t.includes(en.a2a.event.prepared) && t.includes(en.a2a.event.wait))
 })
 
@@ -99,5 +102,23 @@ test('an empty journal says how to get one', () => {
 
 test('the page texts exist in both languages', () => {
   assert.deepEqual(Object.keys(en.a2a).sort(), Object.keys(de.a2a).sort())
-  for (const k of ['tabs', 'waiting', 'event']) assert.deepEqual(Object.keys(en.a2a[k]).sort(), Object.keys(de.a2a[k]).sort())
+  for (const k of ['tabs', 'waiting', 'event', 'gapWhy']) assert.deepEqual(Object.keys(en.a2a[k]).sort(), Object.keys(de.a2a[k]).sort())
+})
+
+
+test('demo: Health counts the refusals per peer and day', () => {
+  const withRefused = { ...traffic, health: { ...traffic.health, rows: [{ ...traffic.health.rows[0], refused: 4 }] } }
+  const root = mount(html`<${A2ATrafficPage} s=${state({ data: withRefused })} c=${recorder()} />`)
+  const t = texts(root)
+  assert.ok(t.includes(en.a2a.col.refused))
+  assert.ok(root.$('[data-health]').text().includes('4'))
+})
+
+test('demo: an inbound row opens the inbound side of a shared task id', async () => {
+  const c = recorder()
+  const root = mount(html`<${A2ATrafficPage} s=${state()} c=${c} />`)
+  root.$('[role="tab"]').click()
+  await settle()
+  root.$('[data-exchange="k-3"] button').click()
+  assert.ok(c.calls.some(x => x[0] === 'openA2AExchange' && x[1] === 'k-3' && x[2] === 'in'))
 })

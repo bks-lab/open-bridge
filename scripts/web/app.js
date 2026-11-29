@@ -1885,12 +1885,14 @@ const ctl = {
       : { ...s.a2a, status: 'error', error: res.error?.message ?? null } }))
   },
   // one exchange as its chain (a2a_journal.py show), by task or message id
-  openA2AExchange: async id => {
-    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: { status: 'loading', id, data: null, error: null } } }))
-    const res = await api.get(`/api/a2a/exchange?${new URLSearchParams({ id })}`)
-    if (store.get().a2a.exchange?.id !== id) return
-    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: res.ok ? { status: 'ok', id, data: res.data.exchange, error: null }
-      : { status: 'error', id, data: null, error: res.error?.message ?? null } } }))
+  // direction: an inbound and an outbound exchange may share a task id (a Bridge asking an agent of its own)
+  openA2AExchange: async (id, direction = '') => {
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: { status: 'loading', id, direction, data: null, error: null } } }))
+    const res = await api.get(`/api/a2a/exchange?${new URLSearchParams({ id, ...(direction ? { direction } : {}) })}`)
+    const now = store.get().a2a.exchange
+    if (now?.id !== id || now?.direction !== direction) return
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: res.ok ? { status: 'ok', id, direction, data: res.data.exchange, error: null }
+      : { status: 'error', id, direction, data: null, error: res.error?.message ?? null } } }))
   },
   closeA2AExchange: () => store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: null } })),
   // days: 7, 30 or 90; without it the range asked for last
