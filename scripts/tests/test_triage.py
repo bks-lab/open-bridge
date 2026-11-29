@@ -9,6 +9,7 @@ import datetime as dt
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -599,3 +600,179 @@ def test_a_row_an_inbox_item_names_folds_into_the_item(repo):
     assert "ref:org/infra#17" not in keys and "inbox:20261008-0903-board-e7f8" in keys
     block = "\n".join(p for _, p in fake.model_calls()).split("## inbox:20261008-0903-board-e7f8\n", 1)[1]
     assert "Alex signed off" in block.split("\n## ", 1)[0]
+
+
+def test_a_task_row_records_the_digest_of_its_content_without_the_brief(repo):
+    setup(repo)
+    out = triage.triage(repo, run=Fake(answers={HAIKU: answers(ROWS)}), now=NOW, save=False)
+    alpha = next(x for x in out["items"] if x["key"] == "task:alpha")
+    text = (repo / "work" / "tasks" / "alpha" / "STATUS.md").read_text(encoding="utf-8")
+    assert alpha["digest"] == triage.task_digest(text) and len(alpha["digest"]) == 16
+    assert all("digest" not in x for x in out["items"] if x["kind"] != "task")
+
+
+SYNCED = [
+    ("jira", "sync:\n  bridge_only: false\n  jira: {issues: [ACME-7]}\n", "ACME-7",
+     lambda: Http(JIRA_ANSWER), "Shipped in release 4"),
+    ("linear", "sync:\n  bridge_only: false\n  linear: {issues: [ENG-42]}\n", "ENG-42",
+     lambda: Http({"data": {"i0": {"identifier": "ENG-42", "description": "Merged by Alex",
+                                   "state": {"name": "Done", "type": "completed"}}}}), "Merged by Alex"),
+]
+
+
+@pytest.mark.parametrize("provider,extra,ref,http,text", SYNCED, ids=[x[0] for x in SYNCED])
+def test_a_jira_or_linear_issue_a_task_syncs_folds_into_the_task(repo, provider, extra, ref, http, text):
+    setup(repo)
+    add(repo, "synced", extra=extra)
+    prof = repo / "workflow" / "briefings" / "p.yaml"
+    prof.parent.mkdir(parents=True, exist_ok=True)
+    prof.write_text(f"id: p\nsections:\n  - {{kind: tracker, id: {provider}, provider: {provider}, "
+                    f"account_ref: identity/accounts/{provider}.yaml}}\n", encoding="utf-8")
+    acc = repo / "identity" / "accounts" / f"{provider}.yaml"
+    acc.parent.mkdir(parents=True, exist_ok=True)
+    acc.write_text("base_url: https://example.atlassian.net\nemail: kim@example.com\ntoken_ref: keychain://example/x\n"
+                   if provider == "jira" else "token_ref: keychain://example/x\n", encoding="utf-8")
+    rows = [{"key": f"ref:{ref}", "title": "Synced item", "ref": ref, "sources": [provider], "why": [], "task": None,
+             "inbox_id": None, "origin_provider": provider}]
+    view = repo / "view.json"
+    view.write_text(json.dumps({"view": {"profile": "p", "buckets": [{"id": "plan", "rows": rows}]}}), encoding="utf-8")
+    fake = Fake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=fake, now=NOW, view=view, http=http(), secret=lambda r: "tok")
+    assert f"ref:{ref}" not in {x["key"] for x in out["items"]}
+    block = "\n".join(p for _, p in fake.model_calls()).split("## task:synced\n", 1)[1].split("\n## ", 1)[0]
+    assert ref in block and text in block
+
+
+def test_a_gitlab_issue_a_task_syncs_folds_into_the_task(repo):
+    setup(repo)
+    add(repo, "synced", extra="sync:\n  bridge_only: false\n  gitlab: {issues: ['example-org/app#12']}\n")
+    rows = [{"key": "ref:example-org/app#12", "title": "Synced", "ref": "example-org/app#12", "sources": ["gl"],
+             "why": [], "task": None, "inbox_id": None, "origin_provider": "gitlab"}]
+    view = repo / "view.json"
+    view.write_text(json.dumps({"view": {"buckets": [{"id": "plan", "rows": rows}]}}), encoding="utf-8")
+
+    class GlFake(Fake):
+        def __call__(self, argv, input=None, timeout=None, cwd=None):
+            if argv[0] == "glab":
+                from test_task_review import Done
+                self.calls.append((list(argv), input))
+                return Done(0, json.dumps([{"iid": 12, "state": "closed", "description": "Fixed in !40"}]))
+            return super().__call__(argv, input=input, timeout=timeout, cwd=cwd)
+
+    fake = GlFake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=fake, now=NOW, view=view)
+    assert "ref:example-org/app#12" not in {x["key"] for x in out["items"]}
+    block = "\n".join(p for _, p in fake.model_calls()).split("## task:synced\n", 1)[1].split("\n## ", 1)[0]
+    assert "Fixed in !40" in block
+
+
+def test_the_sync_keys_take_the_ids_their_adapters_write_and_ignore_junk():
+    fm = {"sync": {"jira": {"issues": ["ACME-7", "nope", 5]}, "gitlab": {"issues": ["g/p#3", "#4"]},
+                   "linear": {"issues": ["ENG-42", "ENG"]}}}
+    assert triage.owned_refs(fm) == ["ACME-7", "g/p#3", "ENG-42"]
+
+
+# ---------------------------------------------------------------- a model call that fails
+
+class Failing(Fake):
+    """The model command fails on the calls `fail` names (1 is the first model call), as a missing binary does"""
+
+    def __init__(self, fail=(1,), **kw):
+        super().__init__(**kw)
+        self.fail, self.n = set(fail), 0
+
+    def __call__(self, argv, input=None, timeout=None, cwd=None):
+        if argv[0] == "claude":
+            self.n += 1
+            if self.n in self.fail:
+                from test_task_review import Done
+                self.calls.append((list(argv), input))
+                return Done(127, "", "claude: command not found")
+        return super().__call__(argv, input=input, timeout=timeout, cwd=cwd)
+
+
+def test_a_missing_model_command_is_a_failed_run_that_keeps_every_previous_verdict(repo):
+    setup(repo)
+    first = triage.triage(repo, run=Fake(answers={HAIKU: answers(ROWS)}), now=NOW)
+    cached = json.loads((repo / ".bridge" / "triage.json").read_text())["items"]
+    out = triage.triage(repo, run=Failing(answers={HAIKU: answers(ROWS)}), now=NOW, fresh=True)
+    assert "command not found" in out["error"]
+    before, after = {x["key"]: x for x in first["items"]}, {x["key"]: x for x in out["items"]}
+    for key, row in after.items():
+        assert row["verdict"] == before[key]["verdict"] and row["reason"] == before[key]["reason"], key
+        assert row["failed"] is True
+    assert json.loads((repo / ".bridge" / "triage.json").read_text())["items"] == cached   # the cache untouched
+
+
+def test_a_missing_command_on_a_first_run_caches_nothing_and_asks_again_next_time(repo):
+    setup(repo)
+    out = triage.triage(repo, run=Failing(answers={HAIKU: answers(ROWS)}), now=NOW)
+    assert out["error"] and all(x["failed"] for x in out["items"])
+    assert json.loads((repo / ".bridge" / "triage.json").read_text())["items"] == {}
+    again = Fake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=again, now=NOW)
+    assert again.model_calls() and "error" not in out and not any(x.get("failed") for x in out["items"])
+
+
+def test_one_batch_failing_among_several_keeps_what_the_others_answered(repo, monkeypatch):
+    setup(repo)
+    monkeypatch.setattr(triage, "CHUNK", 2)
+    out = triage.triage(repo, run=Failing(fail=(2,), answers={HAIKU: answers(ROWS)}), now=NOW)
+    failed = {x["key"] for x in out["items"] if x.get("failed")}
+    fine = {x["key"] for x in out["items"] if not x.get("failed")}
+    assert len(failed) == 2 and len(fine) == 2 and out["error"]
+    assert set(json.loads((repo / ".bridge" / "triage.json").read_text())["items"]) == fine
+
+
+def test_the_cli_exits_non_zero_and_names_the_failure(repo, monkeypatch, capsys):
+    monkeypatch.setattr(triage, "triage", lambda *a, **k: {"items": [], "counts": {"close": 0, "ai": 0, "you": 0,
+                                                                                    "unclear": 0},
+                                                           "cost_usd": 0, "calls": 1, "error": "claude: command not found"})
+    assert triage.main(["--root", str(repo), "run", "--json"]) == 1
+    got = capsys.readouterr()
+    assert "command not found" in got.err and json.loads(got.out)["error"]
+
+
+def test_a_thin_path_still_finds_the_installed_claude(monkeypatch, tmp_path):
+    t = triage._task()
+    monkeypatch.setattr(t.shutil, "which", lambda name, *a, **k: None)
+    monkeypatch.setattr(t, "_installed_claude", lambda: "/home/kim/.local/bin/claude")
+    seen = []
+
+    def run(argv, input=None, timeout=None):
+        seen.append(argv)
+        from test_task_review import Done
+        return Done(0, "[]")
+    t.ask_model("claude -p --model {model}", HAIKU, "x", run, 5)
+    assert seen[0][0] == "/home/kim/.local/bin/claude"
+    monkeypatch.setattr(t.shutil, "which", lambda name, *a, **k: "/usr/bin/claude")
+    t.ask_model("claude -p --model {model}", HAIKU, "x", run, 5)
+    assert seen[1][0] == "claude"                    # on the PATH: the command stays as configured
+
+
+# ---------------------------------------------------------------- every item within the budget
+
+class Slow(Fake):
+    def __call__(self, argv, input=None, timeout=None, cwd=None):
+        if argv[0] == "claude":
+            time.sleep(0.2)
+        return super().__call__(argv, input=input, timeout=timeout, cwd=cwd)
+
+
+def test_batches_run_side_by_side_so_every_item_is_asked_within_the_budget(repo, monkeypatch):
+    setup(repo)
+    monkeypatch.setattr(triage, "CHUNK", 1)
+    monkeypatch.setattr(triage, "BUDGET_SEC", 15.5)      # one after another, the fourth batch would find < 15 s left
+    out = triage.triage(repo, run=Slow(answers={HAIKU: answers(ROWS)}), now=NOW)
+    assert not any(x.get("unanswered") for x in out["items"]) and out.get("unanswered", 0) == 0
+    assert {x["key"] for x in out["items"] if x["model"]} == {r["key"] for r in ROWS}
+
+
+def test_an_item_left_without_an_answer_keeps_its_previous_verdict_and_is_counted(repo, monkeypatch):
+    setup(repo)
+    first = {x["key"]: x for x in triage.triage(repo, run=Fake(answers={HAIKU: answers(ROWS)}), now=NOW)["items"]}
+    monkeypatch.setattr(triage, "BUDGET_SEC", 10)        # no time for any call
+    out = triage.triage(repo, run=Fake(answers={HAIKU: answers(ROWS)}), now=NOW, fresh=True)
+    assert out["unanswered"] == 4
+    for x in out["items"]:
+        assert x["unanswered"] is True and x["verdict"] == first[x["key"]]["verdict"]

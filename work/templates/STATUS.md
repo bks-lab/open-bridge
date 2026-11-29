@@ -78,6 +78,7 @@ origin: "<where this task came from>"
 #   1. Is this purely local work?           → sync: { bridge_only: true }
 #   2. Customer/team work tracked in GitHub? → fill sync.github (+ wiki)
 #   3. Work tracked in Azure DevOps?        → fill sync.ado
+#   4. Work tracked in Jira, GitLab, Linear? → fill sync.jira, sync.gitlab or sync.linear
 #
 # `bridge_only: true` is a legitimate answer, not a placeholder. State it
 # explicitly so future-you knows this task was DELIBERATELY local.
@@ -98,6 +99,13 @@ sync:
   # ado:
   #   project: null
   #   work_items: []
+
+  # jira:
+  #   issues: [ACME-123]                        # issue keys
+  # gitlab:
+  #   issues: ["example-org/app#12"]            # group/project#iid
+  # linear:
+  #   issues: [ENG-42]                          # identifiers
 
 # Optional — free-form references (kept for human readers)
 # related:

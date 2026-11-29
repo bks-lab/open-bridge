@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "tests"))
 SPEC = importlib.util.spec_from_file_location("triage_eval_under_test", ROOT / "scripts" / "triage.py")
 triage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(triage)
-from test_task_review import Fake, HAIKU  # noqa: E402
+from test_task_review import Fake, HAIKU, SONNET  # noqa: E402
 
 CASES = yaml.safe_load((ROOT / "scripts" / "tests" / "fixtures" / "triage" / "eval.yaml").read_text(encoding="utf-8"))["cases"]
 LOG_HEAD = "## Wed 30.09\n\n| Timestamp | Glyph | Context | What |\n|---|---|---|---|\n"
@@ -45,6 +45,12 @@ def build(root: Path, case: dict) -> Path | None:
         (d / "item.yaml").write_text(yaml.safe_dump({
             "schema_version": 1, "created": i.get("created", "2026-10-08T09:00"), "from": "tester", "kind": i["kind"],
             "summary": i["summary"], "gate": i.get("gate", "free"), "urgency": "later"}), encoding="utf-8")
+    if case.get("config"):
+        (root / "bridge-config.yaml").write_text(case["config"], encoding="utf-8")
+    if case.get("check"):                           # the task check's last run (task.py review)
+        (root / ".bridge").mkdir(exist_ok=True)
+        (root / ".bridge" / "task-review.json").write_text(json.dumps(
+            {"tasks": {}, "last": {"tasks": [{"kept": False, **c} for c in case["check"]]}}), encoding="utf-8")
     if case.get("profile"):
         (root / "workflow" / "briefings").mkdir(parents=True)
         (root / "workflow" / "briefings" / "p.yaml").write_text(case["profile"], encoding="utf-8")
@@ -60,10 +66,12 @@ def build(root: Path, case: dict) -> Path | None:
     return path
 
 
-def model(case: dict):
+def model(case: dict, tier: str = "mechanical"):
     def answer(prompt: str) -> list:
         out = []
         for m in case.get("model") or []:
+            if m.get("tier", "mechanical") != tier:
+                continue
             if f"## {m['key']}\n" not in prompt:
                 continue
             flat = " ".join(prompt.split())          # the guidance wraps its lines; a case names words, not breaks
@@ -91,7 +99,7 @@ def tree(root: Path) -> dict:
 def test_case(case, tmp_path):
     root = tmp_path / "bridge"
     view = build(root, case)
-    fake = Fake(answers={HAIKU: model(case)}, gh=case.get("github"))
+    fake = Fake(answers={HAIKU: model(case), SONNET: model(case, "directed")}, gh=case.get("github"))
     out = triage.triage(root, run=fake, now=dt.datetime.now(), view=view,
                         http=Http(case["jira"]) if case.get("jira") else None, secret=lambda ref: "tok")
     keys = [x["key"] for x in out["items"]]
@@ -117,10 +125,14 @@ def test_case(case, tmp_path):
         return
     if step.get("policy"):
         lines = "".join(f"      {k}: [{', '.join(v)}]\n" for k, v in step["policy"].items())
-        (root / "bridge-config.yaml").write_text("work:\n  review:\n    apply:\n" + lines, encoding="utf-8")
+        (root / "bridge-config.yaml").write_text((case.get("config") or "") + "work:\n  review:\n    apply:\n" + lines,
+                                                 encoding="utf-8")
     later = (dt.datetime.now() + dt.timedelta(minutes=1)).timestamp()
     for slug in step.get("touch") or []:
         os.utime(root / "work" / "tasks" / slug / "STATUS.md", (later, later))
+    for slug in step.get("edit") or []:             # a person writes a note: the content changes
+        path = root / "work" / "tasks" / slug / "STATUS.md"
+        path.write_text(path.read_text(encoding="utf-8") + "\n- 2026-11-29: Kim: not yet\n", encoding="utf-8")
     calls = []
 
     def run(*a, **kw):

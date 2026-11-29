@@ -1697,10 +1697,19 @@ def _json_array(text: str) -> list:
     return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
 
+def _installed_claude() -> str | None:
+    """The claude CLI where the cockpit finds it (quick.resolve_claude: ~/.local/bin/claude first, then PATH)."""
+    from lib.bridge_cockpit.quick import resolve_claude
+    return resolve_claude()
+
+
 def ask_model(command: str, model: str, prompt: str, run, timeout: int) -> dict:
     """One model call. Claude's JSON envelope gives cost and the models actually used; any other
-    command's plain stdout is read as the answer, cost unknown."""
+    command's plain stdout is read as the answer, cost unknown. A bare `claude` that the PATH does not find (a
+    cockpit or a launchd job with a thin PATH) runs the installed CLI the cockpit resolves."""
     argv = [a.replace("{model}", model) for a in shlex.split(command)]
+    if argv and argv[0] == "claude" and not shutil.which("claude"):
+        argv[0] = _installed_claude() or "claude"
     done = run(argv, input=prompt, timeout=timeout)
     text, cost, used = (done.stdout or "") if done.returncode == 0 else "", None, []
     try:
