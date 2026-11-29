@@ -18,7 +18,8 @@ from pathlib import Path
 LIBRARY = Path(__file__).resolve().parents[3] / "skills" / "a2a" / "scripts" / "a2a_journal.py"
 DEFAULT_HOURS = 48
 MAX_HOURS = 24 * 400
-PEER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# a peer id, or the host[:port] the journal names a URL target by (a2a.py journal_peer)
+PEER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?::[0-9]{1,5})?$")
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 
 
@@ -87,10 +88,12 @@ def traffic(root: Path, hours_raw: str = "", peer: str = "") -> dict:
             "peers": sorted(every["peers"]), "warnings": list(settings.warnings)}
 
 
-def exchange(root: Path, ident: str) -> dict | None:
+def exchange(root: Path, ident: str, direction: str = "") -> dict | None:
     if not ID_RE.match(ident or ""):
         raise TrafficError("not a task or message id", "id")
+    if direction not in ("", "in", "out"):
+        raise TrafficError("direction must be in or out", "direction")
     lib = library()
     settings = lib.load_settings(root)
-    found = lib.exchange(lib.read_events(settings.dir), ident, settings=settings)
+    found = lib.exchange(lib.read_events(settings.dir), ident, settings=settings, direction=direction or None)
     return lib.plain(found) if found else None

@@ -1459,7 +1459,8 @@ class Handler(BaseHTTPRequestHandler):
             # the A2A traffic tab: the Overview and Health of this Bridge's A2A journal, exactly what
             # `skills/a2a/scripts/a2a_journal.py list --json` and `health --json` print; read only (a2a_traffic.py)
             try:
-                data = a2a_traffic.traffic(app.root, one("hours"), one("peer"))
+                # scrubbed like every detail read from disk: what a caller put in a field stays out of the page
+                data = app.scrub_tree(a2a_traffic.traffic(app.root, one("hours"), one("peer")))
             except a2a_traffic.TrafficError as error:
                 self.send_error_json("invalid_argument", str(error), error.field, status=400)
                 return
@@ -1467,7 +1468,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/a2a/exchange":
             # one exchange as its chain (`a2a_journal.py show <id> --json`), by task id or message id
             try:
-                found = a2a_traffic.exchange(app.root, one("id"))
+                found = a2a_traffic.exchange(app.root, one("id"), one("direction"))
+                found = app.scrub_tree(found) if found else None
             except a2a_traffic.TrafficError as error:
                 self.send_error_json("invalid_argument", str(error), error.field, status=400)
                 return

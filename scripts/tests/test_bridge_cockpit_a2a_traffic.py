@@ -93,3 +93,36 @@ def test_the_exchange_view_by_task_or_message_id(world):
 def test_both_need_the_owner_session(world):
     assert world.request("GET", "/api/a2a/traffic")[0] == 401
     assert world.request("GET", "/api/a2a/exchange?id=k-1")[0] == 401
+
+
+# ------------------------------------------------------------ review fixes (PR 719)
+
+def test_r5_a_url_peer_by_host_and_port_is_a_valid_filter(world):
+    assert world.request("GET", "/api/a2a/traffic?peer=peer.example:8443", headers=world.cookie)[0] == 200
+
+
+def test_r6_both_endpoints_pass_their_answer_through_the_scrubber(world):
+    write_story(world.root)
+    seen = []
+    real = world.app.scrub_tree
+    # scrub_tree recurses through itself; only the two whole answers are counted here
+    world.app.scrub_tree = lambda v: (seen.append(sorted(v)) if isinstance(v, dict) and {"overview", "row"} & set(v) else None) or real(v)
+    assert world.request("GET", "/api/a2a/traffic", headers=world.cookie)[0] == 200
+    assert world.request("GET", "/api/a2a/exchange?id=k-1", headers=world.cookie)[0] == 200
+    assert [("overview" in k, "row" in k) for k in seen] == [(True, False), (False, True)]
+
+
+def test_r9_the_exchange_view_takes_a_direction(world):
+    j = aj.Journal(aj.load_settings(world.root, environ={}))
+    j.record("accepted", direction="out", peer="p", message_id="m-9", task_id="k-same", state="working")
+    j.record("received", direction="in", peer="p", task_id="k-same")
+    data = json.loads(world.request("GET", "/api/a2a/exchange?id=k-same&direction=in", headers=world.cookie)[2])
+    assert data["exchange"]["row"]["direction"] == "in" and data["exchange"]["also"][0]["direction"] == "out"
+    assert world.request("GET", "/api/a2a/exchange?id=k-same&direction=sideways", headers=world.cookie)[0] == 400
+
+
+def test_r11_a_bad_journal_config_is_no_500(world):
+    cfg = world.root / "bridge-config.yaml"
+    cfg.write_text(cfg.read_text() + "a2a:\n  journal:\n    peers: [peer-b]\n", encoding="utf-8")
+    status, _, body = world.request("GET", "/api/a2a/traffic", headers=world.cookie)
+    assert status == 200 and json.loads(body)["warnings"]
