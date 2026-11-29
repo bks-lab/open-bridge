@@ -848,6 +848,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/cockpit_render.mjs",
     "scripts/tests/bridge_cockpit_aria.test.mjs",
     "scripts/tests/bridge_cockpit_draft_cards.test.mjs",
+    "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
@@ -885,6 +886,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge-python.sh",
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
+    "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which
