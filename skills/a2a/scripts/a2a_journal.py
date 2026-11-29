@@ -36,9 +36,16 @@ import re
 import secrets
 import statistics
 import sys
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+try:  # one writer at a time across processes; without fcntl (Windows) appends still go in one write
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 SCHEMA_VERSION = 1
 LEVELS = ("off", "states", "steps", "content")
@@ -48,6 +55,10 @@ DEFAULT_LEVEL = "states"
 DEFAULT_SHARE = "none"
 DEFAULT_KEEP_DAYS = {"states": 90, "steps": 30, "content": 7}
 DEFAULT_DIR = Path(".bridge") / "a2a-journal"
+# Caps, so one line stays one small write: any string field, and the wording of the content file.
+FIELD_MAX = 200
+CONTENT_MAX = 20000
+_MONTH_FILE = re.compile(r"^(events|content)-(\d{4})-(\d{2})\.jsonl$")
 # Where a client may have put its session id. A list, so no client is the default:
 # the first one set wins. ``a2a.journal.session_env`` replaces it.
 DEFAULT_SESSION_ENV = ("A2A_SESSION_ID", "BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ID",
@@ -59,6 +70,7 @@ EVENTS = {
     "prepared": "states",            # before the request leaves: message_id and trace_id, no task_id yet
     "accepted": "states",            # the peer (or the broker) answered with a task_id and a first state
     "send_failed": "states",         # the send broke or was refused, with an error class
+    "poll_failed": "states",         # reading the task again broke after it was accepted, with an error class
     # both directions
     "state": "states",               # an A2A state change
     "seen": "states",                # the owner saw the answer
@@ -116,12 +128,29 @@ def _pick(value, allowed, default, what, warnings):
 
 
 def settings_from(config: dict | None, *, root: Path, environ=None) -> Settings:
-    """Settings from a parsed ``bridge-config.yaml`` (the ``a2a.journal`` block)."""
+    """Settings from a parsed ``bridge-config.yaml`` (the ``a2a.journal`` block).
+
+    Never raises: a block of the wrong shape degrades to the defaults with a warning.
+    """
+    try:
+        return _build_settings(config, root=root, environ=environ)
+    except Exception as exc:  # noqa: BLE001, a bad config never stops a send or a page
+        s = Settings(dir=Path(root) / DEFAULT_DIR)
+        s.warnings.append(f"a2a.journal unreadable ({exc.__class__.__name__}); the journal uses its defaults")
+        return s
+
+
+def _build_settings(config, *, root: Path, environ=None) -> Settings:
     env = os.environ if environ is None else environ
-    block = ((config or {}).get("a2a") or {}).get("journal") or {}
-    if not isinstance(block, dict):
-        block = {}
     warnings: list[str] = []
+    a2a_block = (config or {}).get("a2a") if isinstance(config, dict) else None
+    if a2a_block is not None and not isinstance(a2a_block, dict):
+        warnings.append("a2a: not a mapping; the journal uses its defaults")
+        a2a_block = {}
+    block = (a2a_block or {}).get("journal") or {}
+    if not isinstance(block, dict):
+        warnings.append("a2a.journal: not a mapping; the journal uses its defaults")
+        block = {}
     level = _pick(env.get("A2A_JOURNAL_LEVEL") or block.get("level"), LEVELS, DEFAULT_LEVEL, "level", warnings)
     share = _pick(block.get("share"), SHARES, DEFAULT_SHARE, "share", warnings)
     keep = dict(DEFAULT_KEEP_DAYS)
@@ -132,8 +161,14 @@ def settings_from(config: dict | None, *, root: Path, environ=None) -> Settings:
         for k, v in raw_keep.items():
             if k in keep and isinstance(v, (int, float)):
                 keep[k] = float(v)
+    elif raw_keep is not None:
+        warnings.append("a2a.journal.keep_days: a number or a mapping per level; using the defaults")
     peers: dict[str, dict] = {}
-    for name, over in (block.get("peers") or {}).items():
+    raw_peers = block.get("peers") or {}
+    if not isinstance(raw_peers, dict):
+        warnings.append("a2a.journal.peers: a mapping of peer id to {level, share}; ignored")
+        raw_peers = {}
+    for name, over in raw_peers.items():
         if not isinstance(over, dict):
             continue
         entry = {}
@@ -147,6 +182,8 @@ def settings_from(config: dict | None, *, root: Path, environ=None) -> Settings:
     if not folder.is_absolute():
         folder = root / folder
     names = block.get("session_env")
+    if names is not None and not isinstance(names, list):
+        warnings.append("a2a.journal.session_env: a list of variable names; using the defaults")
     session_env = tuple(str(n) for n in names) if isinstance(names, list) and names else DEFAULT_SESSION_ENV
     return Settings(level=level, share=share, keep_days=keep, peers=peers, dir=folder,
                     session_env=session_env, warnings=warnings)
@@ -240,18 +277,29 @@ class Journal:
                     "direction": direction, "peer": peer,
                     "message_id": message_id, "task_id": task_id, "context_id": context_id,
                     "trace_id": trace_id, "state": state}
-            line.update({k: v for k, v in fields.items() if v is not None and k not in line})
-            local = {k: v for k, v in (("session", session), ("reason", reason)) if v}
+            # A subject is the caller's own words: wording, so only the content file may hold it.
+            subject = fields.pop("subject", None)
+            line.update({k: _cap(v) for k, v in fields.items() if v is not None and k not in line})
+            for key in ("message_id", "task_id", "context_id", "trace_id", "state", "peer"):
+                line[key] = _cap(line[key])
+            local = {k: _cap(v) for k, v in (("session", session), ("reason", reason)) if v}
             if local:
                 line["local"] = local
             folder = self.settings.dir
             folder.mkdir(parents=True, exist_ok=True)
             month = when.astimezone(timezone.utc).strftime("%Y-%m")
-            _append(folder / f"events-{month}.jsonl", line)
-            if content is not None and level == "content":
-                _append(folder / f"content-{month}.jsonl", {
-                    "v": SCHEMA_VERSION, "ts": line["ts"], "direction": direction, "peer": peer,
-                    "message_id": message_id, "task_id": task_id, "event": event, "text": content})
+            with self._lock():
+                _append(folder / f"events-{month}.jsonl", line)
+                if level == "content" and (content is not None or subject):
+                    text = None if content is None else str(content)
+                    entry = {"v": SCHEMA_VERSION, "ts": line["ts"], "direction": direction, "peer": line["peer"],
+                             "message_id": line["message_id"], "task_id": line["task_id"], "event": event,
+                             "text": text[:CONTENT_MAX] if text is not None else None}
+                    if subject:
+                        entry["subject"] = str(subject)[:CONTENT_MAX]
+                    if text is not None and len(text) > CONTENT_MAX:
+                        entry["truncated"] = True
+                    _append(folder / f"content-{month}.jsonl", entry)
             if prune:
                 self._prune_daily(when)
             return line
@@ -259,26 +307,72 @@ class Journal:
             self._warn(exc)
             return None
 
+    @contextmanager
+    def _lock(self):
+        """Every append and every prune hold ``.lock`` in the journal folder, across processes."""
+        if fcntl is None:  # pragma: no cover
+            yield
+            return
+        fd = os.open(self.settings.dir / ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
     def _prune_daily(self, when: datetime) -> None:
         marker = self.settings.dir / ".pruned"
         today = when.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        try:
-            if marker.read_text("utf-8").strip() == today:
-                return
-        except OSError:
-            pass
-        self.prune(now=when)
-        marker.write_text(today + "\n", "utf-8")
+        with self._lock():
+            try:
+                if marker.read_text("utf-8").strip() == today:
+                    return
+            except OSError:
+                pass
+            self._prune_locked(when)
+            marker.write_text(today + "\n", "utf-8")
 
     def prune(self, now: datetime | None = None) -> int:
-        """Drop every line older than its level's ``keep_days``. Returns how many went."""
-        now = now or datetime.now(timezone.utc)
+        """Drop every line older than its level's ``keep_days``. Returns how many went.
+
+        Under the journal's lock, so an append in between cannot be lost. A month whose
+        last day is past the longest keep_days of its file goes whole, unread.
+        """
+        if not self.settings.dir.is_dir():
+            return 0
+        with self._lock():
+            return self._prune_locked(now or datetime.now(timezone.utc))
+
+    def _rewrite(self, path: Path, kept: list[str]) -> None:
+        """Replace ``path`` by ``kept``, through a temporary file of its own (never a shared name)."""
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(kept) + "\n")
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def _prune_locked(self, now: datetime) -> int:
         removed = 0
         folder = self.settings.dir
-        if not folder.is_dir():
-            return 0
-        for f in sorted(folder.glob("*-????-??.jsonl")):
-            content = f.name.startswith("content-")
+        for f in sorted(folder.iterdir()):
+            m = _MONTH_FILE.match(f.name)
+            if not m:
+                continue
+            content = m.group(1) == "content"
+            year, month = int(m.group(2)), int(m.group(3))
+            month_end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
+            classes = ["content"] if content else ["states", "steps"]
+            days = [self.settings.keep_days.get(c) for c in classes]
+            if all(d is not None for d in days) and now - month_end > timedelta(days=max(days)):
+                removed += max(1, sum(1 for raw in f.read_text("utf-8").splitlines() if raw.strip()))
+                f.unlink()
+                continue
             kept, dropped = [], 0
             for raw in f.read_text("utf-8").splitlines():
                 if not raw.strip():
@@ -296,9 +390,7 @@ class Journal:
             if dropped:
                 removed += dropped
                 if kept:
-                    tmp = f.with_suffix(".tmp")
-                    tmp.write_text("\n".join(kept) + "\n", "utf-8")
-                    tmp.replace(f)
+                    self._rewrite(f, kept)
                 else:
                     f.unlink()
         return removed
@@ -325,9 +417,19 @@ class Journal:
         return None
 
 
+def _cap(value):
+    """A string field capped at FIELD_MAX characters; anything else as it is."""
+    return value[:FIELD_MAX] if isinstance(value, str) else value
+
+
 def _append(path: Path, line: dict) -> None:
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+    """One line, one ``os.write`` on an O_APPEND descriptor: lines of two writers never interleave."""
+    data = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
 
 
 def open_journal(root: Path, environ=None) -> Journal:
@@ -337,25 +439,29 @@ def open_journal(root: Path, environ=None) -> Journal:
 # ----------------------------------------------------------------------- read
 
 def read_events(folder: Path, since: datetime | None = None) -> list[dict]:
-    """Every event in ``folder`` (from ``since`` on), oldest first. Unreadable lines are skipped."""
+    """The events of every exchange that changed from ``since`` on, oldest first, each exchange WHOLE.
+
+    An exchange is chosen by its last event, then comes back with all its events, older
+    ones included, so its kind, opened time and peer are right. Unreadable lines are
+    skipped. The journal is bounded by keep_days, so reading every month file is cheap.
+    """
     folder = Path(folder)
     if not folder.is_dir():
         return []
-    first = since.astimezone(timezone.utc).strftime("%Y-%m") if since else ""
     out = []
     for f in sorted(folder.glob("events-????-??.jsonl")):
-        if f.stem.removeprefix("events-") < first:
-            continue
         for raw in f.read_text("utf-8").splitlines():
             try:
                 e = json.loads(raw)
                 e["_t"] = parse_ts(e["ts"])
             except (ValueError, KeyError, TypeError):
                 continue
-            if since is None or e["_t"] >= since:
-                out.append(e)
+            out.append(e)
     out.sort(key=lambda e: e["_t"])
-    return out
+    if since is None:
+        return out
+    keep = {id(e) for ex in _exchanges(out) if ex["events"][-1]["_t"] >= since for e in ex["events"]}
+    return [e for e in out if id(e) in keep]
 
 
 def _max_level(levels) -> str:
@@ -370,7 +476,8 @@ def _exchanges(events: list[dict]) -> list[dict]:
     groups: dict[tuple, list[dict]] = {}
     for e in events:
         d = e.get("direction")
-        ident = e.get("task_id") or task_of.get((d, e.get("message_id"))) or e.get("message_id")
+        ident = (e.get("task_id") or task_of.get((d, e.get("message_id"))) or e.get("message_id")
+                 or e.get("ref") or (f"trace:{e['trace_id']}" if e.get("trace_id") else None))
         if not ident:
             continue
         groups.setdefault((d, ident), []).append(e)
@@ -391,6 +498,8 @@ def _row(ex: dict, now: datetime) -> dict:
             state = e["state"]
         elif name == "send_failed":
             state, error = "send_failed", e.get("error")
+        elif name == "poll_failed":
+            error = e.get("error")
         elif name == "received":
             state = state or "received"
         elif name == "refused":
@@ -404,7 +513,8 @@ def _row(ex: dict, now: datetime) -> dict:
     if state == "sending" and (now - last["_t"]).total_seconds() > SENDING_GRACE_S:
         state = "unknown"
     direction = ex["direction"]
-    if state in ("unknown", "send_failed"):
+    lost_sight = last.get("event") == "poll_failed"
+    if state in ("unknown", "send_failed") or (lost_sight and state not in TERMINAL):
         waiting = "me"
     elif state in TERMINAL:
         waiting = "none"
@@ -432,6 +542,7 @@ def _row(ex: dict, now: datetime) -> dict:
         "trace_id": pick("trace_id"), "agent": pick("agent"),
         "reason": local.get("reason"), "session": local.get("session"),
         "recorded_level": _max_level(e.get("level") for e in evs),
+        "count": sum(int(e.get("count") or 1) for e in evs if e.get("event") == "refused") or None,
         "events": len(evs), "tokens": sum(tokens) if tokens else None, "tabs": tabs,
     }
 
@@ -472,13 +583,21 @@ def _chain_entry(e: dict, opened: datetime) -> dict:
 
 
 def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
-             settings: Settings | None = None) -> dict | None:
-    """One exchange as a chain of events, with the gaps a lower level leaves named as not recorded."""
+             settings: Settings | None = None, direction: str | None = None) -> dict | None:
+    """One exchange as a chain of events, with the gaps a lower level leaves named as not recorded.
+
+    Outbound and inbound may share a task id (a Bridge asking an agent of its own):
+    ``direction`` picks one, and the answer names the other under ``also``.
+    """
     now = now or datetime.now(timezone.utc)
+    matches = []
     for ex in _exchanges(events):
         row = _row(ex, now)
-        if ident not in (row["id"], row["message_id"], row["task_id"]):
-            continue
+        if ident in (row["id"], row["message_id"], row["task_id"]):
+            matches.append((ex, row))
+    picked = [m for m in matches if direction in (None, m[1]["direction"])]
+    for ex, row in picked[:1]:
+        also = [{"direction": r["direction"], "id": r["id"]} for x, r in matches if x is not ex]
         opened = ex["events"][0]["_t"]
         chain = [_chain_entry(e, opened) for e in ex["events"]]
         level = row["recorded_level"]
@@ -498,7 +617,7 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
             chain.append({"event": "wait", "waiting_on": row["waiting_on"], "since": row["last_change"],
                           "running_ms": int((now - ex["events"][-1]["_t"]).total_seconds() * 1000)})
         return {"row": row, "chain": chain, "steps": steps, "tokens": row["tokens"],
-                "waiting_on": row["waiting_on"], "generated": _iso(now)}
+                "waiting_on": row["waiting_on"], "also": also, "generated": _iso(now)}
     return None
 
 
@@ -511,11 +630,12 @@ def health(events: list[dict], *, now: datetime | None = None, hours: float | No
     for row, ex in _window(events, now, hours, peer):
         key = (row["peer"], row["opened"][:10])
         b = buckets.setdefault(key, {"peer": row["peer"], "day": row["opened"][:10], "out": 0, "in": 0,
-                                     "completed": 0, "errors": 0, "open": 0, "_accept": [], "_turn": [],
+                                     "completed": 0, "errors": 0, "refused": 0, "open": 0, "_accept": [], "_turn": [],
                                      "tokens": 0, "_levels": set()})
         b["out" if row["direction"] == "out" else "in"] += 1
         b["completed"] += row["state"] == "completed"
         b["errors"] += row["state"] in ("send_failed", "failed", "refused", "unknown")
+        b["refused"] += row["count"] or 0
         b["open"] += row["waiting_on"] != "none"
         b["tokens"] += row["tokens"] or 0
         b["_levels"].add(row["recorded_level"])
@@ -575,6 +695,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--dir", type=Path)
     sh = sub.add_parser("show")
     sh.add_argument("id")
+    sh.add_argument("--direction", choices=["in", "out"])
     sh.add_argument("--json", action="store_true")
     sh.add_argument("--dir", type=Path)
     pr = sub.add_parser("prune")
@@ -590,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"removed {Journal(settings).prune(now=now)} line(s)")
         return 0
     if args.cmd == "show":
-        found = exchange(read_events(settings.dir), args.id, now=now, settings=settings)
+        found = exchange(read_events(settings.dir), args.id, now=now, settings=settings, direction=args.direction)
         if found is None:
             print(json.dumps({"error": "not_found", "id": args.id}) if args.json else f"no exchange {args.id}")
             return 1

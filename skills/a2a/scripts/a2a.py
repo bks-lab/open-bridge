@@ -34,6 +34,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -115,6 +116,19 @@ def check_peer(data: dict, stem: str) -> None:
         raise A2AError(f"peer {name}: auth must be none or bearer, not {auth!r}")
     if auth == "bearer" and not _REF.match(str(data.get("credential_ref", ""))):
         raise A2AError(f"peer {name}: auth bearer needs credential_ref as a secret reference")
+
+
+def journal_peer(target: str, peer: dict | None) -> str:
+    """How the journal names a target: the peer id, or a URL's host[:port] only.
+
+    Never the URL itself: userinfo, path and query can carry a credential. The name
+    matches what ``a2a.journal.peers`` overrides and the cockpit's peer filter take.
+    """
+    if peer:
+        return str(peer["name"])
+    parts = urllib.parse.urlsplit(target)
+    host = (parts.hostname or "unknown").lower()
+    return f"{host}:{parts.port}" if parts.port else host
 
 
 def resolve_target(target: str, root: Path) -> tuple[str, dict | None]:
@@ -399,11 +413,19 @@ def get_task(card: dict, task_id: str, *, token: str | None, timeout: float = 60
     exchange = exchange or Exchange()
     protocol, url = card_endpoint(card)
     method = "GetTask" if protocol.startswith("1.") else "tasks/get"
-    status, got = http_json(url, body={"jsonrpc": "2.0", "id": "poll", "method": method, "params": {"id": task_id}},
-                            headers={**_headers(protocol, token), "traceparent": exchange.traceparent()},
-                            timeout=timeout)
+    try:
+        status, got = http_json(url, body={"jsonrpc": "2.0", "id": "poll", "method": method, "params": {"id": task_id}},
+                                headers={**_headers(protocol, token), "traceparent": exchange.traceparent()},
+                                timeout=timeout)
+    except Exception as exc:
+        # Without this line the exchange would stay `working` in the journal for good.
+        exchange.record("poll_failed", task_id=task_id, error=error_class(exc))
+        raise
     if status in (401, 403):
+        exchange.record("poll_failed", task_id=task_id, error="refused")
         raise A2AError(f"peer refused the call ({status}): token missing, wrong, or bound to another identity")
+    if status != 200:
+        exchange.record("poll_failed", task_id=task_id, error=f"http_{status}")
     if isinstance(got, dict) and isinstance(got.get("result"), dict):
         task = _task_of(got["result"])
         state = _state(task)
@@ -603,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
             task = ask(fetch_card(url), args.question, token=token, context_id=args.context, wait=args.wait,
-                       exchange=exchange(args.peer, "question"))
+                       exchange=exchange(journal_peer(args.peer, peer), "question"))
             return print_task(task, args.json)
         if args.cmd in ("request", "rules"):
             url, peer = resolve_target(args.peer, root)
@@ -614,18 +636,18 @@ def main(argv: list[str] | None = None) -> int:
                 meta = {"kind": "request", **({"subject": args.subject} if args.subject else {})}
                 task = ask(card, args.text, token=token, wait=args.wait, nonblocking=True,
                            metadata={"bridge_request": meta},
-                           exchange=exchange(args.peer, "request", subject=args.subject))
+                           exchange=exchange(journal_peer(args.peer, peer), "request", subject=args.subject))
             else:
                 task = ask(card, "rules and history", token=token,
                            metadata={"bridge_request": {"kind": "policy"}},
-                           exchange=exchange(args.peer, "policy"))
+                           exchange=exchange(journal_peer(args.peer, peer), "policy"))
             return print_task(task, args.json)
         if args.cmd == "get":
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
             trace = journal.trace_of(args.task_id) if journal else None
             task = get_task(fetch_card(url), args.task_id, token=token,
-                            exchange=exchange(args.peer, "question", trace_id=trace))
+                            exchange=exchange(journal_peer(args.peer, peer), "question", trace_id=trace))
             if task is None:
                 raise A2AError(f"the peer does not know task {args.task_id}")
             return print_task(task, args.json)

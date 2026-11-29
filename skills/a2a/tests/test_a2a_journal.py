@@ -210,7 +210,8 @@ def test_overview_has_one_row_per_exchange_and_derives_waiting_on(tmp_path):
     assert rows["k-1"]["reason"] == "issue#7" and rows["k-1"]["trace_id"] == "a" * 32
     assert rows["m-2"]["state"] == "send_failed" and rows["m-2"]["waiting_on"] == "me"
     assert rows["m-2"]["task_id"] is None and rows["m-2"]["error"] == "ssl_eof"
-    assert rows["k-3"]["waiting_on"] == "me" and rows["k-3"]["subject"] == "invite"
+    # the subject is wording: the events file never carries it, so the row has none
+    assert rows["k-3"]["waiting_on"] == "me" and rows["k-3"]["subject"] is None
     assert rows["k-4"]["waiting_on"] == "none" and rows["k-4"]["state"] == "completed"
     assert rows["k-5"]["waiting_on"] == "me" and rows["k-5"]["state"] == "awaiting_approval"
     assert rows["k-1"]["opened"] < rows["k-1"]["last_change"]
@@ -446,7 +447,8 @@ def test_request_journals_its_kind_and_subject(bridge, monkeypatch, capsys):
     monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task(state="TASK_STATE_WORKING"))]))
     a2a.main(["request", "open", "please invite me", "--subject", "invite"])
     first = bridge_events(bridge)[0]
-    assert first["kind"] == "request" and first["subject"] == "invite"
+    # the subject is wording: it reaches only the content file (docs/a2a-journal.md)
+    assert first["kind"] == "request" and "subject" not in first
 
 
 def test_level_off_writes_nothing_and_the_ask_still_works(bridge, monkeypatch, capsys):
@@ -477,3 +479,171 @@ def test_ask_without_a_journal_still_works_for_library_callers(monkeypatch):
 ])
 def test_error_classes_name_the_failure(exc, name):
     assert a2a.error_class(exc) == name
+
+
+# ------------------------------------------------------------ review fixes (PR 719)
+
+def test_r1_an_append_waits_for_a_running_prune_and_is_not_lost(tmp_path, monkeypatch):
+    import threading
+    j = journal(tmp_path, keep_days={"states": 1})
+    j.record("received", direction="in", peer="p", task_id="old", now=at(-60 * 24 * 3), prune=False)
+    j.record("received", direction="in", peer="p", task_id="keep", now=at(), prune=False)
+    inside, release = threading.Event(), threading.Event()
+    real = aj.Journal._rewrite
+
+    def slow(self, path, kept):
+        inside.set()
+        release.wait(5)
+        return real(self, path, kept)
+
+    monkeypatch.setattr(aj.Journal, "_rewrite", slow)
+    pruner = threading.Thread(target=lambda: j.prune(now=at()))
+    pruner.start()
+    assert inside.wait(5)
+    writer = threading.Thread(target=lambda: j.record("received", direction="in", peer="p", task_id="late",
+                                                       now=at(), prune=False))
+    writer.start()
+    writer.join(0.3)
+    assert writer.is_alive(), "the append must wait for the prune's lock"
+    release.set()
+    pruner.join(5)
+    writer.join(5)
+    assert sorted(e["task_id"] for e in lines(tmp_path)) == ["keep", "late"]
+    assert not list((tmp_path / "j").glob("*.tmp*")), "no temporary file is left behind"
+
+
+def test_r1_a_month_past_its_keep_days_goes_whole(tmp_path):
+    j = journal(tmp_path, keep_days={"states": 10, "steps": 10, "content": 10})
+    folder = tmp_path / "j"
+    folder.mkdir()
+    (folder / "events-2026-01.jsonl").write_text("not json at all\n")
+    assert j.prune(now=at()) >= 1
+    assert not (folder / "events-2026-01.jsonl").exists()
+
+
+def test_r2_one_line_is_one_write_and_long_values_are_capped(tmp_path, monkeypatch):
+    calls = []
+    real = aj.os.write
+    monkeypatch.setattr(aj.os, "write", lambda fd, data: calls.append(len(data)) or real(fd, data))
+    j = journal(tmp_path, level="content")
+    j.record("send_failed", direction="out", peer="p", message_id="m", error="x" * 5000,
+             content="y" * (aj.CONTENT_MAX * 3), now=at(), prune=False)
+    assert len(calls) == 2, "one os.write per line: the event and its content"
+    e = lines(tmp_path)[0]
+    assert len(e["error"]) <= aj.FIELD_MAX
+    c = lines(tmp_path, "content-*.jsonl")[0]
+    assert len(c["text"]) <= aj.CONTENT_MAX and c["truncated"] is True
+
+
+def test_r4_a_refusal_without_ids_is_a_row_and_counts_in_health(tmp_path):
+    j = journal(tmp_path)
+    j.record("refused", direction="in", peer=None, cause="auth", ref="refused-1", count=3, now=at())
+    j.record("refused", direction="in", peer=None, cause="auth", trace_id="b" * 32, now=at(1))
+    events = aj.read_events(j.settings.dir)
+    rows = aj.overview(events, now=at(2), settings=j.settings)["rows"]
+    assert {r["state"] for r in rows} == {"refused"} and len(rows) == 2
+    assert {r["id"] for r in rows} == {"refused-1", "trace:" + "b" * 32}
+    h = aj.health(events, now=at(2), settings=j.settings)["rows"]
+    assert sum(r["refused"] for r in h) == 4, "a folded line counts every refusal it stands for"
+
+
+def test_r6_the_subject_never_reaches_the_events_file(tmp_path):
+    j = journal(tmp_path, level="states")
+    j.record("prepared", direction="out", peer="p", message_id="m-1", kind="request", subject="invite me", now=at())
+    assert "invite me" not in json.dumps(lines(tmp_path))
+    j2 = journal(tmp_path, level="content")
+    j2.record("prepared", direction="out", peer="p", message_id="m-2", kind="request", subject="invite me",
+              content="text", now=at())
+    assert "invite me" not in json.dumps(lines(tmp_path))
+    assert lines(tmp_path, "content-*.jsonl")[0]["subject"] == "invite me"
+
+
+def test_r7_an_exchange_older_than_the_window_comes_back_whole(tmp_path):
+    j = journal(tmp_path)
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", kind="request", now=at(-60 * 60))
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1", state="working",
+             now=at(-60 * 59))
+    j.record("state", direction="out", peer="peer-b", task_id="k-1", state="completed", now=at(-30))
+    events = aj.read_events(j.settings.dir, since=at(-60 * 48))
+    row = aj.overview(events, now=at(), hours=48, settings=j.settings)["rows"][0]
+    assert row["kind"] == "request" and row["opened"].startswith("2026-11-28T00:00")
+    assert row["message_id"] == "m-1" and row["events"] == 3
+
+
+def test_r9_show_tells_both_directions_apart_when_they_share_a_task_id(tmp_path, capsys):
+    j = journal(tmp_path)
+    j.record("accepted", direction="out", peer="p", message_id="m-1", task_id="k-same", state="working", now=at())
+    j.record("received", direction="in", peer="p", task_id="k-same", now=at(1))
+    events = aj.read_events(j.settings.dir)
+    first = aj.exchange(events, "k-same", now=at(2), settings=j.settings)
+    assert first["also"] == [{"direction": "in", "id": "k-same"}] or first["also"] == [{"direction": "out", "id": "k-same"}]
+    inbound = aj.exchange(events, "k-same", direction="in", now=at(2), settings=j.settings)
+    assert inbound["row"]["direction"] == "in"
+    assert aj.main(["show", "k-same", "--direction", "out", "--json", "--dir", str(tmp_path / "j")]) == 0
+    assert json.loads(capsys.readouterr().out)["row"]["direction"] == "out"
+
+
+def test_r10_prune_leaves_other_files_alone(tmp_path):
+    j = journal(tmp_path, keep_days={"states": 1})
+    folder = tmp_path / "j"
+    folder.mkdir()
+    other = folder / "notes-2026-01.jsonl"
+    other.write_text(json.dumps({"ts": "2020-01-01T00:00:00Z", "event": "received"}) + "\n")
+    j.prune(now=at())
+    assert other.exists()
+
+
+@pytest.mark.parametrize("block", [{"peers": ["peer-b"]}, {"peers": "x"}, {"keep_days": "a lot"},
+                                   "not a mapping", {"session_env": "ONE"}])
+def test_r11_a_bad_config_degrades_to_defaults_with_a_warning(tmp_path, block):
+    s = aj.settings_from({"a2a": {"journal": block}}, root=tmp_path)
+    assert s.level == "states" and s.peers == {}
+    (tmp_path / "bridge-config.yaml").write_text(yaml.safe_dump({"a2a": {"journal": block}}))
+    loaded = aj.load_settings(tmp_path, environ={})
+    assert loaded.level == "states"
+    (tmp_path / "bridge-config.yaml").write_text(yaml.safe_dump({"a2a": "broken"}))
+    assert aj.load_settings(tmp_path, environ={}).level == "states"
+
+
+def test_r11_settings_from_never_raises_into_load_settings(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("bad")
+    monkeypatch.setattr(aj, "_build_settings", boom)
+    (tmp_path / "bridge-config.yaml").write_text("a2a: {}\n")
+    s = aj.load_settings(tmp_path, environ={})
+    assert s.level == "states" and any("defaults" in w for w in s.warnings)
+
+
+# ----------------------------------------------------- review fixes on the send side
+
+def test_r5_a_url_target_is_journaled_as_its_host_never_userinfo_or_query(bridge, monkeypatch, capsys):
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    a2a.main(["ask", "https://user:secret@peer.example:8443/x/.well-known/agent-card.json?token=abc", "q"])
+    peers = {e["peer"] for e in bridge_events(bridge)}
+    assert peers == {"peer.example:8443"}
+    assert "secret" not in json.dumps(bridge_events(bridge)) and "token=abc" not in json.dumps(bridge_events(bridge))
+
+
+def test_r5_a_named_peer_is_journaled_by_its_id(bridge, monkeypatch, capsys):
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    a2a.main(["ask", "open", "q"])
+    assert {e["peer"] for e in bridge_events(bridge)} == {"open"}
+
+
+def test_r8_a_poll_that_breaks_after_accepted_is_journaled(bridge, monkeypatch, capsys):
+    monkeypatch.setattr(a2a.time, "sleep", lambda s: None)
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task(state="TASK_STATE_WORKING")),
+                                                        TimeoutError("timed out")]))
+    with pytest.raises(TimeoutError):
+        a2a.main(["ask", "open", "q", "--wait", "60"])
+    events = bridge_events(bridge)
+    assert [e["event"] for e in events] == ["prepared", "accepted", "poll_failed"]
+    assert events[-1]["error"] == "timeout"
+    row = aj.overview(aj.read_events(bridge / ".bridge" / "a2a-journal"), settings=aj.Settings())["rows"][0]
+    assert row["waiting_on"] == "me" and row["error"] == "timeout"
+
+
+def test_r8_a_refused_poll_is_journaled(bridge, monkeypatch, capsys):
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(401, None)]))
+    assert a2a.main(["get", "open", "k-1"]) == 2
+    assert [(e["event"], e["error"]) for e in bridge_events(bridge)] == [("poll_failed", "refused")]
