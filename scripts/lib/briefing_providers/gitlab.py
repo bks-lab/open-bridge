@@ -100,3 +100,23 @@ def collect(section: dict, ctx) -> list:
             raise source_error(f"glab issue list {repo}: unexpected answer")
         out += [normalize(raw, repo=str(repo), assignee_query=assignee, me=me) for raw in data]
     return out
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """State and description of the issues given (`group/project#iid`), through `glab api` (the login collect uses):
+    one call per project, all its iids at once."""
+    import re
+    from urllib.parse import quote
+    from . import found
+    by_repo: dict = {}
+    for r in refs:
+        m = re.fullmatch(r"([\w.-]+(?:/[\w.-]+)+)#(\d+)", str(r))
+        if m:
+            by_repo.setdefault(m.group(1), []).append(int(m.group(2)))
+    out = {}
+    for repo, iids in by_repo.items():
+        path = f"projects/{quote(repo, safe='')}/issues?" + "&".join(f"iids[]={i}" for i in iids) + f"&per_page={len(iids)}"
+        data = load_json(ctx.run(["glab", "api", path], timeout=ctx.timeout), f"glab api {repo}")
+        for raw in data if isinstance(data, list) else []:
+            out[f"{repo}#{raw.get('iid')}"] = found(raw.get("state"), raw.get("state") == "closed", raw.get("description"))
+    return out

@@ -20,6 +20,7 @@ The token is passed to the HTTP call only; it appears in no result and no error.
 from __future__ import annotations
 
 import base64
+import re
 from urllib.parse import quote
 
 from . import source_error
@@ -104,3 +105,45 @@ def collect(section: dict, ctx) -> list:
     mine = not query.get("jql")
     return [normalize(raw, base_url=base, mine=mine, account_id=account.get("account_id"))
             for raw in data["issues"]]
+
+
+def _adf_text(node) -> str:
+    """The plain text of an Atlassian Document Format node (API v3 descriptions), paragraphs joined by spaces."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return " ".join(t for t in (_adf_text(n) for n in node) if t)
+    if not isinstance(node, dict):
+        return ""
+    own = node.get("text") if isinstance(node.get("text"), str) else ""
+    inner = _adf_text(node.get("content") or [])
+    return " ".join(t for t in (own, inner) if t)
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """State and text of the issue keys given, through the same search endpoint as collect: one JQL `key in (...)`
+    for all of them. Keys that do not look like Jira keys are left out, so nothing reaches the JQL unquoted."""
+    from . import found
+    keys = [r for r in refs if re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", str(r))]
+    if not keys:
+        return {}
+    account = ctx.account(section)
+    if not account.get("base_url") or not account.get("token_ref"):
+        return {}
+    base = str(account["base_url"]).rstrip("/")
+    headers = _headers(account, ctx.secret(str(account["token_ref"])))
+    jql = f"key in ({', '.join(keys)})"
+    fields = ["summary", "status", "description"]
+    if str(account.get("api_version", 3)) == "2":
+        url = f"{base}/rest/api/2/search?jql={quote(jql)}&maxResults={len(keys)}&fields={quote(','.join(fields))}"
+        data = ctx.http("GET", url, headers, None)
+    else:
+        data = ctx.http("POST", f"{base}/rest/api/3/search/jql", headers,
+                        {"jql": jql, "maxResults": len(keys), "fields": fields})
+    out = {}
+    for raw in (data.get("issues") if isinstance(data, dict) else None) or []:
+        f = raw.get("fields") or {}
+        status = f.get("status") or {}
+        out[str(raw.get("key"))] = found(status.get("name"), (status.get("statusCategory") or {}).get("key") == "done",
+                                         _adf_text(f.get("description")))
+    return out

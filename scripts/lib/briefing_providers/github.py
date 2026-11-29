@@ -139,3 +139,29 @@ def collect(section: dict, ctx) -> list:
             item["raw_state"] = f"your PR, open {age} days" if age is not None else "your PR"
             out[item["id"]] = item
     return list(out.values())
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """State and the start of the text of the issues and pull requests given (`owner/repo#n`): task.py's
+    resolve_refs, the one GraphQL call the task check and the triage always used, run through this context."""
+    import re
+    import types
+    from pathlib import Path
+    from . import found
+    pairs = [(m.group(1), int(m.group(2))) for r in refs
+             if (m := re.fullmatch(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)", str(r)))]
+    if not pairs:
+        return {}
+    task = ctx.load_module("bridge_task", Path(__file__).resolve().parents[2] / "task.py")
+
+    def run(argv, timeout=None, **_):
+        return types.SimpleNamespace(stdout=ctx.run(argv, timeout=timeout), returncode=0, stderr="")
+
+    out = {}
+    for ref, st in task.resolve_refs(pairs, run, body=True).items():
+        if st.get("state") in (None, "unknown"):
+            continue
+        merged = bool(st.get("merged"))
+        state = "MERGED" if merged else st["state"]
+        out[ref] = found(state, merged or state in ("CLOSED", "MERGED"), st.get("body"), merged if st.get("kind") == "pr" else None)
+    return out
