@@ -39,6 +39,7 @@ from .auth import PeerAuthBackend, on_auth_error, require_peer
 from .card import build_agent_card
 from .config import AgentConfig, compose_inline_grounding, load_agent_config
 from .executor import ClaudeAgentExecutor
+from .journal import open_journal, trace_id_from_headers
 from .otlp_logging import current_status as logging_status
 from .otlp_logging import setup_otlp_logging, setup_transcript_logging
 from .otlp_logging import transcript_status
@@ -131,8 +132,12 @@ def build_app(cfg: AgentConfig) -> Starlette:
         SqliteTaskStore(cfg.task_store_path, keep_days=cfg.task_keep_days)
         if cfg.task_store_path else InMemoryTaskStore()
     )
+    # The A2A journal (docs/a2a-journal.md): what came in, from whom, how it ended.
+    journal = open_journal(cfg.instance)
     executor = ClaudeAgentExecutor(
         runner=runner,
+        journal=journal,
+        model=cfg.model,
         max_turns=cfg.max_turns,
         max_concurrency=cfg.max_concurrency,
         max_input_chars=cfg.max_input_chars,
@@ -179,11 +184,16 @@ def build_app(cfg: AgentConfig) -> Starlette:
             request_handler, DEFAULT_RPC_URL, enable_v0_3_compat=True
         )
     ]
+    def refused_auth(conn) -> None:
+        # No peer is known yet: the caller did not prove who it is.
+        journal.record("refused", cause="auth", peer=None,
+                       trace_id=trace_id_from_headers(getattr(conn, "headers", None)))
+
     if cfg.auth.enabled:
         # Only the JSON-RPC surface is guarded: the card must stay readable so a
         # caller can see which scheme it needs, and /health is for the operator.
         rpc_routes = [
-            Route(r.path, require_peer(r.endpoint), methods=list(r.methods or ["POST"]))
+            Route(r.path, require_peer(r.endpoint, on_refused=refused_auth), methods=list(r.methods or ["POST"]))
             for r in rpc_routes
         ]
 
@@ -200,7 +210,7 @@ def build_app(cfg: AgentConfig) -> Starlette:
             Middleware(
                 AuthenticationMiddleware,
                 backend=PeerAuthBackend(cfg.auth),
-                on_error=on_auth_error,
+                on_error=lambda conn, exc: (refused_auth(conn), on_auth_error(conn, exc))[1],
             )
         )
 

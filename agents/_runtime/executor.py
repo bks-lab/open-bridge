@@ -34,6 +34,7 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types import Role, TaskState, UnsupportedOperationError
 
 from .access import split_access_directive
+from .journal import NullJournal, trace_id_of_context
 from .otlp_logging import transcript_logger
 from .owner_requests import OwnerRequests, request_of
 from .runner import SubprocessClaudeRunner
@@ -120,6 +121,37 @@ _UI_CAP_NAME_RE = re.compile(r"[a-z0-9_-]+", re.IGNORECASE)
 _UI_NAMED_ACTION_RE = re.compile(r"⟦\s*ui:([a-z0-9_-]+)", re.IGNORECASE)
 
 
+def _state_name(state) -> str:
+    """``TASK_STATE_WORKING`` -> ``working``, the journal's spelling of an A2A state."""
+    try:
+        name = TaskState.Name(state)
+    except (ValueError, TypeError):
+        name = str(state)
+    return name.lower().removeprefix("task_state_")
+
+
+class JournaledUpdater(TaskUpdater):
+    """A TaskUpdater that writes every state change of its task into the A2A journal.
+
+    Every state method of the SDK goes through ``update_status``, so this one override
+    sees each change, terminal ones included. A repeated state (a step label while
+    working) is written once. The journal never raises, so the update is unaffected.
+    """
+
+    def __init__(self, event_queue, task_id, context_id, *, journal, fields: dict) -> None:
+        super().__init__(event_queue, task_id, context_id)
+        self._journal = journal
+        self._fields = fields
+        self._last_state: str | None = None
+
+    async def update_status(self, state, message=None, timestamp=None, metadata=None) -> None:
+        await super().update_status(state, message=message, timestamp=timestamp, metadata=metadata)
+        name = _state_name(state)
+        if name != self._last_state:
+            self._last_state = name
+            self._journal.record("state", state=name, **self._fields)
+
+
 class ClaudeAgentExecutor(AgentExecutor):
     """Single-agent executor. claude -p is stateless and a2a-sdk 1.x creates a new
     task per message, so we keep conversation memory keyed by ``context_id`` (the
@@ -141,8 +173,13 @@ class ClaudeAgentExecutor(AgentExecutor):
         task_store=None,
         busy_retry_after_s: float = 5.0,
         slot_wait_timeout_s: float = 0.0,
+        journal=None,
+        model: str | None = None,
     ) -> None:
         self._runner = runner
+        # The A2A journal (see _runtime/journal.py): ids, states and, at level steps, turns.
+        self._journal = journal if journal is not None else NullJournal()
+        self._model = model
         # Durable store (see _runtime/task_store.py): keeps the journal of answers that
         # wait for their owner, so a restart can ask again. None = nothing survives.
         self._store = task_store if hasattr(task_store, "add_pending") else None
@@ -226,8 +263,6 @@ class ClaudeAgentExecutor(AgentExecutor):
                 )
             await event_queue.enqueue_event(task)
 
-        updater = TaskUpdater(event_queue, task.id, task.context_id)
-
         # Who is asking, for a peer-authenticated agent. The auth layer already
         # decided; this only makes the decision visible next to the turn.
         peer = _peer_of(context)
@@ -237,7 +272,19 @@ class ClaudeAgentExecutor(AgentExecutor):
                 extra={"task_id": task.id, "context_id": task.context_id, "peer": peer},
             )
 
+        # The journal's keys for this exchange; every event below carries them.
+        jfields = {"peer": peer, "task_id": task.id, "context_id": task.context_id,
+                   "trace_id": trace_id_of_context(context)}
+        self._journal.record(
+            "received", kind=request_kind or "question", subject=request_subject or None,
+            message_id=getattr(context.message, "message_id", None) or None,
+            content=user_text or None, **jfields)
+        updater = JournaledUpdater(event_queue, task.id, task.context_id,
+                                   journal=self._journal, fields=jfields)
+        refused = lambda reason: self._journal.record("refused", cause=reason, **jfields)  # noqa: E731
+
         if not user_text:
+            refused("empty")
             await updater.failed(
                 message=updater.new_agent_message([new_text_part(self._msg["empty"])])
             )
@@ -245,6 +292,7 @@ class ClaudeAgentExecutor(AgentExecutor):
 
         if len(user_text) > self._max_input_chars and request_kind == "request":
             # A request nobody decided must not look completed to a waiting caller.
+            refused("too_long")
             await updater.reject(
                 message=updater.new_agent_message([new_text_part(
                     self._msg["too_long"].format(n=len(user_text), max=self._max_input_chars)
@@ -253,6 +301,7 @@ class ClaudeAgentExecutor(AgentExecutor):
             return
 
         if len(user_text) > self._max_input_chars:
+            refused("too_long")
             await updater.complete(
                 message=updater.new_agent_message([new_text_part(
                     self._msg["too_long"].format(n=len(user_text), max=self._max_input_chars)
@@ -265,6 +314,7 @@ class ClaudeAgentExecutor(AgentExecutor):
             # as "done" to the caller, so it ends rejected and the model is not asked.
             logger.info("executor: request without requests set up",
                         extra={"task_id": task.id, "peer": peer, "kind": request_kind})
+            refused("requests_off")
             await updater.reject(
                 message=updater.new_agent_message([new_text_part(self._msg["requests_off"])])
             )
@@ -297,6 +347,7 @@ class ClaudeAgentExecutor(AgentExecutor):
             if scope is None:
                 # No folder for this peer: nothing to read, and no shared fallback.
                 logger.warning("executor: no folder for peer", extra={"task_id": task.id, "peer": peer})
+                refused("no_folder")
                 await updater.failed(
                     message=updater.new_agent_message([new_text_part(self._msg["no_folder"])])
                 )
@@ -309,6 +360,7 @@ class ClaudeAgentExecutor(AgentExecutor):
         # tell it to retry (open-bridge#640).
         if not await self._take_slot():
             logger.info("executor: shed, all slots busy", extra={"task_id": task.id, "peer": peer})
+            refused("busy")
             await updater.failed(
                 message=updater.new_agent_message(
                     [new_text_part(self._msg["busy"])],
@@ -319,7 +371,7 @@ class ClaudeAgentExecutor(AgentExecutor):
 
         run_task = asyncio.ensure_future(
             self._run(updater, context, user_text, runtime_context, peer=peer, slot_key=task.id,
-                      scope=scope)
+                      scope=scope, jfields=jfields)
         )
         self._running[task.id] = run_task
         try:
@@ -347,8 +399,10 @@ class ClaudeAgentExecutor(AgentExecutor):
         peer: str | None = None,
         slot_key: str | None = None,
         scope=None,
+        jfields: dict | None = None,
     ) -> None:
         """Run one claude -p turn while holding a concurrency slot."""
+        jfields = jfields or {"peer": peer, "task_id": context.task_id, "context_id": context.context_id}
         # A scope is only passed when there is one, so a runner without the keyword
         # (an older instance runner, a test fake) keeps working.
         scope_kw = {"scope": scope} if scope is not None else {}
@@ -383,6 +437,8 @@ class ClaudeAgentExecutor(AgentExecutor):
                 "prompt_len": len(prompt),
             },
         )
+        self._journal.record("turn_started", turn=turn, model=self._model, **jfields)
+        usage: dict = {}
         transcript.info(
             "question",
             extra={
@@ -436,6 +492,10 @@ class ClaudeAgentExecutor(AgentExecutor):
                         if session_id:
                             self._resume_sessions[hkey] = session_id
                             self._resume_sessions.move_to_end(hkey)
+                    elif kind == "usage":
+                        # Token counts, when the backend reports them (runner.usage_of).
+                        usage = {k: evt[k] for k in ("tokens", "input_tokens", "output_tokens")
+                                 if isinstance(evt.get(k), int)}
                     elif kind == "answer":
                         answer = evt.get("text", "")
             else:
@@ -460,6 +520,8 @@ class ClaudeAgentExecutor(AgentExecutor):
                     "answer_len": 0,
                 },
             )
+            self._journal.record("turn_finished", turn=turn, outcome="error", model=self._model,
+                                 duration_ms=int((time.monotonic() - started) * 1000), **usage, **jfields)
             await updater.failed(
                 message=updater.new_agent_message(
                     [new_text_part(self._msg["error"].format(error=exc))]
@@ -492,6 +554,8 @@ class ClaudeAgentExecutor(AgentExecutor):
                 "answer_len": len(answer),
             },
         )
+        self._journal.record("turn_finished", turn=turn, outcome="ok", model=self._model,
+                             duration_ms=duration_ms, **usage, **jfields)
         transcript.info(
             "answer",
             extra={
@@ -568,6 +632,9 @@ class ClaudeAgentExecutor(AgentExecutor):
         journaled = self._store is not None and bool(context.task_id)
         if journaled:
             self._store.add_pending(context.task_id, _owner_of(context), request)
+        jkeys = {"peer": peer, "task_id": context.task_id, "context_id": cid,
+                 "trace_id": trace_id_of_context(context)}
+        self._journal.record("approval_requested", what="answer", **jkeys)
         try:
             decision = await self._approver(request)
         except asyncio.CancelledError:
@@ -580,6 +647,8 @@ class ClaudeAgentExecutor(AgentExecutor):
             raise
         if journaled:
             self._store.drop_pending(context.task_id)
+        self._journal.record("approval_decided", what="answer", verdict=decision.verdict,
+                             auto=bool(decision.auto), **jkeys)
         logger.info(
             "executor: approval decided",
             extra={"task_id": context.task_id, "context_id": cid, "peer": peer,
@@ -636,9 +705,14 @@ class ClaudeAgentExecutor(AgentExecutor):
             logger.warning("executor: access cards for this peer capped this hour", extra=base)
             await updater.reject(message=updater.new_agent_message([new_text_part(self._msg["access_rejected"])]))
             return None
+        jkeys = {"peer": peer, "task_id": context.task_id, "context_id": cid,
+                 "trace_id": trace_id_of_context(context)}
+        self._journal.record("approval_requested", what="access", **jkeys)
         decision = await self._approver({**base, "kind": "access", "question": question,
                                          "answer": draft})
         grant = decision.grant
+        self._journal.record("approval_decided", what="access", verdict=decision.verdict,
+                             grant=grant, **jkeys)
         logger.info(
             "executor: access decided",
             extra={**base, "verdict": decision.verdict, "grant": grant},
@@ -717,6 +791,9 @@ class ClaudeAgentExecutor(AgentExecutor):
             decision = None
         logger.info("executor: resumed approval decided",
                     extra={"task_id": task_id, "verdict": getattr(decision, "verdict", "none")})
+        self._journal.record("approval_decided", what="answer", verdict=getattr(decision, "verdict", "none"),
+                             resumed=True, peer=request.get("peer"), task_id=task_id,
+                             context_id=request.get("context_id"))
         task = self._store.get_owned(owner, task_id)
         if task is None or task.status.state in FINAL_STATES:
             self._store.drop_pending(task_id)
@@ -742,6 +819,8 @@ class ClaudeAgentExecutor(AgentExecutor):
         task.status.message.parts.add().text = text
         task.status.timestamp.GetCurrentTime()
         self._store.put_owned(owner, task)
+        self._journal.record("state", state=_state_name(state), peer=request.get("peer"), task_id=task_id,
+                             context_id=request.get("context_id"))
         self._store.drop_pending(task_id)
 
     def _background(self, coro) -> None:

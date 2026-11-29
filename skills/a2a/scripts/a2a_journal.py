@@ -394,7 +394,7 @@ def _row(ex: dict, now: datetime) -> dict:
         elif name == "received":
             state = state or "received"
         elif name == "refused":
-            state, error = "refused", e.get("reason")
+            state, error = "refused", e.get("cause")
         elif name == "approval_requested":
             state = "awaiting_approval"
         elif name == "approval_decided" and state == "awaiting_approval":
@@ -463,7 +463,7 @@ def overview(events: list[dict], *, now: datetime | None = None, hours: float | 
 
 def _chain_entry(e: dict, opened: datetime) -> dict:
     keep = ("event", "ts", "state", "direction", "agent", "turn", "outcome", "duration_ms", "model",
-            "tokens", "input_tokens", "output_tokens", "error", "reason", "verdict", "auto", "what", "kind")
+            "tokens", "input_tokens", "output_tokens", "error", "cause", "verdict", "auto", "what", "kind")
     entry = {k: e[k] for k in keep if e.get(k) is not None}
     entry["level"] = e.get("level")
     entry["at_ms"] = int((e["_t"] - opened).total_seconds() * 1000)
