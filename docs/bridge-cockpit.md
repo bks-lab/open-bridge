@@ -3762,11 +3762,11 @@ journal folder already there).
 - **Health**: per peer and day, out, in, answered, errors, open, median accept, median
   model run, tokens and the levels recorded.
 
-`GET /api/a2a/traffic?hours=48&peer=` and `GET /api/a2a/exchange?id=<task or message id>`
+`GET /api/a2a/traffic?hours=48&peer=` and `GET /api/a2a/exchange?id=<task or message id>&direction=in|out`
 return what `skills/a2a/scripts/a2a_journal.py list|health|show --json` print
 (`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and
 reads the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws. Both
-are read only and owner only. Hours are a number above 0 and at most 9600, a peer an id,
+are read only, owner only and scrubbed like every detail read from disk. Hours are a number above 0 and at most 9600, a peer an id,
 anything else is refused with 400.
 
 ### The Setup page

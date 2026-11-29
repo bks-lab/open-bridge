@@ -87,21 +87,38 @@ a2a:
 
 `A2A_JOURNAL_DIR` and `A2A_JOURNAL_LEVEL` in the environment override `dir` and `level`
 (the agent runtime's tests use them). Lines older than their level's `keep_days` are
-pruned once a day on the first write, or by `a2a_journal.py prune`.
+pruned once a day on the first write, or by `a2a_journal.py prune`. A month file past
+the longest `keep_days` of its file goes whole; otherwise single lines go.
+
+Every append and every prune hold a lock (`.lock` in the journal folder, `flock`), so a
+line written during a prune is never lost, and each line goes out in one `os.write` on an
+append-only descriptor, so lines of two writers never interleave. String fields are
+capped at 200 characters, the wording in the content file at 20000 (`truncated: true`).
+In the agent runtime the writes go through a queue to one writer thread, so no request
+waits for the disk, and the daily prune runs there too. A config block of the wrong
+shape (a list where a mapping belongs) degrades to the defaults with a warning.
 
 ## Events
 
 | Event | Side | Level | Written when |
 |---|---|---|---|
-| `prepared` | out | states | before the request leaves: `message_id`, `trace_id`, `kind`, `subject`, no `task_id` yet |
+| `prepared` | out | states | before the request leaves: `message_id`, `trace_id`, `kind`, no `task_id` yet |
 | `accepted` | out | states | the peer answered with a task id and a first state |
 | `send_failed` | out | states | the send broke or was refused; `error` is a class: `ssl_eof`, `ssl`, `timeout`, `dns`, `connection_refused`, `connection_reset`, `network`, `refused` (401/403), `http_<status>`, `rpc_<code>` |
+| `poll_failed` | out | states | reading the task again (a poll, `get`) broke or was refused after it was accepted, with the same error classes; the row then waits on `me` |
 | `state` | both | states | an A2A state changed (a poll, `get`, or the runtime's own update) |
 | `received` | in | states | a message reached an agent of this Bridge |
-| `refused` | in | states | refused before any work; `cause`: `auth`, `busy`, `empty`, `too_long`, `requests_off`, `no_folder` |
+| `refused` | in | states | refused before any work; `cause`: `auth`, `busy`, `empty`, `too_long`, `requests_off`, `no_folder`. A refusal at the auth edge has no A2A id: it carries a `ref` of its own, and at most one such line per source and minute is written, with `count` the refusals it stands for |
 | `approval_requested`, `approval_decided` | in | states | an answer or a topic waits for the owner, and the decision (`verdict`, `auto`) |
 | `turn_started`, `turn_finished` | in | steps | a model run: `turn`, `model`, `outcome`, `duration_ms`, `tokens` when reported |
 | `seen`, `step` | both | states, steps | reserved for the next writers |
+
+**Wording never reaches the events file.** A request's `subject` is the sender's own
+words, so it is written only at level `content`, into the content file, next to the text.
+
+**Peer names.** A declared peer is named by its id. A URL given instead of a peer is
+named by its `host[:port]` only, never the URL: userinfo, path and query can carry a
+credential. Per-peer overrides and the cockpit's peer filter take the same name.
 
 Two fields stay local and sit under `local`: `session` (the first variable of
 `session_env` that is set) and `reason` (`a2a.sh ask ... --reason "issue#12"`). Neither
@@ -126,18 +143,20 @@ One implementation, three outputs, all with `--json`:
 
 ```bash
 python3 skills/a2a/scripts/a2a_journal.py list   [--hours 48] [--peer ID] [--json]   # Overview
-python3 skills/a2a/scripts/a2a_journal.py show   <task_id|message_id> [--json]       # Exchange view
+python3 skills/a2a/scripts/a2a_journal.py show   <task_id|message_id> [--direction in|out] [--json]   # Exchange view
 python3 skills/a2a/scripts/a2a_journal.py health [--hours 48] [--peer ID] [--json]   # Health
 python3 skills/a2a/scripts/a2a_journal.py prune
 skills/a2a/a2a.sh journal list --json                                                # the same, through the shim
 ```
 
-- **Overview**: one row per exchange, newest first: direction, peer, kind, subject,
+- **Overview**: one row per exchange, newest first: direction, peer, kind,
   state, opened, last change, `waiting_on`, `recorded_level`, the ids and the local
-  reason. Each row names the tabs it belongs to (`inbound`, `outbound`, `open`,
+  reason. An exchange is chosen by its last event in the window and comes back whole, so
+  its kind and opened time stay right when it began before the window. Each row names the tabs it belongs to (`inbound`, `outbound`, `open`,
   `info_only`) and the view counts them, so a renderer only filters. `open` is every
   row still waiting on someone, a failed send included (it waits on me).
-- **Exchange view**: the chain of one exchange, each event with its offset from the
+- **Exchange view**: the chain of one exchange (`--direction` picks one when an outbound
+  and an inbound exchange share a task id; the other is named under `also`), each event with its offset from the
   start, duration, model and tokens. Below the recorded level a gap entry says
   `recorded: false` with why; an outbound exchange always names the peer's steps as not
   recorded, since they come back only through a share level. An open wait closes the
