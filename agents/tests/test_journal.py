@@ -184,7 +184,9 @@ def test_a_call_without_a_token_is_refused_with_the_reason_auth(jdir):
         _final(c, ok.json()["result"]["task"]["id"], headers={"Authorization": f"Bearer {TOKEN}"})
     events = _events(jdir)
     refused = [e for e in events if e["event"] == "refused"]
-    assert [e["cause"] for e in refused] == ["auth", "auth"] and all(e["peer"] is None for e in refused)
+    # two refusals from one source within a minute fold into one line (review finding 3)
+    assert [e["cause"] for e in refused] == ["auth"] and all(e["peer"] is None for e in refused)
+    assert refused[0]["ref"].startswith("auth-") and refused[0]["count"] == 1
     assert [e["peer"] for e in events if e["event"] == "received"] == ["peer-b"]
 
 
@@ -228,3 +230,57 @@ def test_usage_comes_from_the_result_event_when_the_backend_reports_it():
         "kind": "usage", "input_tokens": 110, "output_tokens": 5, "tokens": 115}
     assert usage_of({"type": "result"}) is None
     assert usage_of({"type": "result", "usage": "garbage"}) is None
+
+
+
+# ------------------------------------------------------------ review fixes (PR 719)
+
+def test_r3_a_flood_of_unauthenticated_calls_writes_one_line(jdir):
+    cfg = _cfg(trust="peer", auth=AuthConfig(mode="bearer", peers=(Peer(id="peer-b", token=TOKEN),)))
+    with _client(cfg) as c:
+        for _ in range(25):
+            assert _send(c).status_code == 401
+    assert len([e for e in _events(jdir) if e["event"] == "refused"]) == 1
+
+
+def test_r3_the_gate_folds_a_minute_of_refusals_into_the_next_line():
+    now = [0.0]
+    gate = runtime_journal.RefusalGate(window_s=60, clock=lambda: now[0])
+    assert gate.admit("1.2.3.4") == 1
+    assert [gate.admit("1.2.3.4") for _ in range(4)] == [None] * 4
+    assert gate.admit("5.6.7.8") == 1, "each source has its own window"
+    now[0] = 61
+    assert gate.admit("1.2.3.4") == 5, "the line after the window counts the four it held back"
+
+
+def test_r3_record_never_writes_on_the_callers_thread(tmp_path):
+    import threading
+
+    class Slow:
+        settings = None
+        def __init__(self):
+            self.threads = []
+        def record(self, event, **kw):
+            self.threads.append(threading.current_thread().name)
+            time.sleep(0.3)
+
+    inner = Slow()
+    j = runtime_journal.AgentJournal(inner, "x")
+    started = time.monotonic()
+    j.record("received", task_id="k")
+    assert time.monotonic() - started < 0.1
+    j.flush(5)
+    assert inner.threads and inner.threads[0] != threading.current_thread().name
+
+
+def test_r6_a_request_subject_never_reaches_the_events_file(jdir):
+    params = {"message": {"role": "ROLE_USER", "messageId": "m-r6", "parts": [{"text": "please"}],
+                          "metadata": {"bridge_request": {"kind": "request", "subject": "invite me to x"}}},
+              "configuration": {"returnImmediately": True}}
+    with _client(_cfg()) as c:
+        r = c.post(DEFAULT_RPC_URL, json={"jsonrpc": "2.0", "id": "1", "method": "SendMessage", "params": params},
+                   headers=V1)
+        _final(c, r.json()["result"]["task"]["id"])
+    events = _events(jdir)
+    assert any(e["event"] == "received" and e["kind"] == "request" for e in events)
+    assert "invite me to x" not in json.dumps(events)

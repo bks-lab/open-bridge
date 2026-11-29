@@ -15,7 +15,11 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import queue
 import sys
+import threading
+import time
+from collections import OrderedDict
 from pathlib import Path
 
 from .config import PROJECT_ROOT
@@ -53,20 +57,92 @@ class NullJournal:
     def record(self, event: str, **_fields):
         return None
 
+    def flush(self, timeout: float | None = None) -> None:
+        return None
+
+
+# Events waiting for the writer thread; past this the newest are dropped, never the caller blocked.
+QUEUE_MAX = 10000
+
 
 class AgentJournal:
-    """The library's Journal with the agent's name and direction ``in`` filled in."""
+    """The library's Journal with the agent's name and direction ``in`` filled in.
+
+    ``record`` only queues the event: one writer thread does the file I/O (and the daily
+    prune), so no request handler ever waits for a disk.
+    """
 
     def __init__(self, journal, instance: str) -> None:
         self._journal = journal
         self.instance = instance
-        self.settings = journal.settings
+        self.settings = getattr(journal, "settings", None)
+        self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+
+    def _ensure_writer(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        with self._start_lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._drain, name="a2a-journal-writer", daemon=True)
+                self._thread.start()
+
+    def _drain(self) -> None:
+        while True:
+            event, fields = self._queue.get()
+            try:
+                self._journal.record(event, **fields)
+            except Exception:  # noqa: BLE001, the journal never breaks an answer
+                pass
+            finally:
+                self._queue.task_done()
 
     def record(self, event: str, *, direction: str = "in", peer: str | None = None, **fields):
         try:
-            return self._journal.record(event, direction=direction, peer=peer, agent=self.instance, **fields)
-        except Exception:  # noqa: BLE001, the journal never breaks an answer
-            return None
+            self._ensure_writer()
+            self._queue.put_nowait((event, {"direction": direction, "peer": peer, "agent": self.instance, **fields}))
+        except Exception:  # noqa: BLE001, a full queue or a dead thread never reaches the caller
+            pass
+        return None
+
+    def flush(self, timeout: float | None = 5.0) -> None:
+        """Wait until every queued event is written (at shutdown, and in tests)."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self._queue.unfinished_tasks:
+            if deadline is not None and time.monotonic() > deadline:
+                return
+            time.sleep(0.01)
+
+
+class RefusalGate:
+    """At most one journal line per source and window for refusals that carry no id.
+
+    A flood of unauthenticated calls would otherwise write one line each. ``admit``
+    answers the count to write (the refusals since the source's last line, this one
+    included) or None while the window of that line still runs.
+    """
+
+    def __init__(self, window_s: float = 60.0, clock=time.monotonic, max_sources: int = 1024) -> None:
+        self._window = float(window_s)
+        self._clock = clock
+        self._max = max_sources
+        self._seen: OrderedDict[str, list] = OrderedDict()   # source -> [time of last line, held back]
+        self._lock = threading.Lock()
+
+    def admit(self, source: str) -> int | None:
+        now = self._clock()
+        with self._lock:
+            entry = self._seen.get(source)
+            if entry is not None and now - entry[0] < self._window:
+                entry[1] += 1
+                return None
+            held = entry[1] if entry is not None else 0
+            self._seen[source] = [now, 0]
+            self._seen.move_to_end(source)
+            while len(self._seen) > self._max:
+                self._seen.popitem(last=False)
+            return held + 1
 
 
 def open_journal(instance: str, root: Path | None = None):

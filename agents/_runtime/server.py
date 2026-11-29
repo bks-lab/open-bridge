@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import uuid
 from contextlib import asynccontextmanager
 
 import click
@@ -39,7 +40,7 @@ from .auth import PeerAuthBackend, on_auth_error, require_peer
 from .card import build_agent_card
 from .config import AgentConfig, compose_inline_grounding, load_agent_config
 from .executor import ClaudeAgentExecutor
-from .journal import open_journal, trace_id_from_headers
+from .journal import RefusalGate, open_journal, trace_id_from_headers
 from .otlp_logging import current_status as logging_status
 from .otlp_logging import setup_otlp_logging, setup_transcript_logging
 from .otlp_logging import transcript_status
@@ -184,9 +185,16 @@ def build_app(cfg: AgentConfig) -> Starlette:
             request_handler, DEFAULT_RPC_URL, enable_v0_3_compat=True
         )
     ]
+    refusals = RefusalGate()
+
     def refused_auth(conn) -> None:
-        # No peer is known yet: the caller did not prove who it is.
-        journal.record("refused", cause="auth", peer=None,
+        # No peer is known yet: the caller did not prove who it is. One line per source and
+        # minute at most, carrying how many refusals it stands for; the write is queued.
+        client = getattr(conn, "client", None)
+        count = refusals.admit(getattr(client, "host", None) or "unknown")
+        if count is None:
+            return
+        journal.record("refused", cause="auth", peer=None, count=count, ref=f"auth-{uuid.uuid4().hex[:12]}",
                        trace_id=trace_id_from_headers(getattr(conn, "headers", None)))
 
     if cfg.auth.enabled:
@@ -219,6 +227,8 @@ def build_app(cfg: AgentConfig) -> Starlette:
         # Answers a restart left waiting for their owner are asked for again.
         executor.resume_pending()
         yield
+        # What is still queued for the journal is written before the process goes.
+        journal.flush()
 
     return Starlette(
         lifespan=lifespan,
