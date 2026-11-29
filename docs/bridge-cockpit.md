@@ -2931,6 +2931,58 @@ open inbox item names (the row id at the end of its `briefing:` key, the ref of
 a triage proposal, or the issue its `closes_when` or `waits_for` probe
 watches). A task wins over an inbox item for the same ref.
 
+**Letting the verdicts take effect.** `triage.py apply [--dry-run] [--json]`
+applies the last run's verdicts, and only under your policy. Without
+`work.review.apply` it changes nothing at all:
+
+```yaml
+work:
+  review:
+    apply:
+      inbox: [close, waiting]          # close: inbox close with the reason; waiting: defer with whom and a day
+      task: [close, waiting, stale]    # close: task.py close; waiting: task.py wait; stale: status backlog
+      tracker: [close]                 # never a write: a proposal you answer
+```
+
+Each list takes only the values shown; anything else is ignored. What a step
+does:
+
+- an inbox item with verdict close is closed with a note "Triage: <reason>";
+  waiting defers it with whom it waits on and the day to look again (a week
+  from today when the run named none);
+- a task with verdict close goes through `task.py close` with the reason;
+  waiting runs `task.py wait` with whom and the day (a week when none), unless
+  it waits already; stale sets `status: backlog` with a note "Parked: <reason>";
+- a tracker row with verdict close is never written by apply. It becomes an
+  inbox decision "Close with evidence: <title>" (key
+  `triage:propose-close:<ref>`, gate your-yes) that the cockpit and the briefing
+  show like any other. For a GitHub ref your yes runs the board's write path,
+  `issue_transition.py review` of github-projects-manager: the board's review
+  column with a comment, never a direct close. For Jira, Azure DevOps, GitLab and
+  Linear there is no write path here: the proposal stays a note and you close
+  the item in its tracker. A row with no tracker behind it (an application's
+  STATUS.md, a date) gets no proposal.
+
+Apply never touches: an item a hard rule gave you (the run's `rule`: gate
+only-you, a question or decision put to you, anything outbound), an inbox item
+with gate only-you, anything whose text is outbound (send, publish, merge,
+deploy, pay, credentials), a triage proposal itself, and anything a person
+changed after the run: an inbox item with an event after the run's `at`
+(reopened, deferred, noted), a STATUS.md written after it. Every step done is
+one line in `.bridge/triage-applied.jsonl` with what, why and how to undo it
+(`inbox.py reopen <id>`, `task.py reopen <slug> --as <status>`, `task.py wait
+<slug> --clear` or `--back`, `task.py status <slug> <status> --back`, `inbox.py
+drop <id>` for a proposal). `--dry-run` lists the steps and writes nothing. A
+last run from a triage older than apply names no hard rule per item, so apply
+refuses it until the triage ran again. The
+cockpit runs it through `POST /api/triage/apply` (`{"dry_run": true}` only
+lists); the policy is always the config's, the page cannot send one.
+
+**Upgrading.** Opt-in: without `work.review.apply` apply changes nothing, and
+the evidence lookup needs no configuration beyond the profiles you have. The
+prompt version went up (the waiting `on` and `until`), so the
+first run after the update rates every item once again.
+
 ### The taskboard
 
 A second way to see the work, beside Work and leaving Work as it is: a page that starts from the

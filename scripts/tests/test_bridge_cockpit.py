@@ -2703,6 +2703,7 @@ def test_every_post_path_but_reload_leaves_exactly_one_audit_line_without_texts(
         w.runner.handlers["claude.p"] = lambda argv: claude_answer('[{"id": "k0", "level": 1, "why": "small"}]', 0.001)
         w.runner.handlers["triage.run"] = lambda argv: ok({"items": [{"key": "task:demo-task"}], "model": "claude-haiku-5-5",
                                                           "counts": {}})
+        w.runner.handlers["triage.apply"] = lambda argv: ok({"policy": {}, "at": None, "steps": [], "proposals": []})
         log = w.state / "audit.log"
         cases = [
             ("/api/action", {"verb": "note", "args": {"key": "task:other-task", "text": marker}}, "note"),
@@ -2715,6 +2716,8 @@ def test_every_post_path_but_reload_leaves_exactly_one_audit_line_without_texts(
             ("/api/seen", {"page": "briefing", "view": "dossier"}, "page_view"),
             # a document attached to a task: the bytes counted, never its name
             ("/api/flow/attach", {"key": "task:demo-task", "name": f"{marker}.txt", "data": "aGk="}, "flow_attach"),
+            # the triage's verdicts taking effect under the config's policy (here only listed)
+            ("/api/triage/apply", {"dry_run": True}, "triage"),
         ]
         # every POST path the server knows is in the list above, so a new endpoint cannot skip its line;
         # reload and presence change no record and send nothing on, and presence fires on every tab switch; clicks
