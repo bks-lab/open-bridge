@@ -38,7 +38,7 @@ def _library():
             module = importlib.util.module_from_spec(spec)
             sys.modules.setdefault("a2a_journal", module)
             spec.loader.exec_module(module)
-        except Exception:  # noqa: BLE001 — a broken library leaves the agent running
+        except Exception:  # noqa: BLE001, a broken library leaves the agent running
             logger.exception("journal: library at %s did not load", LIBRARY)
             module = None
     _loaded[key] = module
@@ -65,7 +65,7 @@ class AgentJournal:
     def record(self, event: str, *, direction: str = "in", peer: str | None = None, **fields):
         try:
             return self._journal.record(event, direction=direction, peer=peer, agent=self.instance, **fields)
-        except Exception:  # noqa: BLE001 — the journal never breaks an answer
+        except Exception:  # noqa: BLE001, the journal never breaks an answer
             return None
 
 
