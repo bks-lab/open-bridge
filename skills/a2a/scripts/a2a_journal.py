@@ -395,12 +395,18 @@ class Journal:
                     f.unlink()
         return removed
 
-    def last_state(self, task_id: str) -> str | None:
-        """The newest state this journal holds for ``task_id``, or None."""
+    def last_state(self, task_id: str, direction: str | None = None) -> str | None:
+        """The newest state this journal holds for ``task_id`` (on one ``direction``), or None.
+
+        One folder can hold both sides of an exchange (a Bridge asking an agent of its
+        own, same task id), so a caller asks for its own direction.
+        """
         try:
             since = datetime.now(timezone.utc) - timedelta(days=62)
             found = None
             for e in read_events(self.settings.dir, since=since):
+                if direction and e.get("direction") != direction:
+                    continue
                 if e.get("task_id") == task_id and e.get("state"):
                     found = e["state"]
             return found
@@ -607,7 +613,7 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
                 steps = "recorded" if has_steps else "none"
             else:
                 steps = "not_recorded"
-                chain.append({"event": "gap", "what": "steps", "recorded": False,
+                chain.append({"event": "gap", "what": "steps", "recorded": False, "level": level,
                               "why": f"recorded at level {level}; steps need level steps"})
         else:
             steps = "not_recorded"
@@ -737,7 +743,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plain(view), ensure_ascii=False))
     else:
         for r in view["rows"]:
-            print(f"{r['day']}  {str(r['peer']):<14} out {r['out']:<3} in {r['in']:<3} errors {r['errors']:<3} "
+            print(f"{r['day']}  {r['peer'] or '(anonymous)':<14} out {r['out']:<3} in {r['in']:<3} errors {r['errors']:<3} "
                   f"open {r['open']:<3} accept {r['median_accept_ms']} ms  turn {r['median_turn_ms']} ms  "
                   f"levels {','.join(r['recorded_levels'])}")
     return 0

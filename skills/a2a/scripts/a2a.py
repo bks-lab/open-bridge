@@ -430,7 +430,7 @@ def get_task(card: dict, task_id: str, *, token: str | None, timeout: float = 60
         task = _task_of(got["result"])
         state = _state(task)
         if exchange.journal is not None and state:
-            last = known if known is not None else exchange.journal.last_state(task_id)
+            last = known if known is not None else exchange.journal.last_state(task_id, direction="out")
             if state != last:
                 exchange.record("state", task_id=task_id, state=state)
         return task
@@ -571,6 +571,18 @@ def _print_findings(rows: list[tuple[str, bool, str]]) -> int:
     return 0 if all(ok for _, ok, _ in rows) else 1
 
 
+def fetch_card_for(url: str, exchange: Exchange) -> dict:
+    """fetch_card, journaled: a peer whose card cannot be read never got a message, but the
+    owner asked for one, so the Overview shows it as a failed send (stage card)."""
+    try:
+        return fetch_card(url)
+    except Exception as exc:
+        error = "card" if isinstance(exc, A2AError) else error_class(exc)
+        exchange.record("send_failed", ref=f"card-{uuid.uuid4().hex[:12]}", stage="card", error=error,
+                        kind=exchange.kind, session=exchange.session, reason=exchange.reason)
+        raise
+
+
 def open_journal(root: Path):
     """This Bridge's journal, or None when the journal library is missing or cannot open."""
     if journal_lib is None:
@@ -624,23 +636,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "ask":
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
-            task = ask(fetch_card(url), args.question, token=token, context_id=args.context, wait=args.wait,
-                       exchange=exchange(journal_peer(args.peer, peer), "question"))
+            ex = exchange(journal_peer(args.peer, peer), "question")
+            task = ask(fetch_card_for(url, ex), args.question, token=token, context_id=args.context, wait=args.wait,
+                       exchange=ex)
             return print_task(task, args.json)
         if args.cmd in ("request", "rules"):
             url, peer = resolve_target(args.peer, root)
-            card = fetch_card(url)
+            ex = (exchange(journal_peer(args.peer, peer), "request", subject=args.subject) if args.cmd == "request"
+                  else exchange(journal_peer(args.peer, peer), "policy"))
+            card = fetch_card_for(url, ex)
             require_skill(card, REQUEST_SKILL if args.cmd == "request" else POLICY_SKILL)
             token = with_token(peer, argv)
             if args.cmd == "request":
                 meta = {"kind": "request", **({"subject": args.subject} if args.subject else {})}
                 task = ask(card, args.text, token=token, wait=args.wait, nonblocking=True,
-                           metadata={"bridge_request": meta},
-                           exchange=exchange(journal_peer(args.peer, peer), "request", subject=args.subject))
+                           metadata={"bridge_request": meta}, exchange=ex)
             else:
                 task = ask(card, "rules and history", token=token,
-                           metadata={"bridge_request": {"kind": "policy"}},
-                           exchange=exchange(journal_peer(args.peer, peer), "policy"))
+                           metadata={"bridge_request": {"kind": "policy"}}, exchange=ex)
             return print_task(task, args.json)
         if args.cmd == "get":
             url, peer = resolve_target(args.peer, root)

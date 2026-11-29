@@ -647,3 +647,28 @@ def test_r8_a_refused_poll_is_journaled(bridge, monkeypatch, capsys):
     monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(401, None)]))
     assert a2a.main(["get", "open", "k-1"]) == 2
     assert [(e["event"], e["error"]) for e in bridge_events(bridge)] == [("poll_failed", "refused")]
+
+
+# ------------------------------------------------------ found in the clickable demo
+
+def test_demo_get_writes_the_outbound_state_even_when_the_inbound_side_shares_the_folder(bridge, monkeypatch, capsys):
+    # a Bridge asking an agent of its own: both sides write into one journal, with one task id
+    j = aj.Journal(aj.load_settings(bridge, environ={}))
+    j.record("accepted", direction="out", peer="open", message_id="m-1", task_id="k-1", state="working")
+    j.record("state", direction="in", peer="caller", task_id="k-1", state="completed")
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    a2a.main(["get", "open", "k-1"])
+    out = [(e["event"], e.get("state")) for e in bridge_events(bridge) if e["direction"] == "out"]
+    assert out == [("accepted", "working"), ("state", "completed")]
+
+
+def test_demo_a_peer_whose_card_cannot_be_read_is_journaled_as_send_failed(bridge, monkeypatch, capsys):
+    def refused(url, timeout=20):
+        raise a2a.urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+    monkeypatch.setattr(a2a, "fetch_card", refused)
+    with pytest.raises(a2a.urllib.error.URLError):
+        a2a.main(["ask", "open", "q", "--reason", "issue#9"])
+    events = bridge_events(bridge)
+    assert [(e["event"], e["error"], e["stage"]) for e in events] == [("send_failed", "connection_refused", "card")]
+    row = aj.overview(aj.read_events(bridge / ".bridge" / "a2a-journal"), settings=aj.Settings())["rows"][0]
+    assert row["state"] == "send_failed" and row["waiting_on"] == "me" and row["reason"] == "issue#9"
