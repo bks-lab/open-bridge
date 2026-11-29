@@ -1,0 +1,469 @@
+"""Hermetic tests for the A2A journal (skills/a2a/scripts/a2a_journal.py) and the
+journal writes of a2a.py: no network, no keychain, every file under tmp_path.
+
+Run: bash skills/a2a/run-tests.sh
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+import yaml
+
+SKILL = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL / "scripts"))
+
+import a2a  # noqa: E402
+import a2a_journal as aj  # noqa: E402
+
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+
+
+def at(minutes: float = 0, base: datetime = NOW) -> datetime:
+    return base + timedelta(minutes=minutes)
+
+
+def journal(tmp_path, level="states", peers=None, keep_days=None, **extra):
+    cfg = {"level": level, "dir": str(tmp_path / "j"), **extra}
+    if peers:
+        cfg["peers"] = peers
+    if keep_days:
+        cfg["keep_days"] = keep_days
+    return aj.Journal(aj.settings_from({"a2a": {"journal": cfg}}, root=tmp_path))
+
+
+def lines(tmp_path, pattern="events-*.jsonl"):
+    out = []
+    for f in sorted((tmp_path / "j").glob(pattern)):
+        out += [json.loads(x) for x in f.read_text("utf-8").splitlines() if x.strip()]
+    return out
+
+
+# ------------------------------------------------------------------ settings
+
+def test_defaults_are_states_and_none_inside_the_local_state(tmp_path):
+    s = aj.settings_from({}, root=tmp_path)
+    assert s.level == "states" and s.share == "none"
+    assert s.dir == tmp_path / ".bridge" / "a2a-journal"
+
+
+def test_per_peer_overrides_win_for_that_peer_only(tmp_path):
+    s = aj.settings_from({"a2a": {"journal": {
+        "level": "states", "share": "states",
+        "peers": {"peer-b": {"level": "content", "share": "steps"}}}}}, root=tmp_path)
+    assert s.level_for("peer-b") == "content" and s.share_for("peer-b") == "steps"
+    assert s.level_for("peer-c") == "states" and s.share_for("peer-c") == "states"
+
+
+def test_an_unknown_level_or_share_falls_back_and_says_so(tmp_path):
+    s = aj.settings_from({"a2a": {"journal": {"level": "everything", "share": "content"}}}, root=tmp_path)
+    assert s.level == "states" and s.share == "none"
+    assert any("level" in w for w in s.warnings) and any("share" in w for w in s.warnings)
+
+
+def test_the_environment_can_move_the_journal_and_change_its_level(tmp_path):
+    s = aj.settings_from({}, root=tmp_path, environ={"A2A_JOURNAL_DIR": str(tmp_path / "x"),
+                                                     "A2A_JOURNAL_LEVEL": "steps"})
+    assert s.dir == tmp_path / "x" and s.level == "steps"
+
+
+def test_session_comes_from_the_first_configured_env_name_that_is_set(tmp_path):
+    s = aj.settings_from({"a2a": {"journal": {"session_env": ["MY_TOOL_SESSION", "OTHER"]}}}, root=tmp_path)
+    assert s.session({"OTHER": "o-1", "MY_TOOL_SESSION": "m-1"}) == "m-1"
+    assert s.session({}) is None
+    # the defaults name more than one client, none of them required
+    assert len(aj.settings_from({}, root=tmp_path).session_env) > 1
+
+
+def test_settings_load_from_the_bridge_config(tmp_path):
+    (tmp_path / "bridge-config.yaml").write_text(yaml.safe_dump(
+        {"a2a": {"journal": {"level": "steps", "keep_days": {"states": 10}}}}))
+    s = aj.load_settings(tmp_path, environ={})
+    assert s.level == "steps" and s.keep_days["states"] == 10 and s.keep_days["steps"] == aj.DEFAULT_KEEP_DAYS["steps"]
+
+
+# -------------------------------------------------------------------- writes
+
+def test_one_event_per_line_with_ids_and_the_recorded_level(tmp_path):
+    j = journal(tmp_path)
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", context_id="c-1",
+             trace_id="t" * 32, session="s-1", reason="issue#1", now=at())
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1",
+             state="submitted", now=at(1))
+    got = lines(tmp_path)
+    assert [e["event"] for e in got] == ["prepared", "accepted"]
+    first = got[0]
+    assert first["v"] == 1 and first["level"] == "states" and first["direction"] == "out"
+    assert first["ts"].startswith("2026-11-30T12:00:00")
+    assert first["message_id"] == "m-1" and first["trace_id"] == "t" * 32
+    # local-only fields sit under `local`, so nothing that reads the wire ids picks them up by accident
+    assert first["local"] == {"session": "s-1", "reason": "issue#1"}
+    assert (tmp_path / "j" / "events-2026-11.jsonl").exists()
+
+
+def test_a_step_event_is_not_written_at_level_states(tmp_path):
+    j = journal(tmp_path, level="states")
+    assert j.record("turn_finished", direction="in", peer="peer-c", task_id="k", duration_ms=5, now=at()) is None
+    assert j.record("received", direction="in", peer="peer-c", task_id="k", now=at()) is not None
+    assert [e["event"] for e in lines(tmp_path)] == ["received"]
+
+
+def test_level_off_writes_nothing_and_a_peer_override_can_switch_it_on(tmp_path):
+    j = journal(tmp_path, level="off", peers={"peer-b": {"level": "steps"}})
+    j.record("received", direction="in", peer="peer-c", task_id="k1", now=at())
+    j.record("turn_started", direction="in", peer="peer-b", task_id="k2", now=at())
+    got = lines(tmp_path)
+    assert [(e["peer"], e["event"], e["level"]) for e in got] == [("peer-b", "turn_started", "steps")]
+
+
+def test_content_goes_to_its_own_file_and_only_at_level_content(tmp_path):
+    j = journal(tmp_path, level="steps")
+    j.record("prepared", direction="out", peer="p", message_id="m-1", content="secret wording", now=at())
+    assert "secret wording" not in json.dumps(lines(tmp_path))
+    assert not list((tmp_path / "j").glob("content-*.jsonl"))
+    j2 = journal(tmp_path, level="content")
+    j2.record("prepared", direction="out", peer="p", message_id="m-2", content="the question", now=at())
+    assert "the question" not in json.dumps(lines(tmp_path))
+    content = lines(tmp_path, "content-*.jsonl")
+    assert content == [{"v": 1, "ts": content[0]["ts"], "direction": "out", "peer": "p",
+                        "message_id": "m-2", "task_id": None, "event": "prepared", "text": "the question"}]
+
+
+def test_a_journal_failure_never_raises_into_the_caller(tmp_path, capsys):
+    blocker = tmp_path / "j"
+    blocker.write_text("a file where the folder should be")
+    j = journal(tmp_path)
+    assert j.record("prepared", direction="out", peer="p", message_id="m", now=at()) is None
+    assert j.record("prepared", direction="out", peer="p", message_id="m2", now=at()) is None
+    # said once, on stderr, not once per event
+    assert capsys.readouterr().err.count("a2a journal") == 1
+
+
+def test_an_unknown_event_name_is_refused_quietly(tmp_path):
+    j = journal(tmp_path)
+    assert j.record("teleported", direction="out", peer="p", now=at()) is None
+    assert lines(tmp_path) == []
+
+
+def test_traceparent_is_w3c_and_carries_the_trace_id():
+    header, trace_id = aj.new_traceparent()
+    version, tid, span, flags = header.split("-")
+    assert version == "00" and tid == trace_id and len(tid) == 32 and len(span) == 16 and flags == "01"
+    assert aj.trace_id_of(header) == trace_id
+    assert aj.trace_id_of("garbage") is None and aj.trace_id_of(None) is None
+    assert aj.trace_id_of("00-" + "0" * 32 + "-" + "1" * 16 + "-01") is None   # all-zero id is invalid
+
+
+# -------------------------------------------------------------------- prune
+
+def test_prune_drops_lines_past_their_level_keep_days(tmp_path):
+    j = journal(tmp_path, level="steps", keep_days={"states": 30, "steps": 5})
+    for task, event, days in (("old", "received", 40), ("new", "received", 10),
+                              ("new", "turn_finished", 10), ("new", "turn_finished", 1)):
+        j.record(event, direction="in", peer="p", task_id=task, duration_ms=1, now=at(-60 * 24 * days), prune=False)
+    removed = j.prune(now=at())
+    assert removed == 2
+    kept = [(e["event"], e["task_id"]) for e in lines(tmp_path)]
+    assert kept == [("received", "new"), ("turn_finished", "new")]
+
+
+def test_prune_runs_on_write_at_most_once_a_day(tmp_path):
+    j = journal(tmp_path, keep_days={"states": 1})
+    j.record("received", direction="in", peer="p", task_id="old", now=at(-60 * 24 * 3), prune=False)
+    j.record("received", direction="in", peer="p", task_id="new", now=at())
+    assert [e["task_id"] for e in lines(tmp_path)] == ["new"]
+    assert (tmp_path / "j" / ".pruned").read_text().strip() == "2026-11-30"
+
+
+# ------------------------------------------------------------------- query
+
+def outbound_story(j):
+    """Three outbound exchanges and two inbound ones, the shapes the Overview has to tell apart."""
+    tp = "a" * 32
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", context_id="c-1",
+             trace_id=tp, kind="question", reason="issue#7", now=at(0))
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1", state="submitted", now=at(1))
+    j.record("state", direction="out", peer="peer-b", task_id="k-1", state="working", now=at(2))
+    # a send that broke on the way: only the event written before sending knows it (F-06)
+    j.record("prepared", direction="out", peer="peer-c", message_id="m-2", kind="question", now=at(5))
+    j.record("send_failed", direction="out", peer="peer-c", message_id="m-2", error="ssl_eof", now=at(5.1))
+    j.record("prepared", direction="out", peer="peer-c", message_id="m-3", kind="request", subject="invite", now=at(6))
+    j.record("accepted", direction="out", peer="peer-c", message_id="m-3", task_id="k-3", state="input_required", now=at(7))
+    # inbound: one answered, one held for my approval
+    j.record("received", direction="in", peer="peer-c", task_id="k-4", context_id="c-4", kind="question", now=at(10))
+    j.record("state", direction="in", peer="peer-c", task_id="k-4", state="completed", now=at(11))
+    j.record("received", direction="in", peer="peer-b", task_id="k-5", kind="question", now=at(12))
+    j.record("approval_requested", direction="in", peer="peer-b", task_id="k-5", now=at(13))
+
+
+def test_overview_has_one_row_per_exchange_and_derives_waiting_on(tmp_path):
+    j = journal(tmp_path)
+    outbound_story(j)
+    view = aj.overview(aj.read_events(j.settings.dir, since=at(-60)), now=at(20), settings=j.settings)
+    rows = {r["id"]: r for r in view["rows"]}
+    assert set(rows) == {"k-1", "m-2", "k-3", "k-4", "k-5"}
+    assert rows["k-1"]["direction"] == "out" and rows["k-1"]["state"] == "working"
+    assert rows["k-1"]["waiting_on"] == "machine" and rows["k-1"]["message_id"] == "m-1"
+    assert rows["k-1"]["reason"] == "issue#7" and rows["k-1"]["trace_id"] == "a" * 32
+    assert rows["m-2"]["state"] == "send_failed" and rows["m-2"]["waiting_on"] == "me"
+    assert rows["m-2"]["task_id"] is None and rows["m-2"]["error"] == "ssl_eof"
+    assert rows["k-3"]["waiting_on"] == "me" and rows["k-3"]["subject"] == "invite"
+    assert rows["k-4"]["waiting_on"] == "none" and rows["k-4"]["state"] == "completed"
+    assert rows["k-5"]["waiting_on"] == "me" and rows["k-5"]["state"] == "awaiting_approval"
+    assert rows["k-1"]["opened"] < rows["k-1"]["last_change"]
+    assert all(r["recorded_level"] == "states" for r in rows.values())
+
+
+def test_overview_tabs_are_named_on_each_row_and_counted(tmp_path):
+    j = journal(tmp_path)
+    outbound_story(j)
+    view = aj.overview(aj.read_events(j.settings.dir), now=at(20), settings=j.settings)
+    rows = {r["id"]: r for r in view["rows"]}
+    assert set(rows["k-1"]["tabs"]) == {"outbound", "open"}
+    assert set(rows["k-4"]["tabs"]) == {"inbound"}
+    # open is everything that still waits on someone, a failed send included (it waits on me)
+    assert view["counts"] == {"inbound": 2, "outbound": 3, "open": 4, "info_only": 0}
+    # newest first, the way the Overview reads
+    assert [r["id"] for r in view["rows"]][0] == "k-5"
+
+
+def test_a_send_with_no_outcome_is_unknown_not_missing(tmp_path):
+    j = journal(tmp_path)
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-9", now=at())
+    row = aj.overview(aj.read_events(j.settings.dir), now=at(30), settings=j.settings)["rows"][0]
+    assert row["state"] == "unknown" and row["waiting_on"] == "me"
+
+
+def test_filters_by_peer_and_hours(tmp_path):
+    j = journal(tmp_path)
+    outbound_story(j)
+    j.record("received", direction="in", peer="peer-b", task_id="k-old", now=at(-60 * 50))
+    events = aj.read_events(j.settings.dir)
+    only_b = aj.overview(events, now=at(20), peer="peer-b", settings=j.settings)
+    assert {r["id"] for r in only_b["rows"]} == {"k-1", "k-5", "k-old"}
+    last_48 = aj.overview(events, now=at(20), hours=48, settings=j.settings)
+    assert "k-old" not in {r["id"] for r in last_48["rows"]}
+
+
+def test_exchange_chain_says_not_recorded_below_the_recorded_level(tmp_path):
+    j = journal(tmp_path, level="states")
+    j.record("received", direction="in", peer="peer-c", task_id="k-1", now=at())
+    j.record("state", direction="in", peer="peer-c", task_id="k-1", state="completed", now=at(1))
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(2), settings=j.settings)
+    assert [s["event"] for s in ex["chain"] if s.get("recorded", True)] == ["received", "state"]
+    gap = [s for s in ex["chain"] if s.get("recorded") is False]
+    assert gap and gap[0]["what"] == "steps" and "states" in gap[0]["why"]
+    assert ex["steps"] == "not_recorded"
+
+
+def test_exchange_chain_at_level_steps_has_durations_and_tokens(tmp_path):
+    j = journal(tmp_path, level="steps")
+    j.record("received", direction="in", peer="peer-c", task_id="k-1", now=at())
+    j.record("turn_started", direction="in", peer="peer-c", task_id="k-1", turn=1, now=at(0.1))
+    j.record("turn_finished", direction="in", peer="peer-c", task_id="k-1", turn=1, outcome="ok",
+             duration_ms=38200, model="sonnet", tokens=4100, now=at(0.8))
+    j.record("state", direction="in", peer="peer-c", task_id="k-1", state="completed", now=at(1))
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-1", now=at(2), settings=j.settings)
+    step = [s for s in ex["chain"] if s["event"] == "turn_finished"][0]
+    assert step["duration_ms"] == 38200 and step["tokens"] == 4100 and step["model"] == "sonnet"
+    assert ex["steps"] == "recorded" and ex["tokens"] == 4100
+    assert not [s for s in ex["chain"] if s.get("recorded") is False and s["what"] == "steps"]
+
+
+def test_exchange_is_found_by_message_id_too_and_outbound_names_the_peer_side_gap(tmp_path):
+    j = journal(tmp_path, level="steps")
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-1", now=at())
+    j.record("accepted", direction="out", peer="peer-b", message_id="m-1", task_id="k-1", state="working", now=at(1))
+    ex = aj.exchange(aj.read_events(j.settings.dir), "m-1", now=at(2), settings=j.settings)
+    assert ex["row"]["id"] == "k-1"
+    assert any(s.get("recorded") is False and s["what"] == "peer_steps" for s in ex["chain"])
+    assert aj.exchange(aj.read_events(j.settings.dir), "nope", now=at(2), settings=j.settings) is None
+
+
+def test_health_per_peer_and_day(tmp_path):
+    j = journal(tmp_path)
+    outbound_story(j)
+    h = aj.health(aj.read_events(j.settings.dir), now=at(20), settings=j.settings)
+    by = {(r["peer"], r["day"]): r for r in h["rows"]}
+    c = by[("peer-c", "2026-11-30")]
+    assert c["out"] == 2 and c["in"] == 1 and c["errors"] == 1 and c["completed"] == 1
+    b = by[("peer-b", "2026-11-30")]
+    assert b["out"] == 1 and b["in"] == 1 and b["median_accept_ms"] == 60000
+    assert b["recorded_levels"] == ["states"] and b["level_now"] == "states"
+
+
+def test_health_lists_a_configured_peer_at_level_off_as_not_recorded(tmp_path):
+    j = journal(tmp_path, level="states", peers={"peer-z": {"level": "off"}})
+    h = aj.health([], now=at(), settings=j.settings)
+    assert {"peer": "peer-z", "level_now": "off"}.items() <= h["peers"]["peer-z"].items()
+
+
+def test_the_cli_prints_json_for_list_show_and_health(tmp_path, capsys):
+    j = journal(tmp_path)
+    outbound_story(j)
+    base = ["--dir", str(tmp_path / "j")]
+    assert aj.main(["list", "--json", "--hours", "100000", *base]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert {"rows", "counts", "generated", "hours"} <= set(listed)
+    assert aj.main(["show", "k-1", "--json", *base]) == 0
+    assert json.loads(capsys.readouterr().out)["row"]["id"] == "k-1"
+    assert aj.main(["show", "nope", "--json", *base]) == 1
+    capsys.readouterr()
+    assert aj.main(["health", "--json", "--hours", "100000", "--peer", "peer-c", *base]) == 0
+    assert {r["peer"] for r in json.loads(capsys.readouterr().out)["rows"]} == {"peer-c"}
+
+
+def test_the_cli_reads_the_journal_of_the_bridge_it_runs_in(tmp_path, capsys, monkeypatch):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "skills").mkdir()
+    jj = aj.Journal(aj.load_settings(tmp_path, environ={}))
+    jj.record("received", direction="in", peer="p", task_id="k", now=datetime.now(timezone.utc))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("A2A_JOURNAL_DIR", raising=False)
+    assert aj.main(["list", "--json"]) == 0
+    assert [r["id"] for r in json.loads(capsys.readouterr().out)["rows"]] == ["k"]
+
+
+# ------------------------------------------------------ write before send (a2a.py)
+
+def v1_card():
+    return {"name": "peer", "supportedInterfaces": [
+        {"url": "https://peer.example/", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+        "skills": [{"id": "peer_qa"}, {"id": "owner_request"}]}
+
+
+def v1_task(state="TASK_STATE_COMPLETED", task_id="k-1"):
+    return {"jsonrpc": "2.0", "id": "x", "result": {"task": {
+        "id": task_id, "contextId": "c-1", "status": {"state": state},
+        "artifacts": [{"parts": [{"text": "answer"}]}]}}}
+
+
+@pytest.fixture
+def bridge(tmp_path, monkeypatch):
+    (tmp_path / "AGENTS.md").write_text("x")
+    (tmp_path / "skills").mkdir()
+    peers = tmp_path / "infra" / "a2a-peers"
+    peers.mkdir(parents=True)
+    (peers / "open.yaml").write_text(yaml.safe_dump({
+        "name": "open", "scope": "user", "card_url": "https://open.example/.well-known/agent-card.json"}))
+    monkeypatch.setattr(a2a, "repo_root", lambda start=None: tmp_path)
+    monkeypatch.setattr(a2a, "fetch_card", lambda url: v1_card())
+    monkeypatch.delenv("A2A_JOURNAL_DIR", raising=False)
+    monkeypatch.delenv("A2A_JOURNAL_LEVEL", raising=False)
+    monkeypatch.setenv("A2A_SESSION_ID", "sess-demo")
+    return tmp_path
+
+
+def bridge_events(root):
+    folder = root / ".bridge" / "a2a-journal"
+    return [json.loads(x) for f in sorted(folder.glob("events-*.jsonl")) for x in f.read_text().splitlines()]
+
+
+class Wire:
+    """Stands in for http_json; records the headers and checks the journal before every call."""
+
+    def __init__(self, root, answers):
+        self.root, self.answers, self.calls = root, list(answers), []
+
+    def __call__(self, url, *, body=None, headers=None, timeout=30):
+        self.calls.append({"body": body, "headers": headers or {}, "journal": bridge_events(self.root)})
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_ask_writes_prepared_before_the_request_leaves(bridge, monkeypatch, capsys):
+    wire = Wire(bridge, [(200, v1_task())])
+    monkeypatch.setattr(a2a, "http_json", wire)
+    assert a2a.main(["ask", "open", "a question", "--reason", "issue#7"]) == 0
+    before = wire.calls[0]["journal"]
+    sent_id = wire.calls[0]["body"]["params"]["message"]["messageId"]
+    assert [e["event"] for e in before] == ["prepared"]
+    assert before[0]["message_id"] == sent_id and before[0]["task_id"] is None
+    assert before[0]["local"] == {"session": "sess-demo", "reason": "issue#7"}
+    events = bridge_events(bridge)
+    assert [e["event"] for e in events] == ["prepared", "accepted"]
+    assert events[1]["task_id"] == "k-1" and events[1]["state"] == "completed"
+    # no wording in the journal at the default level
+    assert "a question" not in json.dumps(events) and "answer" not in json.dumps([e.get("state") for e in events])
+
+
+def test_ask_sends_a_traceparent_and_journals_its_trace_id(bridge, monkeypatch):
+    wire = Wire(bridge, [(200, v1_task())])
+    monkeypatch.setattr(a2a, "http_json", wire)
+    a2a.main(["ask", "open", "q"])
+    header = wire.calls[0]["headers"]["traceparent"]
+    assert aj.trace_id_of(header) == bridge_events(bridge)[0]["trace_id"]
+
+
+def test_a_send_that_breaks_on_the_way_is_journaled_with_its_message_id(bridge, monkeypatch, capsys):
+    import ssl
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [ssl.SSLEOFError(8, "EOF occurred in violation of protocol")]))
+    with pytest.raises(ssl.SSLError):
+        a2a.main(["ask", "open", "q"])
+    events = bridge_events(bridge)
+    assert [e["event"] for e in events] == ["prepared", "send_failed"]
+    assert events[1]["error"] == "ssl_eof" and events[1]["message_id"] == events[0]["message_id"]
+
+
+@pytest.mark.parametrize("answer,error", [
+    ((401, {"error": "x"}), "refused"),
+    ((502, None), "http_502"),
+    ((200, {"jsonrpc": "2.0", "id": "x", "error": {"code": -32001, "message": "nope"}}), "rpc_-32001"),
+])
+def test_a_refused_or_broken_answer_is_send_failed_with_a_class(bridge, monkeypatch, capsys, answer, error):
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [answer]))
+    assert a2a.main(["ask", "open", "q"]) == 2
+    events = bridge_events(bridge)
+    assert [e["event"] for e in events] == ["prepared", "send_failed"] and events[1]["error"] == error
+
+
+def test_polling_journals_each_state_change_once(bridge, monkeypatch):
+    monkeypatch.setattr(a2a.time, "sleep", lambda s: None)
+    working = v1_task(state="TASK_STATE_WORKING")
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, working), (200, working), (200, v1_task())]))
+    assert a2a.main(["ask", "open", "q", "--wait", "60"]) == 0
+    assert [(e["event"], e.get("state")) for e in bridge_events(bridge)] == [
+        ("prepared", None), ("accepted", "working"), ("state", "completed")]
+
+
+def test_get_journals_a_state_it_has_not_seen_before(bridge, monkeypatch, capsys):
+    j = aj.Journal(aj.load_settings(bridge, environ={}))
+    j.record("accepted", direction="out", peer="open", message_id="m-1", task_id="k-1", state="working")
+    wire = Wire(bridge, [(200, v1_task(state="TASK_STATE_WORKING")), (200, v1_task())])
+    monkeypatch.setattr(a2a, "http_json", wire)
+    a2a.main(["get", "open", "k-1"])
+    a2a.main(["get", "open", "k-1"])
+    assert [(e["event"], e.get("state")) for e in bridge_events(bridge)] == [
+        ("accepted", "working"), ("state", "completed")]
+
+
+def test_request_journals_its_kind_and_subject(bridge, monkeypatch, capsys):
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task(state="TASK_STATE_WORKING"))]))
+    a2a.main(["request", "open", "please invite me", "--subject", "invite"])
+    first = bridge_events(bridge)[0]
+    assert first["kind"] == "request" and first["subject"] == "invite"
+
+
+def test_level_off_writes_nothing_and_the_ask_still_works(bridge, monkeypatch, capsys):
+    (bridge / "bridge-config.yaml").write_text(yaml.safe_dump({"a2a": {"journal": {"level": "off"}}}))
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    assert a2a.main(["ask", "open", "q"]) == 0
+    assert bridge_events(bridge) == []
+
+
+def test_a_broken_journal_never_breaks_the_send(bridge, monkeypatch, capsys):
+    (bridge / ".bridge").mkdir()
+    (bridge / ".bridge" / "a2a-journal").write_text("not a folder")
+    monkeypatch.setattr(a2a, "http_json", Wire(bridge, [(200, v1_task())]))
+    assert a2a.main(["ask", "open", "q"]) == 0
+    assert "answer" in capsys.readouterr().out
+
+
+def test_ask_without_a_journal_still_works_for_library_callers(monkeypatch):
+    monkeypatch.setattr(a2a, "http_json", lambda url, **kw: (200, v1_task()))
+    assert a2a.ask(v1_card(), "q", token=None)["id"] == "k-1"
