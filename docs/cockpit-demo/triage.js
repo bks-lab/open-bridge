@@ -6,7 +6,7 @@
 // pieces stay in views/; this file only draws what the triage adds, from s.triage.
 
 import { html, useEffect } from './vendor/htm-preact-3.1.1.module.js'
-import { TRIAGE_FILTERS, actionRow, bucketCounts, bucketDefs, centsText, checkPick, checkPickText, effortDots, flowBucketsOn, startMode, triageCounts, triageKey,
+import { TRIAGE_APPLY_BUSY, TRIAGE_FILTERS, actionRow, applyChanges, bucketCounts, bucketDefs, centsText, checkPick, checkPickText, effortDots, flowBucketsOn, startMode, triageCounts, triageKey,
   triageRunning } from './logic.js'
 import { T, language } from './text.js'
 import { SettleMenu } from './views/day.js'
@@ -37,6 +37,36 @@ export function TriageGist({ tri, keyRow, c, s }) {
       ${tri.doer === 'you' ? html`<span class="tri-mark tri-you" title=${tri.why || undefined}>${tri.why ? `${t.triage.you}: ${tri.why}` : t.triage.you}</span>` : null}
       ${tri.doer === 'ai' && keyRow && startMode(keyRow) === 'do' ? html`<button type="button" class="btn btn-secondary btn-xs tri-do" disabled=${busy}
         title=${t.triage.doTitle} onClick=${() => c.act('do_it', { keys: [keyRow.key] })}><span class="btn-label">${t.triage.doIt}</span></button>` : null}
+    </span>
+  </div>`
+}
+
+/** What `triage.py apply` did or would do, one line per item: what, why, or why it stays as it is. A dry run
+ *  offers the second confirm; with no policy (work.review.apply unset) it says so and offers nothing */
+export function TriageApply({ s, c }) {
+  const t = T().triage
+  const ap = s.triageApply
+  if (!ap?.result) return null
+  const r = ap.result
+  const items = s.triage?.items ?? {}
+  const steps = [...(r.steps ?? []), ...(r.proposals ?? [])]
+  const n = applyChanges(r)
+  const none = !Object.keys(r.policy ?? {}).length
+  const busy = !!s.ui?.busy?.[TRIAGE_APPLY_BUSY]
+  const head = none ? t.applyNone : ap.stage === 'done' ? t.applyDone(steps.filter(x => x.done).length)
+    : n ? t.applyWould(n) : t.applyNothing
+  return html`<div class="tri-apply" role="region" aria-label=${t.apply}>
+    <p class="small">${head}</p>
+    ${steps.length && !none ? html`<ul class="tri-apply-list">${steps.map(x => html`<li key=${x.key}>
+      <span class="tri-gist">${items[x.key]?.title || x.key}</span>
+      <span class="small">${x.skipped ? `${t.applyLeft}: ${x.skipped}` : x.what}</span>
+      ${x.why && !x.skipped ? html`<span class="muted small">${x.why}</span>` : null}
+    </li>`)}</ul>` : null}
+    <span class="tri-run">
+      ${ap.stage === 'preview' && n && !none ? html`<button type="button" class="btn btn-primary btn-xs" disabled=${busy}
+        onClick=${() => c.triageApply(false)}><span class="btn-label">${t.applyConfirm(n)}</span></button>` : null}
+      <button type="button" class="btn btn-ghost btn-xs" onClick=${() => c.triageApplyClose()}>
+        <span class="btn-label">${ap.stage === 'preview' && n && !none ? t.applyCancel : t.applyClose}</span></button>
     </span>
   </div>`
 }
@@ -82,7 +112,10 @@ export function TriageBar({ s, c, items, byKey, more = [] }) {
       <span class="muted small">${running ? t.triage.running : last ? t.triage.last({ ...last, cost: centsText(last.cost_ct, language()) }, language()) : t.triage.never}</span>
       <button type="button" class="btn btn-ghost btn-xs" disabled=${running} aria-busy=${running ? 'true' : undefined}
         onClick=${() => c.triageRun(false)} title=${t.triage.rerunTitle}><span class="btn-label">${t.triage.rerun}</span></button>
+      <button type="button" class="btn btn-ghost btn-xs" disabled=${running || !last || !!s.ui?.busy?.[TRIAGE_APPLY_BUSY]}
+        onClick=${() => c.triageApply(true)} title=${t.triage.applyTitle}><span class="btn-label">${t.triage.apply}</span></button>
     </span>
+    <${TriageApply} s=${s} c=${c} />
   </div>`
 }
 

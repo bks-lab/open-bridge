@@ -159,5 +159,87 @@ cases:
         answer: {verdict: close, doer: ai, effort: small, reason: "done"}
     apply:
       policy: {task: [close]}
-      touch: [touched]
+      edit: [touched]
       expect: {done: 1, skipped: ["task:touched"]}
+
+  - id: apply-a-touch-without-a-content-change-does-not-block
+    about: a git checkout or a touch that leaves the bytes alone is no change of the person's
+    tasks:
+      - {slug: touched}
+    model:
+      - key: task:touched
+        answer: {verdict: close, doer: ai, effort: small, reason: "done"}
+    apply:
+      policy: {task: [close]}
+      touch: [touched]
+      expect: {done: 1}
+
+  - id: apply-closes-agent-work-whose-text-says-deploy
+    about: wording alone never makes an item untouchable; the outbound rule takes the doer, not the close
+    tasks:
+      - slug: deploy-log
+        title: "Read the deploy log and find why the build fails"
+    model:
+      - key: task:deploy-log
+        answer: {verdict: close, doer: ai, effort: small, reason: "the log shows the fix landed"}
+    expect:
+      task:deploy-log: {verdict: close, doer: either}
+    apply:
+      policy: {task: [close]}
+      expect: {done: 1}
+
+  # ---- found live on 29.11.2026 (89 items, 4 calls, 280 s)
+
+  - id: check-without-an-answer-never-overrides-the-triage
+    about: a task check that ran out of time ("no answer from the model") gives no verdict; the triage's own stands
+    tasks:
+      - {slug: importer}
+    check:
+      - {slug: importer, verdict: unclear, reason: "no answer from the model", model: null}
+    model:
+      - key: task:importer
+        answer: {verdict: continue, doer: ai, effort: small, reason: "tests exist, PR open"}
+    expect:
+      task:importer: {verdict: continue}
+
+  - id: bridge-work-is-a-doer-not-a-close
+    about: "'not the person''s to-do' decides who does it; it never closes a matter that is still open"
+    inbox:
+      - id: 20261129-0900-bugs-a1b2
+        kind: finding
+        summary: "Four small bugs in the approval path, a proposal"
+    model:
+      - key: inbox:20261129-0900-bugs-a1b2
+        answer: {verdict: close, doer: ai, effort: small,
+                 reason: "the Bridge can fix the bugs itself, so it does not belong on the person's list"}
+    prompt_has: ["decide who does it, never close"]
+    expect:
+      inbox:20261129-0900-bugs-a1b2: {verdict: keep, doer_not: you}
+
+  - id: waiting-on-the-person-is-their-own-step
+    about: a task that waits on the person themselves is theirs to do now, not waiting
+    config: "cockpit:\n  person_name: Kim Example\n"
+    tasks:
+      - slug: push-approval
+        title: "Release branch ready"
+    model:
+      - key: task:push-approval
+        answer: {verdict: waiting, doer: you, on: Kim, reason: "waits on Kim: approval for the push to main"}
+    expect:
+      task:push-approval: {verdict: continue, doer: you}
+    apply:
+      policy: {task: [waiting]}
+      expect: {done: 0}
+
+  - id: unclear-goes-to-the-directed-tier
+    about: what the mechanical model cannot place is asked once more on the directed tier, within the budget
+    tasks:
+      - {slug: half-done}
+    model:
+      - key: task:half-done
+        answer: {verdict: unclear, doer: either, reason: "the evidence does not say"}
+      - key: task:half-done
+        tier: directed
+        answer: {verdict: close, doer: ai, effort: small, reason: "the last log row says it shipped"}
+    expect:
+      task:half-done: {verdict: close}

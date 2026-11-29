@@ -294,6 +294,15 @@ export function createFailNote(onUnauthorized, onError) {
 /** The busy key of a triage run, so a second click while one is pending sends nothing */
 export const TRIAGE_BUSY = 'triage_run'
 
+/** The busy key of an apply of the triage's verdicts (its dry run and its confirm) */
+export const TRIAGE_APPLY_BUSY = 'triage_apply'
+
+/** How many steps an answer of triage.py apply makes or would make: its steps and proposals not left alone */
+export function applyChanges(result) {
+  if (!result) return 0
+  return [...(result.steps ?? []), ...(result.proposals ?? [])].filter(x => x && !x.skipped && !x.error).length
+}
+
 /** The triage counts as running while the server says so and while its request is still out */
 export function triageRunning(s) {
   return !!s.triage?.running || !!s.ui?.busy?.[TRIAGE_BUSY]
@@ -315,6 +324,14 @@ export function createLoaders({ api, set, fail, withBusy }) {
       if (!res.ok) return fail(res)
       set(s => ({ ...s, history: res.data.entries ?? [] }))
     },
+    // the Apply control of the triage strip: a dry run first (what would change), the second confirm applies;
+    // the policy is the config's (work.review.apply), the page sends none
+    triageApply: dryRun => withBusy(TRIAGE_APPLY_BUSY, 'triage', async () => {
+      const res = await api.post('/api/triage/apply', { dry_run: !!dryRun })
+      if (!res.ok) return fail(res)
+      set(s => ({ ...s, triageApply: { stage: dryRun ? 'preview' : 'done', result: res.data?.apply ?? null } }))
+    }, { refuse: true }),
+    triageApplyClose: () => set(s => ({ ...s, triageApply: null })),
     triageRun: fresh => withBusy(TRIAGE_BUSY, 'triage', async () => {
       const res = await api.post('/api/triage/run', { fresh: !!fresh })
       // 409 with a state is the server's answer to a run already on: show that run, it is no error

@@ -708,7 +708,9 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_triage_apply.py",                 # triage.py apply: the verdicts take effect under a policy
     "scripts/tests/test_triage_eval.py",                  # the triage's evaluation set, end to end
     "scripts/tests/fixtures/triage/eval.yaml",
-    "scripts/tests/test_tracker_evidence.py",             # each tracker adapter's lookup, provider neutral
+    "scripts/tests/test_tracker_evidence.py",
+    "scripts/tests/test_status_schema_sync.py",           # the sync block names every tracker the triage folds
+    "scripts/tests/bridge_cockpit_triage_apply.test.mjs", # the Apply control of the triage strip             # each tracker adapter's lookup, provider neutral
     "scripts/work-find.py",                               # the search over work/ (files view, chat sessions)
     "scripts/lib/work_find.py",
     "scripts/tests/test_bridge_cockpit_find.py",
