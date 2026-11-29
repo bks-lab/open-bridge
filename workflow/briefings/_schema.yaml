@@ -300,6 +300,14 @@ $defs:
           Answer from this section's last good run while it is younger than this
           (.bridge/briefing-cache/). For slow sources such as GitHub. A failure is never
           kept, a changed section asks again, and `collect --fresh` always asks.
+      calendar_fallback_hours:
+        type: number
+        minimum: 0
+        description: |
+          calendar (icalbuddy): when icalBuddy refuses for want of Calendar access, show the newest live
+          answer of any profile on this machine for the same source (same exclude_calendars and
+          info_calendars, at least as many days, taken today) if it is younger than this many hours,
+          marked as an earlier fetch. Default 6; 0 turns the fallback off.
       # inbox
       kinds:
         type: array
