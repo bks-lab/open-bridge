@@ -163,7 +163,7 @@ def load_settings(root: Path, environ=None) -> Settings:
             config = yaml.safe_load(path.read_text("utf-8")) or {}
         except ImportError:
             warnings.append("PyYAML is not installed; the journal uses its defaults")
-        except Exception as exc:  # noqa: BLE001 — a broken config must not stop a send
+        except Exception as exc:  # noqa: BLE001, a broken config must not stop a send
             warnings.append(f"bridge-config.yaml unreadable ({exc.__class__.__name__}); the journal uses its defaults")
     s = settings_from(config if isinstance(config, dict) else {}, root=Path(root), environ=environ)
     s.warnings[:0] = warnings
@@ -255,7 +255,7 @@ class Journal:
             if prune:
                 self._prune_daily(when)
             return line
-        except Exception as exc:  # noqa: BLE001 — the journal must never break a send
+        except Exception as exc:  # noqa: BLE001, the journal must never break a send
             self._warn(exc)
             return None
 
@@ -545,11 +545,12 @@ def health(events: list[dict], *, now: datetime | None = None, hours: float | No
 
 # ------------------------------------------------------------------------ cli
 
-def _strip(obj):
+def plain(obj):
+    """A view as JSON can carry it: the parsed timestamps the query keeps on each event left out."""
     if isinstance(obj, dict):
-        return {k: _strip(v) for k, v in obj.items() if k != "_t"}
+        return {k: plain(v) for k, v in obj.items() if k != "_t"}
     if isinstance(obj, list):
-        return [_strip(v) for v in obj]
+        return [plain(v) for v in obj]
     return obj
 
 
@@ -558,7 +559,7 @@ def _print_rows(view: dict) -> None:
     print(f"inbound {c['inbound']}  outbound {c['outbound']}  open {c['open']}  info-only {c['info_only']}")
     for r in view["rows"]:
         arrow = "->" if r["direction"] == "out" else "<-"
-        print(f"{r['last_change'][:16].replace('T', ' ')}  {arrow} {str(r['peer']):<14} {r['kind']:<9} "
+        print(f"{r['last_change'][:16].replace('T', ' ')}  {arrow} {r['peer'] or '(anonymous)':<14} {r['kind']:<9} "
               f"{r['state']:<18} waiting on {r['waiting_on']:<10} {r['id']}"
               + (f"  ({r['reason']})" if r.get("reason") else ""))
 
@@ -594,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"error": "not_found", "id": args.id}) if args.json else f"no exchange {args.id}")
             return 1
         if args.json:
-            print(json.dumps(_strip(found), ensure_ascii=False))
+            print(json.dumps(plain(found), ensure_ascii=False))
         else:
             r = found["row"]
             print(f"{r['direction']} {r['peer']} {r['kind']} {r['state']}, waiting on {r['waiting_on']}")
@@ -606,13 +607,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "list":
         view = overview(events, now=now, hours=args.hours, peer=args.peer, settings=settings)
         if args.json:
-            print(json.dumps(_strip(view), ensure_ascii=False))
+            print(json.dumps(plain(view), ensure_ascii=False))
         else:
             _print_rows(view)
         return 0
     view = health(events, now=now, hours=args.hours, peer=args.peer, settings=settings)
     if args.json:
-        print(json.dumps(_strip(view), ensure_ascii=False))
+        print(json.dumps(plain(view), ensure_ascii=False))
     else:
         for r in view["rows"]:
             print(f"{r['day']}  {str(r['peer']):<14} out {r['out']:<3} in {r['in']:<3} errors {r['errors']:<3} "

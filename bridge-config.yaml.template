@@ -310,6 +310,19 @@ work:
 #                            # counted by scripts/cockpit-usage.py); false = off
 
 
+# ─── A2A journal: the record of A2A traffic this Bridge keeps ─────────
+# One event per line under .bridge/a2a-journal/ (local, gitignored), keyed by the A2A
+# ids, written before a send (skills/a2a) and on receipt (agents/_runtime). No wording
+# below level content. The cockpit tab A2A traffic draws it. Model: docs/a2a-journal.md
+# a2a:
+#   journal:
+#     level: states          # off | states | steps | content (what this Bridge records; builds up)
+#     share: none            # none | states | steps (what a peer may get back later; never content)
+#     keep_days: {states: 90, steps: 30, content: 7}   # per level, or one number for all
+#     peers: {}              # per peer id: {level: ..., share: ...}
+#     # dir: .bridge/a2a-journal
+#     # session_env: [A2A_SESSION_ID, BRIDGE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CLAUDE_SESSION_ID, CODEX_SESSION_ID]
+
 # ─── Orchestrator ─────────────────────────────────────────────────────
 orchestrator:
   enabled: true

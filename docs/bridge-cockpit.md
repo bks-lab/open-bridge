@@ -304,7 +304,8 @@ come Sessions (only without Work through: with it, Running now lists the
 sessions, see below), Background jobs (unless the profile places it under a page,
 see Sub pages), A2A connections (only with the classic chat: with
 `chat_layout: workspaces` the agents are an area of the Chat, see [The chat as
-cmux](#the-chat-as-cmux)), Check tasks (only without Work through: with it, the
+cmux](#the-chat-as-cmux)), A2A traffic (where the Bridge declares a peer, runs an agent
+or already has a journal, see [A2A traffic](#a2a-traffic)), Check tasks (only without Work through: with it, the
 check is a row under Not now, see [Today](#today-the-briefing), Checking and closing tasks), Jev and every profile page with `group: more`. While the bar is wide enough every tab stands in it; when
 they would overflow, that second group folds, from the last tab forward,
 behind a last tab, "More", which carries the name of the page open behind it,
@@ -3742,6 +3743,31 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
+
+### A2A traffic
+
+The tab A2A traffic (`@a2a-traffic`, behind More) draws this Bridge's A2A journal
+([a2a-journal.md](a2a-journal.md)): what went in and out over A2A, to whom, how it ended
+and what still waits on whom. The bootstrap says whether the tab stands
+(`config.a2a_traffic`: a peer in `infra/a2a-peers/`, an agent under `agents/`, or a
+journal folder already there).
+
+- **Overview**: the tabs Inbound, Outbound, Open and Info-only with the server's counts,
+  the filters time window (1 day, 2 days, 7 days, 30 days) and peer, and one row per
+  exchange: last change, direction and peer, kind, state with its error, waiting on, the
+  local reason, the level it was recorded at, and the id, which opens the Exchange view.
+- **Exchange view**: the chain of one exchange, every event with its time, duration,
+  model and tokens; a gap reads "not recorded" with the reason, and an open wait closes
+  the chain.
+- **Health**: per peer and day, out, in, answered, errors, open, median accept, median
+  model run, tokens and the levels recorded.
+
+`GET /api/a2a/traffic?hours=48&peer=` and `GET /api/a2a/exchange?id=<task or message id>`
+return what `skills/a2a/scripts/a2a_journal.py list|health|show --json` print
+(`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and
+reads the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws. Both
+are read only and owner only. Hours are a number above 0 and at most 9600, a peer an id,
+anything else is refused with 400.
 
 ### The Setup page
 

@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import string
 import subprocess
@@ -299,7 +300,7 @@ class Exchange:
             return
         try:
             self.journal.record(event, direction="out", peer=self.peer, trace_id=self.trace_id, **fields)
-        except Exception:  # noqa: BLE001 — the journal never breaks a send
+        except Exception:  # noqa: BLE001, the journal never breaks a send
             pass
 
 
@@ -307,6 +308,8 @@ def error_class(exc: BaseException) -> str:
     """A short class for a failed send, the journal's ``error`` field (ssl_eof, timeout, refused...)."""
     if isinstance(exc, urllib.error.URLError) and isinstance(getattr(exc, "reason", None), BaseException):
         return error_class(exc.reason)
+    if isinstance(exc, socket.gaierror):
+        return "dns"
     if isinstance(exc, ssl.SSLEOFError):
         return "ssl_eof"
     if isinstance(exc, ssl.SSLError):
@@ -552,7 +555,7 @@ def open_journal(root: Path):
         return None
     try:
         return journal_lib.open_journal(root)
-    except Exception as exc:  # noqa: BLE001 — a broken journal setting never stops a send
+    except Exception as exc:  # noqa: BLE001, a broken journal setting never stops a send
         print(f"a2a journal: not opened ({exc.__class__.__name__}); the send goes on", file=sys.stderr)
         return None
 

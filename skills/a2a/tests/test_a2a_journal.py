@@ -467,3 +467,13 @@ def test_a_broken_journal_never_breaks_the_send(bridge, monkeypatch, capsys):
 def test_ask_without_a_journal_still_works_for_library_callers(monkeypatch):
     monkeypatch.setattr(a2a, "http_json", lambda url, **kw: (200, v1_task()))
     assert a2a.ask(v1_card(), "q", token=None)["id"] == "k-1"
+
+
+@pytest.mark.parametrize("exc,name", [
+    (__import__("socket").gaierror(8, "nodename nor servname"), "dns"),
+    (TimeoutError("timed out"), "timeout"),
+    (ConnectionRefusedError(61, "refused"), "connection_refused"),
+    (__import__("urllib.error").error.URLError(ConnectionResetError(54, "reset")), "connection_reset"),
+])
+def test_error_classes_name_the_failure(exc, name):
+    assert a2a.error_class(exc) == name
