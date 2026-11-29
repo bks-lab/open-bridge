@@ -283,7 +283,8 @@ def test_render_memory_line_names_the_bridge_memory(tmp_path):
 # ---------------------------------------------------------------- plan
 
 def run_plan(tool, root, cwd, tmp_path, args=(), env=None):
-    return ba.plan(tool, root, cwd, list(args), dict(env or {}), tmp_path / "state")
+    env = {"CODEX_HOME": str(tmp_path / "codex-home"), **dict(env or {})}
+    return ba.plan(tool, root, cwd, list(args), env, tmp_path / "state")
 
 
 def test_plan_claude(tmp_path):
@@ -334,7 +335,60 @@ def test_plan_codex(tmp_path):
     c = argv[argv.index("-c") + 1]
     assert c.startswith("developer_instructions=") and "Bridge attached" in c
     assert argv[-2:] == ["exec", "hi"]
-    assert any("skills" in n for n in p["notes"])
+
+
+def _with_skills(root):
+    (root / "skills/inbox").mkdir(parents=True)
+    (root / "skills/inbox/SKILL.md").write_text("---\nname: inbox\ndescription: x\n---\n")
+    return root
+
+
+def test_plan_codex_lists_bridge_skills_through_a_profile(tmp_path):
+    root = _with_skills(make_bridge(tmp_path))
+    home = tmp_path / "codex-home"
+    p = run_plan("codex", root, make_repo(tmp_path / "w"), tmp_path, args=["exec", "hi"])
+    argv = p["argv"]
+    profile = argv[argv.index("-p") + 1]
+    toml = (home / f"{profile}.config.toml").read_text()
+    assert f'[plugins."bridge@{profile}"]' in toml and "enabled = true" in toml
+    plugin = home / "plugins/cache" / profile / "bridge" / ba.CODEX_PLUGIN_VERSION
+    assert json.loads((plugin / ".codex-plugin/plugin.json").read_text())["skills"] == "./skills/"
+    assert (plugin / "skills").resolve() == (root / "skills").resolve()
+    assert not (home / "config.toml").exists()
+    assert argv[-2:] == ["exec", "hi"]
+    assert not any("skills" in n for n in p["notes"])
+
+
+def test_plan_codex_profile_differs_per_bridge(tmp_path):
+    a = _with_skills(make_bridge(tmp_path / "a"))
+    b = _with_skills(make_bridge(tmp_path / "b"))
+    repo = make_repo(tmp_path / "w")
+    pa = run_plan("codex", a, repo, tmp_path)["argv"]
+    pb = run_plan("codex", b, repo, tmp_path)["argv"]
+    assert pa[pa.index("-p") + 1] != pb[pb.index("-p") + 1]
+
+
+def test_plan_codex_twice_is_fine(tmp_path):
+    root = _with_skills(make_bridge(tmp_path))
+    repo = make_repo(tmp_path / "w")
+    first = run_plan("codex", root, repo, tmp_path)["argv"]
+    second = run_plan("codex", root, repo, tmp_path)["argv"]
+    assert first[first.index("-p") + 1] == second[second.index("-p") + 1]
+
+
+def test_plan_codex_keeps_the_callers_profile(tmp_path):
+    root = _with_skills(make_bridge(tmp_path))
+    repo = make_repo(tmp_path / "w")
+    for given in (["-p", "work"], ["--profile", "work"], ["--profile=work"]):
+        p = run_plan("codex", root, repo, tmp_path, args=given)
+        assert p["argv"].count("-p") == given.count("-p")
+        assert any("profile" in n and "skills" in n for n in p["notes"])
+
+
+def test_plan_codex_without_skills_folder_adds_no_profile(tmp_path):
+    root = make_bridge(tmp_path)
+    p = run_plan("codex", root, make_repo(tmp_path / "w"), tmp_path)
+    assert "-p" not in p["argv"]
 
 
 def test_plan_copilot(tmp_path):

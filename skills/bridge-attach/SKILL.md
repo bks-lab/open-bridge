@@ -36,7 +36,7 @@ of the work. Background, measurements and limits: [`docs/bridge-attach.md`](../.
 | Way | How | What comes along |
 |---|---|---|
 | 1 · in the session, any time | `/bridge-attach`. The skill must be listed: the session was started with `--add-dir <root>`, or the user types `/add-dir <root>` first | attach text as conversation content; `/compact` re-attaches this skill's own text, not the attach text, which is summarized with the rest of the conversation |
-| 2 · at start | `claude --add-dir <root> "/bridge-attach"`, or the shortcut `<root>/bin/bridge-attach claude` | the shortcut puts the attach text into the system prompt (no size cap, survives compaction), replays the Bridge's own hooks and sets its memory; also `codex` and `copilot` |
+| 2 · at start | `claude --add-dir <root> "/bridge-attach"`, or the shortcut `<root>/bin/bridge-attach claude` | the shortcut puts the attach text into the system prompt (no size cap, survives compaction), replays the Bridge's own hooks and sets its memory; also `codex` (with the Bridge skills as `bridge:<name>`) and `copilot` |
 | 3 · automatic | not built: a SessionStart hook cuts its text at 10,000 characters and a hook in the user's global settings fires in every headless run on the machine | a terminal app that starts agents can call `bridge-attach.py plan` instead |
 
 The shortcut refuses (exit 3) on the same conditions as step 2 and prints one line per limit
