@@ -23,6 +23,12 @@ Hard rules stand over every answer: an inbox gate `only-you`, a question or deci
 and anything outbound (send, publish, merge, deploy, pay, credentials) is the person's. Never changes a
 task or an item. The cache and the last run live in .bridge/triage.json, which the dashboard reads.
 
+A tracker row is read with its state and text through its provider's adapter (briefing_providers `evidence`:
+GitHub, Jira, Azure DevOps, GitLab, Linear); no CLI or credentials is no evidence, never a failed run. A row whose
+ref an open task (its sync block) or an open inbox item (its key or probe) already carries is no row of its own:
+its evidence joins that item's (`tracked:` lines), so a matter stands once.
+
+
 The person's own sorting rules (`work.review.triage_rules`: a Markdown file, relative to the Bridge root)
 go into the prompt as data the model applies, cut to RULES_MAX characters; their digest is part of the
 cache key, so a changed file rates again. Without the key or the file the prompt is the one without rules.
@@ -58,6 +64,7 @@ EFFORTS = ("small", "medium", "large")
 TOPICS = ("decision", "reply", "research", "bug", "build", "docs", "ops", "review", "admin", "money", "meeting",
           "application", "idea")
 GIST_MAX = 90
+PROPOSE_KEY = "triage:propose-close:"   # the inbox key of a proposal to close a tracker item
 # outbound or irreversible: never the AI's to do, whatever it answers (rules/, AGENTS.md). The words cover
 # English and German task texts; a fork that writes in another language adds its verbs here. A safety net
 # over free text, so it errs towards "yours".
@@ -191,41 +198,177 @@ def inbox_evidence(root: Path) -> list:
               "closes_when": json.dumps(i.closes_when, ensure_ascii=False, default=str)[:200] if i.closes_when else None,
               "action": (i.action or {}).get("label") if isinstance(i.action, dict) else None,
               "events": [e.verb for e in i.events][-6:]}
-        out.append({"key": f"inbox:{i.id}", "kind": "inbox", "title": _clip(i.summary, 120) or i.id, "evidence": ev})
+        out.append({"key": f"inbox:{i.id}", "kind": "inbox", "title": _clip(i.summary, 120) or i.id, "evidence": ev,
+                    "refs": inbox_refs(i), "source": i.source})
     return out
 
 
 GITHUB_REF = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)$")
+GITHUB_PROVIDERS = ("github", "github-board", "github-work")
+LOOKUP_SEC = 30                 # one provider's evidence lookup, all its refs together
+TRACKED_MAX = 5                 # tracker rows a task or inbox item carries as evidence
 
 
-def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = frozenset()) -> list:
-    """The rows of the cockpit's view that come from a tracker (a `ref`, no task, no inbox item): a board card, an
-    issue, an application, a date. The evidence is the row itself, the issue's state and the start of its text
-    (one GraphQL call for all), and a local STATUS.md the row links to. A missing or broken view is none.
-    A row whose every source section is in `skip` (`work.review.skip_sections`) is not judged and so keeps the
-    bucket the briefing gave it."""
+def _view_data(view: Path | None) -> tuple:
+    """(rows, profile id) of the cockpit's view.json; a missing or broken view is ([], None)."""
     try:
         data = json.loads(Path(view).read_text(encoding="utf-8")) if view else {}
         v = data.get("view", data) if isinstance(data, dict) else {}
         rows = [r for b in v.get("buckets") or [] for r in b.get("rows") or [] if isinstance(r, dict)]
+        return rows, (v.get("profile") if isinstance(v.get("profile"), str) else None)
     except (OSError, ValueError, AttributeError, TypeError):
-        return []
-    seen, picked = set(), []
+        return [], None
+
+
+def _provider(row: dict) -> str | None:
+    """Which adapter owns a row's ref: the one the view names, else GitHub for an owner/repo#n."""
+    named = row.get("origin_provider")
+    if isinstance(named, str) and named:
+        return named
+    return "github" if GITHUB_REF.match(str(row.get("ref") or "")) else None
+
+
+def _sections(root: Path, cfg: dict, pid: str | None) -> dict:
+    """{section id: section} of the briefing profile the view was built from; none when it cannot be read."""
+    try:
+        b = _task()._briefing()
+        profile = b.with_setup(b.select(root, cfg, pid), root, cfg)
+        return {b.section_id(x): x for x in profile.get("sections") or [] if isinstance(x, dict)}
+    except Exception:  # noqa: BLE001 - no profile, no account: rows are judged without evidence
+        return {}
+
+
+def _context(root: Path, cfg: dict, run, http=None, secret=None):
+    """A briefing context whose CLI calls go through `run` (the triage's runner) and that fails, never hangs:
+    a non-zero exit is the briefing's SourceError, which the evidence lookup turns into no evidence."""
+    b = _task()._briefing()
+
+    def text_run(argv, timeout=None, cwd=None):
+        done = run(list(argv), timeout=timeout or LOOKUP_SEC)
+        if getattr(done, "returncode", 1) != 0:
+            raise b.SourceError(str(getattr(done, "stderr", "") or "failed")[-200:])
+        return done.stdout or ""
+
+    kw = {"secret": secret} if secret else {}
+    return b.Context(root, cfg=cfg, run=text_run, http=http, timeout=LOOKUP_SEC, **kw)
+
+
+def tracker_evidence(root: Path, cfg: dict, rows: list, sections: dict, run, http=None, secret=None) -> dict:
+    """{ref: {state, done, merged, text}} for the rows' refs, asked through each provider's adapter
+    (briefing_providers.evidence): every GitHub ref in one call, the others one call per provider and section.
+    A provider with no lookup, no CLI or no credentials gives nothing; the rows are then judged on themselves."""
+    groups: dict = {}
     for r in rows:
+        provider = _provider(r)
+        if not provider:
+            continue
+        sid = (r.get("sources") or [None])[0]
+        key = ("github", None) if provider in GITHUB_PROVIDERS else (provider, sid)
+        groups.setdefault(key, []).append(str(r["ref"]))
+    if not groups:
+        return {}
+    _task()
+    from lib import briefing_providers
+    ctx = _context(root, cfg, run, http, secret)
+    out: dict = {}
+    for (provider, sid), refs in groups.items():
+        ctx.deadline = time.monotonic() + LOOKUP_SEC
+        out.update(briefing_providers.evidence(provider, refs, sections.get(sid) or {}, ctx))
+    return out
+
+
+def owned_refs(fm: dict) -> list:
+    """The tracker refs a task tracks itself, in the ids the briefing's rows carry: `sync.github` issues and pull
+    requests (owner/repo#n) and `sync.ado` work items (#n), the two trackers work/templates/_schema.status.yaml has."""
+    sync = fm.get("sync") if isinstance(fm.get("sync"), dict) else {}
+    gh = sync.get("github") if isinstance(sync.get("github"), dict) else {}
+    out = []
+    repo = gh.get("repo") if isinstance(gh.get("repo"), str) and "/" in gh.get("repo") else None
+    for key in ("issues", "pull_requests", "prs"):
+        for n in gh.get(key) or []:
+            if repo and str(n).lstrip("#").isdigit():
+                out.append(f"{repo}#{str(n).lstrip('#')}")
+            elif GITHUB_REF.match(str(n)):
+                out.append(str(n))
+    ado = sync.get("ado") if isinstance(sync.get("ado"), dict) else {}
+    out += [f"#{n}" for n in ado.get("work_items") or [] if str(n).isdigit()]
+    return list(dict.fromkeys(out))
+
+
+PROBE_REF_KEYS = ("gh_issue", "gh_pr")
+
+
+def inbox_refs(item) -> list:
+    """The tracker refs an inbox item names: the row id at the end of a briefing key
+    (`briefing:<profile>:<section>:<row id>`), the ref of a triage proposal (`triage:propose-close:<ref>`) and
+    the issue or pull request its closes_when or waits_for probe watches."""
+    out = []
+    key = str(getattr(item, "key", None) or "")
+    parts = key.split(":", 3)
+    if parts[0] == "briefing" and len(parts) == 4 and parts[3]:
+        out.append(parts[3])
+    if key.startswith(PROPOSE_KEY):
+        out.append(key[len(PROPOSE_KEY):])
+    for probe in (getattr(item, "closes_when", None), getattr(item, "waits_for", None)):
+        if isinstance(probe, dict):
+            out += [str(probe[k]) for k in PROBE_REF_KEYS if isinstance(probe.get(k), str)]
+    return list(dict.fromkeys(r for r in out if r))
+
+
+def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = frozenset(), owners: dict | None = None,
+                  cfg: dict | None = None, http=None, secret=None) -> tuple:
+    """The rows of the cockpit's view that come from a tracker (a `ref`): a board card, an issue, an application, a
+    date, with the issue's state and the start of its text (through its provider's adapter) and a local STATUS.md
+    the row links to. A missing or broken view is none.
+
+    Returns (items, folded). A row whose ref an open task or an open inbox item already carries (`owners`: ref ->
+    item key, from the task's sync block and the item's key or probe, or the row's own `task`) is no item of its
+    own: its evidence joins that item's (`folded`: item key -> list of {ref, title, state, text}), so a matter
+    stands once. A row whose every source section is in `skip` (`work.review.skip_sections`) is not judged and so
+    keeps the bucket the briefing gave it."""
+    rows, pid = _view_data(view)
+    owners = owners or {}
+    seen, picked, fold = set(), [], []
+    for r in rows:
+        if not r.get("ref") or not r.get("key"):
+            continue
         if skip and r.get("sources") and all(src in skip for src in r["sources"]):
             continue
-        if r.get("ref") and not r.get("task") and not r.get("inbox_id") and r.get("key") and r["key"] not in seen:
+        ref = str(r["ref"])
+        into = owners.get(ref)
+        if r.get("inbox_id"):
+            into = into or f"inbox:{r['inbox_id']}"
+        elif r.get("task"):
+            into = into or f"task:{r['task']}"
+        if into:
+            if r.get("inbox_id") and str(r["inbox_id"]) == ref:
+                continue                      # the inbox item's own row
+            if r.get("task") and into == f"task:{r['task']}" and ref == r["task"]:
+                continue                      # the task's own row
+            fold.append((into, r))
+        elif r["key"] not in seen:
             seen.add(r["key"])
             picked.append(r)
-    refs = [(m.group(1), int(m.group(2))) for r in picked if (m := GITHUB_REF.match(str(r["ref"])))]
-    states = _task().resolve_refs(refs, run, body=True) if refs else {}
+    cfg = cfg if cfg is not None else _task()._config(root)
+    sections = _sections(root, cfg, pid) if any(_provider(r) not in (None, *GITHUB_PROVIDERS)
+                                                  for r in picked + [r for _, r in fold]) else {}
+    states = tracker_evidence(root, cfg, picked + [r for _, r in fold], sections, run, http, secret)
+    folded: dict = {}
+    for into, r in fold:
+        st = states.get(str(r["ref"]))
+        if st and len(folded.setdefault(into, [])) < TRACKED_MAX and \
+                all(x["ref"] != str(r["ref"]) for x in folded[into]):
+            folded[into].append({"ref": str(r["ref"]), "title": _clip(r.get("title"), 80) or None,
+                                 "state": st.get("state"), "text": st.get("text")})
     out = []
     for r in picked:
         ev = {"ref": r["ref"], "sources": list(r.get("sources") or []), "why": list(r.get("why") or [])[:4],
               "area": r.get("area"), "priority": r.get("priority"), "due": r.get("due")}
+        if _provider(r):
+            ev["provider"] = _provider(r)
         st = states.get(str(r["ref"]))
-        if st and st.get("state") != "unknown":
-            ev.update(state=("MERGED" if st.get("merged") else st.get("state")), text=st.get("body") or None)
+        if st:
+            ev.update(state=st.get("state"), text=st.get("text") or None)
         url = str(r.get("url") or "")
         if url.endswith(".md") and "://" not in url:
             path = (root / url).resolve()
@@ -233,7 +376,12 @@ def tracker_items(root: Path, view: Path | None, run, skip: frozenset | set = fr
                 body = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), flags=re.S)
                 ev["text"] = _clip(body, 600)
         out.append({"key": r["key"], "kind": "track", "title": _clip(r.get("title"), 120) or r["key"], "evidence": ev})
-    return out
+    return out, folded
+
+
+def _tracked_lines(tracked: list) -> list:
+    return [f"tracked: {x['ref']} {x.get('state') or ''}".rstrip() + (f" \"{x['title']}\"" if x.get("title") else "")
+            + (f": {x['text']}" if x.get("text") else "") for x in tracked]
 
 
 def _task_items(root: Path, run, person: str | None = None) -> list:
@@ -253,7 +401,8 @@ def _task_items(root: Path, run, person: str | None = None) -> list:
             head, _, rest = block.partition("\n")
             block = "\n".join((head, f"waiting: on {wait['on']}" + (f", look again {wait['until']}" if wait["until"]
                                                                     else ""), rest))
-        out.append({"key": f"task:{g['slug']}", "kind": "task", "title": g["title"], "evidence": ev, "block": block})
+        out.append({"key": f"task:{g['slug']}", "kind": "task", "title": g["title"], "evidence": ev, "block": block,
+                    "refs": owned_refs(fm)})
     return out
 
 
@@ -276,7 +425,7 @@ def _block(item: dict) -> str:
             lines.append(f"{k}: {ev[k]}")
     if ev.get("events"):
         lines.append("events: " + ", ".join(ev["events"]))
-    return "\n".join(lines)
+    return "\n".join(lines + _tracked_lines(ev.get("tracked") or []))
 
 
 # why a hard rule took the item from the AI, in the Bridge's language (rules/language-policy.md section 3:
@@ -407,7 +556,7 @@ def _check_verdicts(root: Path) -> dict:
 
 
 def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None = None, save: bool = True,
-           jev=None, view: Path | None = None) -> dict:
+           jev=None, view: Path | None = None, http=None, secret=None) -> dict:
     t = _task()
     run = run or t.default_run
     now = now or dt.datetime.now()
@@ -417,8 +566,21 @@ def triage(root: Path, *, fresh: bool = False, run=None, now: dt.datetime | None
     language = t._language(cfg)
     words = why_words(cfg)
     model = t.service_model(root, "triage", t.tier_model(cfg, "mechanical"))
-    items = (_task_items(root, run, _person(cfg)) + inbox_evidence(root)
-             + tracker_items(root, view, run, set(rcfg["skip_sections"])))
+    items = _task_items(root, run, _person(cfg)) + inbox_evidence(root)
+    owners = {}
+    for it in items:                       # a task's sync refs first: a task is the stronger home of a matter
+        for ref in it.get("refs") or ():
+            owners.setdefault(ref, it["key"])
+    track, folded = tracker_items(root, view, run, set(rcfg["skip_sections"]), owners, cfg, http, secret)
+    by_key = {it["key"]: it for it in items}
+    for key, tracked in folded.items():
+        it = by_key.get(key)
+        if it is None:
+            continue
+        it["evidence"] = {**it["evidence"], "tracked": tracked}
+        if it.get("block"):
+            it["block"] = "\n".join([it["block"], *_tracked_lines(tracked)])
+    items += track
     rules = person_rules(root, rcfg["triage_rules"])
     settings = json.dumps([language, model, rcfg["stale_days"], PROMPT_VERSION,
                            t.ai.load(root, "triage"), rcfg["command"],

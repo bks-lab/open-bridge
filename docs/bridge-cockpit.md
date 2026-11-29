@@ -2910,6 +2910,27 @@ again.
 of them reaches a prompt. The prompt version went up with the waiting line, so
 the first run after the update rates every item once again.
 
+**Evidence from any tracker.** A tracker row is judged with its state and the
+start of its text whatever tracker it comes from. Each adapter under
+`scripts/lib/briefing_providers/` offers `lookup(refs, section, ctx)`, read only
+and batched: GitHub (`github`, `github-board`, `github-work`) keeps its one
+GraphQL call for every ref, Jira asks one `key in (...)` search, Azure DevOps one
+WIQL `[System.Id] IN (...)` query through `az boards query`, GitLab one
+`glab api` call per project, Linear one GraphQL call with an alias per
+identifier. The section comes from the briefing profile the view was built
+from (its `account_ref` and `query`), so a Jira or Linear row needs that
+profile's account file. A provider whose CLI, login or account is missing, or
+that does not answer within 30 seconds, gives no evidence: the row is judged on
+itself and the run goes on.
+
+**One row per matter.** A tracker row whose ref an open task already tracks
+(its `sync.github` issues or pull requests, its `sync.ado` work items, or the
+task the view linked the row to) is no item of its own: the issue's state and
+text join the task's evidence as `tracked:` lines. The same holds for a row an
+open inbox item names (the row id at the end of its `briefing:` key, the ref of
+a triage proposal, or the issue its `closes_when` or `waits_for` probe
+watches). A task wins over an inbox item for the same ref.
+
 ### The taskboard
 
 A second way to see the work, beside Work and leaving Work as it is: a page that starts from the

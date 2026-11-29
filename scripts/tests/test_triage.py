@@ -468,3 +468,134 @@ def test_a_new_look_again_day_rates_the_task_again(repo):
     triage.triage(repo, run=again, now=NOW)
     (_, text), = again.model_calls()
     assert "look again 2026-11-15" in text
+
+
+# ---------------------------------------------------------------- evidence from any tracker, one row per matter
+
+class Http:
+    """A recorded HTTP answer (Jira, Linear), and every call it got"""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def __call__(self, method, url, headers=None, body=None):
+        self.calls.append((method, url, body))
+        return self.answer
+
+
+JIRA_ANSWER = {"issues": [{"key": "ACME-7", "fields": {
+    "summary": "Export", "status": {"name": "Done", "statusCategory": {"key": "done"}},
+    "description": {"type": "doc", "content": [{"type": "paragraph", "content": [
+        {"type": "text", "text": "Shipped in release 4, Kim confirmed."}]}]}}}]}
+
+
+def jira_view(root, account=True):
+    """A briefing profile with a Jira section and the cockpit's view of one of its rows"""
+    prof = root / "workflow" / "briefings" / "p.yaml"
+    prof.parent.mkdir(parents=True, exist_ok=True)
+    prof.write_text("id: p\nsections:\n  - {kind: tracker, id: jira, provider: jira, "
+                    "account_ref: identity/accounts/jira.yaml}\n", encoding="utf-8")
+    if account:
+        acc = root / "identity" / "accounts" / "jira.yaml"
+        acc.parent.mkdir(parents=True, exist_ok=True)
+        acc.write_text("base_url: https://example.atlassian.net\nemail: kim@example.com\n"
+                       "token_ref: keychain://example/jira\n", encoding="utf-8")
+    rows = [{"key": "ref:ACME-7", "title": "Export for Alex", "ref": "ACME-7", "sources": ["jira"], "why": [],
+             "task": None, "inbox_id": None, "origin_provider": "jira", "origin_section_kind": "tracker"}]
+    path = root / "view.json"
+    path.write_text(json.dumps({"view": {"profile": "p", "buckets": [{"id": "plan", "rows": rows}]}}), encoding="utf-8")
+    return path
+
+
+def test_a_jira_row_gets_its_state_and_text_through_its_adapter(repo):
+    setup(repo)
+    view, http = jira_view(repo), Http(JIRA_ANSWER)
+    fake = Fake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=fake, now=NOW, view=view, http=http, secret=lambda ref: "tok")
+    assert "ref:ACME-7" in {x["key"] for x in out["items"]}
+    prompt = "\n".join(p for _, p in fake.model_calls())
+    assert "state: Done" in prompt and "Shipped in release 4" in prompt
+    assert len(http.calls) == 1 and "ACME-7" in http.calls[0][2]["jql"]
+    assert "tok" not in prompt
+
+
+def test_a_jira_row_without_credentials_is_judged_on_its_row_and_the_run_goes_on(repo):
+    setup(repo)
+    view = jira_view(repo, account=False)
+    fake = Fake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=fake, now=NOW, view=view, http=Http(JIRA_ANSWER), secret=lambda ref: "tok")
+    assert "ref:ACME-7" in {x["key"] for x in out["items"]}
+    assert "Shipped" not in "\n".join(p for _, p in fake.model_calls())
+
+
+def issue_view(root, **row):
+    rows = [{"key": "ref:org/infra#17", "title": "Requirements for time tracking", "ref": "org/infra#17",
+             "sources": ["boards"], "why": [], "task": None, "inbox_id": None, "origin_provider": "github-board",
+             **row}]
+    path = root / "view.json"
+    path.write_text(json.dumps({"view": {"buckets": [{"id": "plan", "rows": rows}]}}), encoding="utf-8")
+    return path
+
+
+GH17 = {"r0": {"n17": {"__typename": "Issue", "state": "CLOSED", "stateReason": "COMPLETED", "title": "Requirements",
+                       "body": "Collected: export, approvals, holidays. Alex signed off."}}}
+
+
+def test_an_issue_a_task_tracks_folds_into_the_task_and_stands_once(repo):
+    setup(repo)
+    add(repo, "delta", extra="sync:\n  bridge_only: false\n  github: {repo: org/infra, issues: [17]}\n")
+    fake = Fake(answers={HAIKU: answers(ROWS)}, gh=GH17)
+    out = triage.triage(repo, run=fake, now=NOW, view=issue_view(repo))
+    keys = [x["key"] for x in out["items"]]
+    assert "ref:org/infra#17" not in keys and keys.count("task:delta") == 1
+    prompt = "\n".join(p for _, p in fake.model_calls())
+    block = prompt.split("## task:delta\n", 1)[1].split("\n## ", 1)[0]
+    assert "org/infra#17" in block and "Alex signed off" in block       # the issue's text joins the task's evidence
+
+
+def test_a_row_the_view_already_linked_to_a_task_folds_into_it_too(repo):
+    setup(repo)
+    fake = Fake(answers={HAIKU: answers(ROWS)}, gh=GH17)
+    out = triage.triage(repo, run=fake, now=NOW, view=issue_view(repo, task="alpha"))
+    assert "ref:org/infra#17" not in {x["key"] for x in out["items"]}
+    block = "\n".join(p for _, p in fake.model_calls()).split("## task:alpha\n", 1)[1].split("\n## ", 1)[0]
+    assert "Alex signed off" in block
+
+
+def test_an_ado_work_item_a_task_syncs_folds_into_the_task(repo):
+    setup(repo)
+    add(repo, "epsilon", extra="sync:\n  bridge_only: false\n  ado: {organization: example-org, work_items: [31]}\n")
+    rows = [{"key": "ref:#31", "title": "Invoice rounding", "ref": "#31", "sources": ["ado"], "why": [], "task": None,
+             "inbox_id": None, "origin_provider": "ado"}]
+    view = repo / "view.json"
+    view.write_text(json.dumps({"view": {"buckets": [{"id": "plan", "rows": rows}]}}), encoding="utf-8")
+
+    class AzFake(Fake):
+        def __call__(self, argv, input=None, timeout=None, cwd=None):
+            if argv[0] == "az":
+                from test_task_review import Done
+                self.calls.append((list(argv), input))
+                return Done(0, json.dumps([{"id": 31, "fields": {"System.State": "Closed",
+                                                                  "System.Description": "Rounded in the new job"}}]))
+            return super().__call__(argv, input=input, timeout=timeout, cwd=cwd)
+
+    fake = AzFake(answers={HAIKU: answers(ROWS)})
+    out = triage.triage(repo, run=fake, now=NOW, view=view)
+    assert "ref:#31" not in {x["key"] for x in out["items"]}
+    block = "\n".join(p for _, p in fake.model_calls()).split("## task:epsilon\n", 1)[1].split("\n## ", 1)[0]
+    assert "#31" in block and "Rounded in the new job" in block
+
+
+def test_a_row_an_inbox_item_names_folds_into_the_item(repo):
+    setup(repo)
+    d = repo / "work" / "inbox" / "20261008-0903-board-e7f8"
+    (d / "events").mkdir(parents=True)
+    (d / "item.yaml").write_text("schema_version: 1\ncreated: '2026-10-08T09:00'\nfrom: briefing/p\nkind: finding\n"
+                                 "summary: 'Board card waits'\ngate: your-yes\nurgency: later\n"
+                                 "key: 'briefing:p:boards:org/infra#17'\n", encoding="utf-8")
+    fake = Fake(answers={HAIKU: answers(ROWS)}, gh=GH17)
+    out = triage.triage(repo, run=fake, now=NOW, view=issue_view(repo))
+    keys = [x["key"] for x in out["items"]]
+    assert "ref:org/infra#17" not in keys and "inbox:20261008-0903-board-e7f8" in keys
+    block = "\n".join(p for _, p in fake.model_calls()).split("## inbox:20261008-0903-board-e7f8\n", 1)[1]
+    assert "Alex signed off" in block.split("\n## ", 1)[0]
