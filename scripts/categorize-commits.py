@@ -653,7 +653,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge_cockpit/tab_history.py",          # a tab's whole conversation, searchable: /api/tab-history
     "scripts/tests/test_bridge_cockpit_tab_history.py",
     "scripts/tests/test_bridge_cockpit_workspaces.py",    # a workspace's rules, what a child inherits, archive and delete
-    "scripts/tests/test_bridge_cockpit_views.py",         # Settings, On this machine: the file, the verb, the collect flags
+    "scripts/tests/test_bridge_cockpit_views.py",
+    "scripts/tests/test_bridge_cockpit_terminal.py",      # Settings, On this machine, Terminal: the driver of this machine         # Settings, On this machine: the file, the verb, the collect flags
     "scripts/lib/bridge_cockpit/features.py",             # Settings, Features: switches beside the config, presets
     "scripts/lib/bridge_cockpit/codestamp.py",            # the code the server runs against the code on disk
     "scripts/tests/test_bridge_cockpit_features.py",      # the catalogue, the overrides, presets, the verbs, the restart
@@ -698,6 +699,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_task_brief.py",
     "scripts/tests/test_card_fields.py",
     "scripts/tests/test_workplace_brief.py",
+    "scripts/tests/test_workplace_drivers.py",            # workplace.py: drivers by name, the choice per machine, browser
     "scripts/tests/test_validate_status_brief.py",
     "scripts/lib/bridge_cockpit/card.py",                 # one card for every item: card_of and its adapters
     "scripts/tests/test_bridge_cockpit_card.py",
@@ -854,6 +856,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
+    "scripts/tests/bridge_cockpit_terminal.test.mjs",
     "scripts/tests/bridge_cockpit_features.test.mjs",     # Settings, Features: grouping, requires, presets, the area
     "scripts/tests/bridge_cockpit_boot.test.mjs",         # the boot guard of the page (web/boot.js)
     "scripts/tests/bridge_cockpit_taskboard.test.mjs",

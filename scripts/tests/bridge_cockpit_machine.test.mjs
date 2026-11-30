@@ -72,7 +72,8 @@ test('settings: On this machine lists every page and its sections with a switch,
   const el = mount(html`<${SettingsPage} s=${s} c=${c} />`)
   assert.ok(el.$$('.settings-nav-item').some(b => b.text().includes(en.settings.section.machine.title)))
   const body = el.$('.settings-body')
-  assert.equal(body.$('.set-card-name').text(), en.machine.title)
+  // the terminal of this machine first (bridge_cockpit_terminal.test.mjs), then the pages
+  assert.deepEqual(body.$$('.set-card-name').map(x => x.text()), [en.terminal.title, en.machine.title])
   // pages in the tree's order, the sub page a step in
   assert.deepEqual(body.$$('.mc-page > .set-row .set-label').map(x => x.text()), ['Ops', 'Lab', 'Jobs', 'Work'])
   assert.ok(body.$$('.mc-page')[1].getAttribute('class').includes('is-child'))

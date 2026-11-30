@@ -256,6 +256,24 @@ class PageVerbs:
         self.app.workspaces.enable(on)
         ctx.extra["workspaces"] = self.app.workspaces.changed()
 
+    def v_terminal_choose(self, ctx: Ctx, driver: str) -> None:
+        """This machine's terminal driver (workplace.py driver): a driver this Bridge has, none, or config to give the
+        config back. bridge-config.yaml stays as it is; the next read of the tabs runs the new driver"""
+        app = self.app
+        known = {d["name"] for d in app.terminal_state(fresh=True).get("drivers") or []}
+        if driver not in known | {"none", "config"}:
+            raise ActionError(409, "not_applicable", f"no driver {driver!r} on this Bridge", "driver")
+        args = ("driver", "--clear") if driver == "config" else ("driver", "--set", driver)
+        run = ctx.call("workplace.driver", driver, app.workplace(*args, "--json"), SHORT_TIMEOUT)
+        if not run.ok:
+            why = (run.err or run.out or "").strip().splitlines()
+            raise ActionError(409, "not_applicable", m.short(why[-1] if why else "workplace.py driver failed", 200), "driver")
+        state = app.terminal_state(fresh=True)
+        app.driver_caps(fresh=True)
+        app.tabs.schedule(0)
+        ctx.extra["terminal"] = state
+        app.broadcast("terminal", state)
+
     def v_view_switch(self, ctx: Ctx, kind: str, id: str, on: bool) -> None:
         """A page or a section of the profile on or off on this machine (views.py); the next pass collects it so"""
         self.app.views.switch(kind, id, on)

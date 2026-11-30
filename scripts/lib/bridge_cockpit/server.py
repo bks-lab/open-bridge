@@ -147,6 +147,9 @@ def cost_ledger():
     return sys.modules[name]
 CAPS_TTL_S = 300
 CAPS_RETRY_S = 15      # a failed read is tried again this soon, the last good answer standing meanwhile
+TERMINAL_TTL_S = 60    # the drivers and this machine's choice (workplace.py drivers): a choice made in a terminal shows soon
+TERMINAL_TIMEOUT_S = 15
+TERMINAL_NONE = {"drivers": [], "configured": None, "chosen": None, "effective": None, "warnings": [], "error": None}
 CAPS_TIMEOUT = 20
 WORK_SYNC_TIMEOUT_S = 180
 TAB_REF_RE = re.compile(r"^[A-Za-z0-9%][A-Za-z0-9:%_.@/-]{0,63}\Z")   # the terminal driver's name for a tab
@@ -256,6 +259,8 @@ class App:
         self._caps_lock = threading.Lock()
         self._caps: tuple[float, list[str], bool] | None = None    # (when, verbs, read ok)
         self._caps_flight: threading.Event | None = None
+        self._terminal: tuple[float, dict] | None = None            # (when, workplace.py drivers), see terminal_state
+        self._terminal_lock = threading.Lock()
         self._colors: tuple[tuple, bytes, str] | None = None     # (design file stamp, css, tag)
         self._colors_lock = threading.Lock()
         self._screen_lock = threading.Lock()
@@ -607,6 +612,33 @@ class App:
             self._screens[ref] = (self.clock(), text, digest)
             return text, digest, ""
 
+    def terminal_state(self, fresh: bool = False) -> dict:
+        """The terminal drivers this Bridge has, the configured one, this machine's choice and the one in effect
+        (workplace.py drivers): the area On this machine offers the choice. Read at most every TERMINAL_TTL_S, at once
+        after a choice; a read that fails is an error, never an empty list"""
+        if self.cfg.served:
+            return dict(TERMINAL_NONE)
+        with self._terminal_lock:
+            hit = self._terminal
+            if not fresh and hit is not None and time.monotonic() - hit[0] < TERMINAL_TTL_S:
+                return hit[1]
+            try:
+                run = self.run(self.workplace("drivers", "--json"), TERMINAL_TIMEOUT_S)
+                data = json.loads(run.out) if run.ok else None
+                error = None if run.ok else self.scrub((run.err or run.out or "").strip())[-300:] or "workplace.py drivers failed"
+            except (RunnerRefused, ValueError) as exc:
+                data, error = None, str(exc)
+            if isinstance(data, dict) and isinstance(data.get("drivers"), list):
+                state = {"drivers": [{"name": str(d.get("name")), "skill": str(d.get("skill") or d.get("name"))}
+                                     for d in data["drivers"] if isinstance(d, dict) and d.get("name")],
+                         "configured": data.get("configured"), "chosen": data.get("chosen"),
+                         "effective": data.get("effective"),
+                         "warnings": [str(w) for w in data.get("warnings") or []][:5], "error": None}
+            else:
+                state = {**TERMINAL_NONE, "error": error or "workplace.py drivers gave no answer"}
+            self._terminal = (time.monotonic(), state)
+            return state
+
     def names_tabs(self) -> bool:
         """Whether a terminal driver lists the tabs, so the control session can be told apart by its tab
         (cmux, tmux); without one only a single session heartbeating counts."""
@@ -630,6 +662,8 @@ class App:
                 "model": self.collector.model, "tabs": self.tabs_state(), "loading": self.collector.loading_state(),
                 "notes": list(self.notes), "relay": self.relay_state(), "cmux": self.cmux_state(),
                 "driver": {"caps": self.driver_caps()}, "home": self.store.home(),
+                # Settings, On this machine, Terminal: the drivers, this machine's choice, the one in effect
+                "terminal": self.terminal_state(),
                 "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
                 # Prio's second ranker: whether Haiku can read in, its runs left today, the fallback (prio.py)
                 "prio": prio.state(self),

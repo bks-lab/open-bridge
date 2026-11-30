@@ -1271,6 +1271,8 @@ export function buildState(now = Date.now(), opts = {}) {
       { key: 'Home', area: 'Home', id: null, title: 'Home', parent: null, children: [], archived: false, level: null, style: null, mail: null, persona: null, on: true, held_by: null, active: true, active_held_by: null, fixed: false },
     ] },
     // Settings, On this machine (views.py): the profile's pages as the collect lists them, nothing switched off
+    terminal: { drivers: [{ name: 'cmux', skill: 'cmux' }, { name: 'tmux', skill: 'tmux' }], configured: 'cmux', chosen: null,
+      effective: 'cmux', warnings: [], error: null },
     views: { rev: 0, pages_off: [], sections_off: [], catalog: pages.filter(p => p.group !== 'settings').map(p => ({ id: p.id, title: p.title,
       group: p.group ?? 'main', under: p.under ?? null, sections: (p.sections ?? []).map(x => ({ id: x.id, title: x.title, kind: x.kind ?? '' })) })) },
     // the first-run tour: ended in the demo unless ?tour=1 asks for a first visit

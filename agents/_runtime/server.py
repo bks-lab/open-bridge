@@ -51,41 +51,29 @@ logger = logging.getLogger(__name__)
 
 LEGACY_AGENT_CARD_PATH = "/.well-known/agent.json"
 
-# a2a-sdk 1.x serialises every A2AError as the generic JSON-RPC InternalError
-# (-32603), dropping the A2A-specific code the spec defines. The v0.3 compat
-# adapter does it via a broad `except Exception` (jsonrpc_adapter.py:141-145).
-# Map them back off the only thing that survives: the message.
-_A2A_ERROR_CODE_BY_MESSAGE = {
-    "Task not found": -32001,
-    "Task cannot be canceled": -32002,
-    "Push Notification is not supported": -32003,
-    "This operation is not supported": -32004,
-    "Incompatible content types": -32005,
-}
-
-# The version error needs a prefix rule rather than a table entry: its message
-# interpolates both the client-supplied and the expected version
-# (version_validator.py:106,123), so only this leading fragment is invariant.
-# Anchored, and stopping at the opening quote, so a genuine internal error can
-# never be relabelled as a version mismatch.
+# The v0.3 compat adapter keeps the A2A error codes since a2a-sdk 1.3.0, with one
+# exception left in 1.4.0: the version check (``@validate_version``) still ends
+# as the generic InternalError (-32603), so the -32009 the spec defines and its
+# typed ``data`` details are lost. Restore that one off its message.
+#
+# A prefix rule rather than an exact match: the message interpolates both the
+# client-supplied and the expected version (version_validator.py), so only this
+# leading fragment is invariant. Anchored, and stopping at the opening quote, so a
+# genuine internal error can never be relabelled as a version mismatch.
 _VERSION_ERROR_RE = re.compile(r"^A2A version '[^']*' is not supported by this handler\.")
 
 
 def _restore_a2a_error_code(payload: dict) -> bool:
     err = payload.get("error") if isinstance(payload, dict) else None
-    if isinstance(err, dict) and err.get("code") == -32603:
-        message = err.get("message")
-        code = _A2A_ERROR_CODE_BY_MESSAGE.get(message)
-        if code is not None:
-            err["code"] = code
-            return True
-        if isinstance(message, str) and _VERSION_ERROR_RE.match(message):
-            # Both the code and the typed details come from the SDK's own
-            # tables, so this shim cannot drift from the v1 path the way the
-            # exact-match table above drifted from the version message.
-            err["code"] = JSON_RPC_ERROR_CODE_MAP[VersionNotSupportedError]
-            err["data"] = build_error_details(VersionNotSupportedError(message=message))
-            return True
+    if not (isinstance(err, dict) and err.get("code") == -32603):
+        return False
+    message = err.get("message")
+    if isinstance(message, str) and _VERSION_ERROR_RE.match(message):
+        # Both the code and the typed details come from the SDK's own tables, so
+        # this shim cannot drift from the v1 path.
+        err["code"] = JSON_RPC_ERROR_CODE_MAP[VersionNotSupportedError]
+        err["data"] = build_error_details(VersionNotSupportedError(message=message))
+        return True
     return False
 
 

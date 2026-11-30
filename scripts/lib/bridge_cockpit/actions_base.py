@@ -275,6 +275,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "features_preset": {"preset": ("preset_id", True)},
     "features_reset": {},
     "features_restart": {},
+    # Settings, On this machine, Terminal: this machine's terminal driver (workplace.py driver), none, or the config's
+    "terminal_choose": {"driver": ("driver_choice", True)},
     # the Workspaces area of the settings page (workspaces.py): a switch beside the config, the rest through the engine
     "workspace_switch": {"area": ("title", True), "on": ("bool", True)},
     "workspace_active": {"key": ("title", True), "on": ("bool", True)},

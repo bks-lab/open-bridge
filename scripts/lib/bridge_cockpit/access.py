@@ -72,12 +72,12 @@ OWNER_VERBS = frozenset("""
     team_role
     ticker_edit ticker_profile ticker_refresh ticker_settings ticker_settings_reset timeline_ask to_task
     to_task_undo tour_done tour_reset unhide worker_advise workspace_active workspace_close workspace_delete
-    workspace_new workspace_plan workspace_rename workspace_switch workspaces_enabled view_switch""".split())
+    workspace_new workspace_plan workspace_rename workspace_switch workspaces_enabled view_switch terminal_choose""".split())
 
 PERSON_EVENTS = frozenset({"view", "workspaces", "loading"})
 OWNER_EVENTS = frozenset({"ticker", "guide", "quick", "sessions", "agents", "relay", "acks", "triage", "quick_live",
                           "home", "view_pages", "tour", "themes", "seen", "tabs", "relay_state", "note", "launch", "describe",
-                          "alert", "views", "features"})
+                          "alert", "views", "features", "terminal"})
 
 # the state as a person gets it: these are worked out below, the rest is the empty shape the page knows
 STATE_PERSON = frozenset({"ok", "server", "model", "loading", "workspaces", "work", "person_ask"})
@@ -91,6 +91,7 @@ STATE_NEUTRAL: dict[str, Any] = {
     "triage": {"running": None, "error": None, "last": None, "items": {}},
     "jev": {"enabled": False, "ready": False, "reason": "off"},
     "views": {"rev": 0, "pages_off": [], "sections_off": [], "catalog": []},
+    "terminal": {"drivers": [], "configured": None, "chosen": None, "effective": None, "warnings": [], "error": None},
     "prio": {"haiku": {"enabled": False, "ready": False, "model": None, "budget_left": 0}, "fallback": "off"},
     "launch": {"enabled": False, "manual": False, "auto": False, "effort": False, "models": [], "efforts": [],
                "default_model": None, "default_effort": None, "router": "off", "settings": {}},

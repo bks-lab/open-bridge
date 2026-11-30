@@ -25,11 +25,15 @@ works with a terminal multiplexer, with another one, or with none at all.
     python3 scripts/workplace.py new-tab WS_REF [--kind agent|shell] [--title=T] [--text=S] [--json]   # a chat or a shell
     python3 scripts/workplace.py new-workspace --title=T [--kind agent|shell|none] [--color C] [--cwd=DIR] [--json]
     python3 scripts/workplace.py close-workspace WS_REF [--json]   # closes the workspace and what runs in it
+    python3 scripts/workplace.py drivers [--json]      # the drivers this Bridge has, configured, chosen, in effect
+    python3 scripts/workplace.py driver (--set NAME | --clear) [--json]   # this machine's choice, over the config
+    python3 scripts/workplace.py browser --url URL [--title=T]   # a page in a browser tab of the terminal
 
 CONFIG lives in bridge-config.yaml under `workplace:`:
 
     workplace:
-      driver: none                       # or {command: ["python3", "path/to/driver.py"]}
+      driver: none                       # or a driver skill's name (cmux, tmux), or {command: ["python3", "x.py"]}
+      drivers: {tmux: {env: {}}}         # optional: per driver skill, variables its command runs with
       workspaces:                        # first match wins: a task's area:, slugs, contexts, default
         - {name: Bigcorp, contexts: [bigcorp], color: "#1565C0"}
         - {name: Platform, slugs: ["platform-*"]}
@@ -78,6 +82,9 @@ uses for owner approval:
      "command": "..." | null}              -> {"report": [...], "ws_ref": "<the workspace>", "ref": "<its first tab>"}
     {"verb": "close_workspace", "workspace": ws_ref}  -> {"report": [...]}
                                               a ref answered with an ERROR line is still answered: the tab exists
+    {"verb": "browser", "url": "...", "title": "..." | null, "focus": bool} -> {"report": [...]}
+                                              a page in a browser tab of the caller's workspace; the cockpit opens
+                                              itself so (bridge-cockpit.py open --via terminal)
 
 A workspace in the `workspaces` answer may carry `color` (the hex the terminal reports) and
 `color_name`, the COLORS name of that hex (null for any other colour). Colours are compared by name.
@@ -85,6 +92,11 @@ A workspace in the `workspaces` answer may carry `color` (the hex the terminal r
 A refusal is an `ERROR ...` line in the report (or a non-zero exit with {"error": ...}). Task tab
 names and configured workspace names are the workplace's own (managed_names): `rename` and
 `rename-workspace` refuse to take them, or to rename a configured workspace.
+
+WHICH DRIVER. A driver skill announces itself in its SKILL.md with `metadata.workplace_driver: <script>` (relative to
+the skill folder); `workplace.driver` may then name it. `driver --set NAME` keeps the choice of this machine in
+.bridge/workplace.json, where it wins over the config (the cockpit's settings, On this machine, set it so); `--clear`
+gives the config back. A choice whose driver is gone falls back to the config, with a warning in `drivers`.
 
 A driver never closes a tab or a workspace on its own, only on `close` and `close_workspace`, which a person asked for. A driver that fails or answers
 nonsense is reported, never raised, and never read as "no tab is open":
@@ -1448,13 +1460,17 @@ class NoneDriver:
     def close(self, tab: str) -> list:
         return [f"No driver configured: close {tab} yourself."]
 
+    def browser(self, url: str, title: str | None, focus: bool = False) -> list:
+        return ["No driver configured: open the page in a browser yourself."]
+
 
 class CommandDriver:
     """A driver behind a command that speaks the JSON protocol in the module docstring."""
 
-    def __init__(self, argv: list):
+    def __init__(self, argv: list, env: dict | None = None, name: str | None = None):
         self.argv = [str(a) for a in argv]
-        self.name = Path(self.argv[-1]).stem if self.argv else "command"
+        self.env = {str(k): str(v) for k, v in (env or {}).items()}
+        self.name = name or (Path(self.argv[-1]).stem if self.argv else "command")
         self.error = ""
         self.failed = False
         self.refs: dict = {}          # the new refs the last verb answered: ref (a tab), ws_ref (a workspace)
@@ -1462,7 +1478,8 @@ class CommandDriver:
     def _call(self, payload: dict) -> dict | None:
         try:
             done = subprocess.run(self.argv, input=json.dumps(payload, default=str, ensure_ascii=False),
-                                  capture_output=True, text=True, timeout=DRIVER_TIMEOUT_SEC)
+                                  capture_output=True, text=True, timeout=DRIVER_TIMEOUT_SEC,
+                                  env={**os.environ, **self.env} if self.env else None)
         except (OSError, subprocess.SubprocessError) as exc:
             self.error = f"driver {self.name} failed to run: {exc}"
             return None
@@ -1592,6 +1609,9 @@ class CommandDriver:
     def close(self, tab: str) -> list:
         return self._report({"verb": "close", "tab": tab})
 
+    def browser(self, url: str, title: str | None, focus: bool = False) -> list:
+        return self._report({"verb": "browser", "url": url, "title": title, "focus": bool(focus)})
+
     def workspaces(self) -> list | None:
         """The workspaces as the terminal shows them (read only); None when the driver cannot say."""
         data = self._call({"verb": "workspaces"})
@@ -1606,11 +1626,149 @@ class CommandDriver:
 def driver_from(spec):
     if spec in (None, "none"):
         return NoneDriver()
+    if isinstance(spec, str):
+        spec = named_spec(ROOT, spec, load_cfg(ROOT))
     if isinstance(spec, dict):
         argv = spec.get("command")
-        if isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv):
-            return CommandDriver([a.replace("${root}", str(ROOT)) for a in argv])
-    raise ValueError(f"workplace.driver must be 'none' or {{command: [argv]}}, got {spec!r}")
+        env = spec.get("env") or {}
+        if isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv) and isinstance(env, dict):
+            return CommandDriver([a.replace("${root}", str(ROOT)) for a in argv], env=env, name=spec.get("name"))
+    raise ValueError(f"workplace.driver must be 'none', a driver skill's name or {{command: [argv]}}, got {spec!r}")
+
+
+# ---------------------------------------------------------------- which driver: the skills that have one, this machine's choice
+
+CHOICE_FILE = Path(".bridge") / "workplace.json"
+DRIVERLESS = ("tasks", "teams")     # subcommands that never ask the driver
+DRIVER_KEY = "workplace_driver"        # metadata key in a skill's SKILL.md: its driver script, relative to the skill
+
+
+def _frontmatter(path: Path) -> dict:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    if not text.startswith("---"):
+        return {}
+    head, sep, _ = text[3:].partition("\n---")
+    if not sep:
+        return {}
+    try:
+        data = yaml.safe_load(head)
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+DRIVER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def skill_driver(root: Path, name: str) -> Path | None:
+    """The driver script skills/<name>/SKILL.md announces, when it exists inside that skill; one file read, so a
+    named driver costs no scan of every skill"""
+    if not isinstance(name, str) or not DRIVER_NAME_RE.fullmatch(name):
+        return None
+    folder = Path(root) / "skills" / name
+    rel = (_frontmatter(folder / "SKILL.md").get("metadata") or {}).get(DRIVER_KEY)
+    if not isinstance(rel, str) or not rel.strip():
+        return None
+    script = (folder / rel).resolve()
+    if not script.is_file() or folder.resolve() not in script.parents:
+        return None
+    return folder / rel
+
+
+def discover_drivers(root: Path) -> dict:
+    """{skill name: {"skill", "script"}} for every skill whose SKILL.md names a driver script that exists inside it"""
+    found = {}
+    for manifest in sorted(Path(root).glob("skills/*/SKILL.md")):
+        script = skill_driver(root, manifest.parent.name)
+        if script is not None:
+            found[manifest.parent.name] = {"skill": manifest.parent.name, "script": script}
+    return found
+
+
+def named_spec(root: Path, name: str, cfg: dict) -> dict:
+    """A driver skill's name -> the command spec that runs it, with its env from workplace.drivers.<name>.env"""
+    script = skill_driver(root, name)
+    if script is None:
+        raise ValueError(f"workplace.driver names {name!r}, but no skill announces that driver "
+                         f"(metadata.{DRIVER_KEY}); this Bridge has: {', '.join(sorted(discover_drivers(root))) or 'none'}")
+    drivers = cfg.get("drivers") or {}
+    if not isinstance(drivers, dict):
+        raise ValueError("workplace.drivers must be a mapping of driver names")
+    entry = drivers.get(name) or {}
+    if not isinstance(entry, dict):
+        raise ValueError(f"workplace.drivers.{name} must be a mapping (env: ...)")
+    env = entry.get("env") or {}
+    if not isinstance(env, dict):
+        raise ValueError(f"workplace.drivers.{name}.env must be a mapping")
+    return {"name": name, "command": [sys.executable, str(script)], "env": dict(env)}
+
+
+def read_choice(root: Path) -> str | None:
+    try:
+        data = json.loads((Path(root) / CHOICE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    choice = data.get("driver") if isinstance(data, dict) else None
+    return choice if isinstance(choice, str) and choice else None
+
+
+def write_choice(root: Path, name: str | None) -> None:
+    """This machine's driver: a name, `none`, or None to give the config back"""
+    path = Path(root) / CHOICE_FILE
+    if name is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"driver": name}) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _configured(cfg: dict) -> str:
+    spec = cfg.get("driver")
+    if spec in (None, "none"):
+        return "none"
+    return spec if isinstance(spec, str) else "custom"
+
+
+def effective_spec(root: Path, cfg: dict):
+    """The driver spec in effect: this machine's choice (a known name or none), else the config's"""
+    choice = read_choice(root)
+    if choice == "none":
+        return "none"
+    if choice and skill_driver(root, choice) is not None:
+        return named_spec(root, choice, cfg)
+    spec = cfg.get("driver")
+    if isinstance(spec, str) and spec != "none":
+        return named_spec(root, spec, cfg)
+    return spec
+
+
+def current_driver(root: Path, cfg: dict):
+    """The driver in effect on this machine, for every caller (workplace.py, the briefing): ValueError when it cannot
+    be built"""
+    return driver_from(effective_spec(root, cfg))
+
+
+def drivers_state(root: Path, cfg: dict) -> dict:
+    found = discover_drivers(root)
+    choice = read_choice(root)
+    configured = _configured(cfg)
+    warnings = []
+    if choice and choice != "none" and choice not in found:
+        warnings.append(f"the choice of this machine names {choice!r}, which no skill announces; the config applies")
+    if configured not in ("none", "custom") and configured not in found:
+        warnings.append(f"workplace.driver names {configured!r}, which no skill announces")
+    effective = choice if choice == "none" or choice in found else configured
+    try:
+        current_driver(root, cfg)
+    except ValueError as exc:
+        warnings.append(f"the driver in effect cannot run: {exc}")
+    return {"drivers": [{"name": n, "skill": d["skill"], "script": str(d["script"])} for n, d in found.items()],
+            "configured": configured, "chosen": choice, "effective": effective, "warnings": warnings}
 
 
 def open_agent_tab(entry: dict, rows: list) -> dict | None:
@@ -1660,6 +1818,29 @@ def find_tab(tabs: list, name: str, index: dict) -> dict:
     if len(part) == 1:
         return part[0]
     raise LookupError(f"no single tab for {name!r} ({len(exact) or len(part)} matches)")
+
+
+def drivers_cli(args, cfg: dict) -> int:
+    """`drivers` reads; `driver --set NAME|none` and `--clear` change this machine's choice, nothing else"""
+    if args.cmd == "driver":
+        if args.clear:
+            write_choice(args.root, None)
+        elif args.choice != "none" and args.choice not in discover_drivers(args.root):
+            print(f"no skill announces a driver {args.choice!r}; this Bridge has: "
+                  f"{', '.join(sorted(discover_drivers(args.root))) or 'none'} (or none)", file=sys.stderr)
+            return 2
+        else:
+            write_choice(args.root, args.choice)
+    state = drivers_state(args.root, cfg)
+    if args.json:
+        print(json.dumps(state, ensure_ascii=False))
+    else:
+        names = ", ".join(d["name"] for d in state["drivers"]) or "none"
+        print(f"drivers: {names}\nconfigured: {state['configured']}\nchosen here: {state['chosen'] or '-'}\n"
+              f"in effect: {state['effective']}")
+        for w in state["warnings"]:
+            print(f"warning: {w}")
+    return 0
 
 
 # ---------------------------------------------------------------- CLI
@@ -1767,6 +1948,17 @@ def main(argv=None) -> int:
     cw.add_argument("ws_ref")
     cw.add_argument("--json", action="store_true", help="the answer as JSON: ok and report")
     sub.add_parser("caps", help="the verbs the configured driver serves").add_argument("--json", action="store_true")
+    sub.add_parser("drivers", help="the drivers this Bridge has, the configured one, this machine's choice, the one "
+                   "in effect").add_argument("--json", action="store_true")
+    dv = sub.add_parser("driver", help="this machine's driver, over the config: --set NAME (or none), --clear")
+    dvx = dv.add_mutually_exclusive_group(required=True)
+    dvx.add_argument("--set", dest="choice")
+    dvx.add_argument("--clear", action="store_true")
+    dv.add_argument("--json", action="store_true")
+    br = sub.add_parser("browser", help="a page in a browser tab of the terminal, in the caller's workspace")
+    br.add_argument("--url", required=True)
+    br.add_argument("--title", default=None)
+    br.add_argument("--focus", action="store_true")
     sub.add_parser("workspaces", help="the workspaces as the terminal shows them (read only)").add_argument(
         "--json", action="store_true")
     for name, what in (("focus", "bring a tab to the front"), ("close", "close one tab (only when you ask)")):
@@ -1798,11 +1990,15 @@ def main(argv=None) -> int:
                 print(f"{p['item']}  -> {p['area']}" + (f"  ({p['why']})" if p["why"] else ""))
             print(f"{len(placed)} of {len(items)} placed" + (" (dry run, nothing written)" if args.dry_run else ""))
         return 0
+    if args.cmd in ("drivers", "driver"):
+        return drivers_cli(args, cfg)
     try:
-        driver = driver_from(cfg.get("driver"))
+        driver = current_driver(args.root, cfg)
     except ValueError as exc:
-        print(exc, file=sys.stderr)
-        return 1
+        if args.cmd not in DRIVERLESS:
+            print(exc, file=sys.stderr)
+            return 1
+        driver = NoneDriver()       # tasks and teams read no tab, a broken driver must not take them down
     today = dt.date.today()
 
     if args.cmd == "propose":
@@ -1937,6 +2133,16 @@ def main(argv=None) -> int:
         caps = driver.caps()
         print(json.dumps({"caps": caps}) if args.json else "\n".join(caps))
         return 0
+    if args.cmd == "browser":
+        if not re.fullmatch(r"https?://[^\s]+", args.url):
+            print("browser takes an http(s) URL", file=sys.stderr)
+            return 2
+        if "browser" not in driver.caps():
+            print(f"driver {driver.name} does not serve browser", file=sys.stderr)
+            return 2
+        lines = driver.browser(args.url, args.title, args.focus)
+        print("\n".join(lines))
+        return 1 if getattr(driver, "failed", False) else 0
     if args.cmd == "workspaces":
         if isinstance(driver, NoneDriver):
             print(f"driver {driver.name} serves no workspaces", file=sys.stderr)

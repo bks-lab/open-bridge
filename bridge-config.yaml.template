@@ -155,9 +155,9 @@ work:
 # from one place. The driver is the terminal tool's side; `none` plans only.
 # Model: docs/workplace.md
 # workplace:
-#   driver: none             # or {command: ["python3", "path/to/driver.py"]}
-#   # cmux users (optional skill, skills/cmux):
-#   # driver: {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
+#   driver: none             # or a driver skill's name (cmux, tmux), or {command: ["python3", "path/to/driver.py"]}
+#                            # one machine may choose its own: cockpit Settings, On this machine, Terminal
+#   drivers: {}              # optional: {<name>: {env: {VAR: value}}}, the variables a named driver runs with
 #   control: {name: Control} # the workspace whose session steers the others (the cockpit finds the control session there)
 #   workspaces:              # optional per entry: description (read by the router), aliases (other titles),
 #                            # repos (owner/repo globs: an issue without an area takes this workspace's)
@@ -193,7 +193,7 @@ work:
 #   enabled: false         # bridge-cockpit.py refuses to start until this is true
 #   port: 8797             # http://127.0.0.1:<port>/ (8790 to 8799 are partly taken by other Bridge services, see the doc)
 #   local_name: my-bridge  # optional: also http://my-bridge.localhost:<port>/ (one DNS label)
-#   open_in: auto          # auto = a cmux browser tab when inside cmux, else the default browser | cmux | system | none (print the link)
+#   open_in: auto          # auto = a browser tab through the terminal driver, else cmux inside cmux, else the default browser | terminal | cmux | system | none (print the link)
 #   relay: false           # true: the control session takes questions from the page as prompts (needs mods/cockpit-relay)
 #   person_name: ""        # how the chat and Jev name you; empty: "the user"
 #   profile: ""            # briefing profile for the briefing tab; empty = briefing.default
