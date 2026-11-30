@@ -10,7 +10,8 @@
 import { html } from '../vendor/htm-preact-3.1.1.module.js'
 import { machineTree } from '../logic.js'
 import { T } from '../text.js'
-import { Empty } from './parts.js'
+import { Btn, Empty } from './parts.js'
+import { Segmented } from './detail.js'
 // a cycle (settings.js draws MachineSettings): these parts are used only inside render functions
 import { Card, Row, Switch } from './settings.js'
 
@@ -36,12 +37,45 @@ function PageItem({ p, v, c }) {
   </div>`
 }
 
-/** The area On this machine of the settings page */
+/** What the config says, in words: a driver's name, none, or a command of its own */
+function configWord(configured, t) {
+  return configured === 'custom' ? t.configCustom : !configured || configured === 'none' ? t.configNone : configured
+}
+
+/** The terminal of this machine (state.terminal, workplace.py drivers): the drivers this Bridge has and none, the one
+ *  in effect pressed. A pick is this machine's choice over workplace.driver (verb terminal_choose); a command of its
+ *  own in the config stands as As configured, and picking it, like Use the config, gives the config back */
+function TerminalCard({ s, c }) {
+  const t = T().terminal
+  const here = T().machine.here
+  const st = s.terminal
+  const head = html`<span class="muted small">${here}</span>`
+  if (!st) return html`<${Card} title=${t.title} head=${head}><${Empty}>${t.older}<//><//>`
+  if (st.error) return html`<${Card} title=${t.title} head=${head}><${Empty}>${t.error(st.error)}<//><//>`
+  const names = (st.drivers ?? []).map(d => d.name)
+  const custom = st.configured === 'custom'
+  const values = [...names.map(n => [n, n]), ...(custom ? [['custom', t.custom]] : []), ['none', t.none]]
+  const chosen = st.chosen === 'none' || names.includes(st.chosen) ? st.chosen : null
+  const current = chosen ?? (custom ? 'custom' : st.effective ?? 'none')
+  const pick = v => c.terminalChoose(v === 'custom' ? 'config' : v)
+  return html`<${Card} title=${t.title} intro=${t.intro} head=${head}>
+    <${Row} label=${t.label} explain=${chosen ? t.chosen : t.fromConfig(configWord(st.configured, t))}>
+      <${Segmented} label=${t.label} current=${current} values=${values} onPick=${pick} />
+    <//>
+    ${chosen ? html`<${Row} label=${t.backLabel} explain=${t.backExplain(configWord(st.configured, t))}>
+      <${Btn} size="sm" variant="secondary" onClick=${() => c.terminalChoose('config')}>${t.back}<//>
+    <//>` : null}
+    ${(st.warnings ?? []).map(w => html`<p class="muted small" key=${w}>${w}</p>`)}
+  <//>`
+}
+
+/** The area On this machine of the settings page: the terminal, then the pages and sections */
 export function MachineSettings({ s, c }) {
   const t = T().machine
   const v = s.views
   const pages = machineTree(v?.catalog)
-  return html`<${Card} title=${t.title} intro=${t.intro} head=${html`<span class="muted small">${t.here}</span>`}>
+  return html`<${TerminalCard} s=${s} c=${c} />
+  <${Card} title=${t.title} intro=${t.intro} head=${html`<span class="muted small">${t.here}</span>`}>
     ${!v ? html`<${Empty}>${t.older}<//>` : !pages.length ? html`<${Empty}>${t.none}<//>`
       : pages.map(p => html`<${PageItem} key=${p.id} p=${p} v=${v} c=${c} />`)}
   <//>`

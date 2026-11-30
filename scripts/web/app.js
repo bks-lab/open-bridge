@@ -209,6 +209,7 @@ const store = createStore({
   views: null,         // the pages and sections switched off on this machine (state.views); null: an older server
   guide: null,         // the decision guide of waiting tabs (state.guide); null: an older server, the guide stays hidden
   features: null,      // the feature switches beside the config and the presets (state.features); null: an older server
+  terminal: null,      // the terminal drivers, this machine's choice, the one in effect (state.terminal); null: an older server
   tour: null,          // the first-run tour (state.tour): { enabled, done }; null: an older server, it never starts by itself
   work: null,          // the work tab as the config sets it (state.work): { view, focus_to_files }; null: an older server, as before
   rooms: null,         // the chat as cmux (state.rooms: layout, root, control, Bridges); null: an older server, the classic chat
@@ -421,6 +422,7 @@ function applyState(payload) {
     ticker: payload.ticker ?? s.ticker,
     guide: payload.guide ?? s.guide,
     features: payload.features ?? s.features,
+    terminal: payload.terminal ?? s.terminal,
     workspaces: payload.workspaces ?? s.workspaces,
     views: payload.views ?? s.views,
     tour: payload.tour ?? s.tour,
@@ -661,6 +663,10 @@ const handlers = {
   // a feature switch or a preset changed, here, in another browser or by a reset (state.features, features.py)
   features(f) {
     if (f && typeof f === 'object') store.set(s => ({ ...s, features: f }))
+  },
+  // this machine's terminal driver changed, here or in another browser (state.terminal, workplace.py driver)
+  terminal(t) {
+    if (t && typeof t === 'object') store.set(s => ({ ...s, terminal: t }))
   },
   // the decision guide changed: a reading started or ended, a tab left, the switches changed here or elsewhere
   guide(g) {
@@ -1984,6 +1990,12 @@ const ctl = {
   workspaceDelete: async key => workspacesAnswer(await act('workspace_delete', { key })),
   // the area On this machine of the settings page: a page or a section on or off here, kept beside the config
   viewSwitch: async (kind, id, on) => viewsAnswer(await act('view_switch', { kind, id, on })),
+  // Settings, On this machine, Terminal: a driver, none, or config to give the config back (verb terminal_choose)
+  terminalChoose: async driver => {
+    const r = await act('terminal_choose', { driver })
+    if (r?.terminal) store.set(s => ({ ...s, terminal: r.terminal }))
+    return r
+  },
   // the decision guide: a reading returns at once and ends with a guide event; the switches save at once
   // what a waiting tab's pane in the chat shows: the reading, both, or the terminal; kept in this browser
   guideRead: async ref => guideAnswer(await act('guide_read', { tab_ref: ref })),
