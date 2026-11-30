@@ -3,6 +3,7 @@ name: cmux
 description: 'Optional, only for cmux users: tabs, splits, parallel agents, workplace driver, restoring lost workspaces from layout snapshots. Trigger: "new tab", "split pane", "parallel agent", "workspaces lost", "restore cmux layout". Trap: "tab" = surface, not workspace.'
 metadata:
   scope: core
+  workplace_driver: scripts/cmux_driver.py
 ---
 
 # cmux
@@ -43,7 +44,7 @@ and knows no terminal. This skill ships the cmux side of it. Wire it in
 
 ```yaml
 workplace:
-  driver: {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
+  driver: cmux        # or {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
 ```
 
 Then `python3 scripts/workplace.py open --yes [--here "$CMUX_SURFACE_ID"]` opens

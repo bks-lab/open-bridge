@@ -1139,7 +1139,7 @@ def launch_argv(w: World, items: str, mode: str, target: str = "area", *extra: s
 
 def writes(w: World) -> list[list[str]]:
     reads = {"briefing.collect", "workplace.tasks", "workplace.teams", "workplace.status", "workplace.caps",
-             "workplace.screen", "inbox.list"}
+             "workplace.screen", "workplace.drivers", "inbox.list"}
     # the return channel's own lines in the item's log are tested on their own (test_..._written_to_the_task_once)
     return [c for c in w.runner.calls if w.runner.key(c) not in reads
             and not (c and str(c[-1]).startswith(("With AI:", "Bei der AI:")))]
@@ -3680,6 +3680,38 @@ def test_cli_open_none_prints_without_token_in_json(cli_world):
     assert data["opened"] == "none" and data["reused"] is False and "token" not in res.stdout
     token = (state / "token").read_text().strip()
     assert token not in res.stdout
+
+
+BROWSER_DRIVER = """import json, sys
+req = json.loads(sys.stdin.read())
+if req["verb"] == "caps":
+    print(json.dumps({"caps": ["browser"]}))
+else:
+    open(LOG, "a").write(json.dumps(req) + "\\n")
+    print(json.dumps({"report": ["opened"]}))
+"""
+
+
+def test_cli_open_via_terminal_hands_the_page_to_the_driver(cli_world, tmp_path):
+    root, state, cli = cli_world
+    log = tmp_path / "browser.log"
+    driver = tmp_path / "browser_driver.py"
+    driver.write_text(f"LOG = {str(log)!r}\n" + BROWSER_DRIVER)
+    config = (root / "bridge-config.yaml").read_text(encoding="utf-8")
+    driver_line = f"workplace:\n  driver: {{command: [{json.dumps(PY)}, {json.dumps(str(driver))}]}}\n"
+    (root / "bridge-config.yaml").write_text(config.replace("workplace:\n", driver_line, 1), encoding="utf-8")
+    res = cli("open", "--via", "terminal", "--json", check=0)
+    data = json.loads(res.stdout)
+    assert data["opened"] == "terminal"
+    req = json.loads(log.read_text().splitlines()[-1])
+    assert req["verb"] == "browser" and req["title"] == "Cockpit" and "/?code=" in req["url"]
+    assert "code=" not in res.stdout
+
+
+def test_cli_open_via_terminal_without_a_browser_driver_fails(cli_world):
+    root, state, cli = cli_world
+    res = cli("open", "--via", "terminal", "--json", check=5)
+    assert json.loads(res.stdout)["opened"] == "none" and "code=" not in res.stdout
 
 
 def test_cli_never_prints_the_key_and_its_code_logs_in_once(cli_world):

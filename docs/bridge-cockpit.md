@@ -73,7 +73,7 @@ their defaults:
 | `enabled` | `false` | `bridge-cockpit.py` refuses to start until this is `true` |
 | `port` | `8797` | the page answers on `http://127.0.0.1:<port>/` |
 | `local_name` | none | one DNS label (a-z, 0-9, `-`): the page also answers on `http://<local_name>.localhost:<port>/`, and `open`, `url` and `status` use that address (below, A name of its own) |
-| `open_in` | `auto` | `auto`: a cmux browser tab inside cmux, else your default browser; `cmux`, `system`, or `none` (print a login link, good once within a minute; with `--json` only the port) |
+| `open_in` | `auto` | `auto`: a browser tab of the terminal where its driver serves one (`terminal`, the driver's `browser` verb), else a cmux browser tab inside cmux, else your default browser; `terminal`, `cmux`, `system`, or `none` (print a login link, good once within a minute; with `--json` only the port) |
 | `relay` | `false` | `true`: the control session takes questions from the page as prompts; needs the `cockpit-relay` mod (below), so it stays off unless asked for |
 | `profile` | `briefing.default` | which briefing profile the page shows |
 | `tabs_seconds` | `10` | how often the agent tabs are re-read while a page is shown; below 5 counts as 5. A page left in a background browser tab stops the full pass and the ticker, and the tabs are re-read only once a minute until it is shown again |
@@ -189,7 +189,8 @@ the conversation names only where it opened and its address (`http://127.0.0.1:<
 or the `local_name` one),
 never a link with a key or a login code. It then reads `status --json` once:
 `can_launch: false` means no terminal driver starts agent tabs (`workplace.driver`),
-so it says so and offers to set the driver; the header of the page shows "agent
+so it says so and offers to set the driver (**Settings, On this machine, Terminal**,
+or `workplace.driver` for every machine); the header of the page shows "agent
 tabs cannot start" for as long as that holds.
 
 From any terminal in the Bridge root:
@@ -3894,7 +3895,17 @@ preset.
 
 ### On this machine
 
-The area **On this machine** (de: Auf diesem Rechner) of **Settings** lists every page of the
+Its first card, **Terminal**, names the terminal the cockpit steers on this computer:
+the drivers this Bridge has (every skill that announces one with
+`metadata.workplace_driver`, [workplace.md](workplace.md#which-driver-by-name-and-per-machine)),
+and None. The one in effect is pressed, with where it comes from: the config, or a
+choice of this machine. A pick runs `workplace.py driver --set <name>`, kept in
+`.bridge/workplace.json` and over `workplace.driver` on this machine only; **Use the
+config** runs `driver --clear`. `bridge-config.yaml` is never written, and the next
+read of the tabs runs the new driver, without a restart. A command of its own in the
+config (`{command: [...]}`) stands as **As configured**.
+
+Below it, the area **On this machine** (de: Auf diesem Rechner) of **Settings** lists every page of the
 briefing profile's `view.pages` in their order, a sub page under its folder, and
 under each page its sections by their titles, each with a switch; everything is on
 until switched off. Not every machine needs every page: a lab page, a job tracker

@@ -18,12 +18,13 @@ python3 scripts/bridge-cockpit.py open --json
 ```
 
 It starts the server in the background (or reuses the running one) and opens the page itself: a
-browser tab in the control workspace when the terminal driver can, else the default browser. The
+browser tab of the terminal in the workspace the call runs in, through its driver where it serves one
+(`terminal`) or inside cmux (`cmux`), else the default browser. The
 answer is `{"opened": ..., "port": ..., "address": ..., "reused": ...}`: report in one line where it
 `opened` and its `address` (`http://127.0.0.1:<port>/`, or `http://<name>.localhost:<port>/` under
 `cockpit.local_name`), nothing else. Never run `url` or `start` just to show a link:
 their link carries a login code, and a login code does not belong in the conversation. Arguments after `/cockpit` pass through:
-`--via auto|cmux|system|none` picks where it opens, `status` and `stop` run that command instead of
+`--via auto|terminal|cmux|system|none` picks where it opens, `status` and `stop` run that command instead of
 `open`. `/cockpit url` is never run here: tell the user to type `python3 scripts/bridge-cockpit.py
 url` in their own terminal, which prints a login link to open by hand.
 `--json` applies only to `open`, `start` and `status`; never append it to `stop`, which refuses it
@@ -31,9 +32,11 @@ with a usage text (exit 2).
 
 After opening, run `python3 scripts/bridge-cockpit.py status --json` once. When `can_launch` is
 `false`, no terminal driver starts agent tabs, so every "Let AI do it" in the cockpit would fail:
-say so in one line and offer to set `workplace.driver` in `bridge-config.yaml` for the terminal this
-machine has (cmux: `skills/cmux/scripts/cmux_driver.py`, tmux: `skills/tmux/scripts/tmux_driver.py`,
-detected as in `bridge-onboard` D1d), written only on a yes, then `stop` and `open` again. `null`
+say so in one line and offer to pick the terminal this machine has: **Settings, On this machine,
+Terminal** in the cockpit (this machine only, acts at the next read of the tabs), or `workplace.driver:
+<name>` in `bridge-config.yaml` for every machine, written only on a yes, then `stop` and `open` again.
+`python3 scripts/workplace.py drivers` lists the names (cmux, tmux, and any driver skill the instance
+ships; which terminal this machine has: `bridge-onboard` D1d). `null`
 means the driver did not answer: say nothing. When `provider_gaps` is not empty, a service that is on
 stays off: for `provider_unsupported` say so in one line and offer to adapt the service and propose the
 fork PR, for `config_invalid` name the file and its `error` (`docs/ai-services.md`, A service your provider cannot run).

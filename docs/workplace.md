@@ -1,7 +1,7 @@
 ---
 summary: "Plan the day's work as workspaces with one agent tab per task, and steer the tabs from one place, through a driver so the same Bridge works with any terminal tool or none."
 type: guide
-last_updated: 2026-10-30
+last_updated: 2026-11-30
 related:
   - ../scripts/workplace.py
   - ../scripts/task.py
@@ -87,7 +87,8 @@ below, and the plan, the briefing and the inbox stay exactly the same.
 
 ```yaml
 workplace:
-  driver: none                       # or {command: ["python3", "path/to/driver.py"]}
+  driver: none                       # or a driver skill's name (cmux, tmux), or {command: ["python3", "x.py"]}
+  drivers: {tmux: {env: {}}}         # optional: the variables a named driver's command runs with
   control: {name: Control}           # the workspace whose session steers the others; the
                                      # cockpit hands it questions through the relay;
                                      # optional `command:` starts an
@@ -121,6 +122,37 @@ The cockpit's start page groups its areas by the same match.
 STATUS.md, log rows, commits and open inbox items, report in eight lines and wait),
 `agent.resume` gets `{session}`. Any agent CLI that takes a prompt fits.
 
+## Which driver: by name, and per machine
+
+A driver skill announces itself in its `SKILL.md` with one metadata key, the driver
+script relative to the skill folder:
+
+```yaml
+metadata:
+  scope: core
+  workplace_driver: scripts/cmux_driver.py
+```
+
+`workplace.driver` may then name it (`driver: cmux`, `driver: tmux`, or the name of a
+driver skill your instance or org overlay ships), and `workplace.drivers.<name>.env`
+gives the variables its command runs with, for a driver that needs one (which app,
+which socket). `{command: [...]}` still runs any program that speaks the protocol.
+
+The terminal is a matter of the machine more than of the Bridge: one laptop runs cmux,
+another computer tmux, a third none. So one machine may choose its own driver over the
+config, kept in `.bridge/workplace.json` (never committed):
+
+```bash
+python3 scripts/workplace.py drivers                # the drivers this Bridge has, configured, chosen here, in effect
+python3 scripts/workplace.py driver --set tmux      # this machine's choice, over workplace.driver
+python3 scripts/workplace.py driver --set none      # no driver here, whatever the config says
+python3 scripts/workplace.py driver --clear         # the config again
+```
+
+The cockpit offers the same choice under **Settings, On this machine, Terminal**
+([bridge-cockpit.md](bridge-cockpit.md#on-this-machine)). A choice whose driver skill is
+gone falls back to the config, and `drivers` says so.
+
 ## Writing a driver
 
 A driver is a program that reads one JSON object on stdin and writes one on stdout,
@@ -148,7 +180,7 @@ the same shape `agents/_runtime/approval.py` uses for owner approval:
 | `{"verb": "new_tab", "workspace": ws_ref, "title": "..." or null, "command": "..." or null}` | `{"report": [...], "ref": "<the new tab>"}`: one new tab in that workspace, nothing focused. No `command` is a plain shell; a `command` is sent the way `launch` sends it (cmux: `new-surface --focus false`, the start marker awaited; tmux: `new-window -d` into the session by its id). The answer carries the ref of a tab that exists, also when its command did not start (an `ERROR` line says so) |
 | `{"verb": "new_workspace", "title": "...", "color": name or null, "cwd": "..." or null, "command": "..." or null}` | `{"report": [...], "ws_ref": "<the workspace>", "ref": "<its first tab>"}`: one new workspace with its first tab, nothing focused; `cwd` defaults to the Bridge folder, a colour is a palette name (cmux: `workspace create`, then `set-color`; tmux: `new-session -d`, which has no colour and refuses one, and refuses a name another session has) |
 | `{"verb": "close_workspace", "workspace": ws_ref}` | `{"report": [...]}`: closes that one workspace and what runs in it, only on an explicit request, and never the last workspace of a window (cmux) or of the server (tmux): an `ERROR` line instead (cmux: `close-workspace`; tmux: `kill-session`) |
-
+| `{"verb": "browser", "url": "...", "title": "..." or null, "focus": bool}` | `{"report": [...]}`: a page in a browser tab of the caller's workspace (`workplace.py browser --url URL`; the cockpit opens itself so, `bridge-cockpit.py open --via terminal`). A driver that cannot tell the caller's workspace refuses with an `ERROR` line rather than open the page somewhere else |
 | `{"verb": "keys", "tab": ref, "keys": [{"text": "..."}, {"key": name}, {"paste": "..."}]}` | `{"report": [...]}`: a keyboard, in order, for the live terminal of the cockpit. `text` is typed as it is, `paste` goes in whole with its lines, `key` is one of `TERM_KEYS` in `workplace.py`: enter, escape, tab, shift+tab, backspace, delete, the four arrows, home, end, pageup, pagedown, ctrl+a to ctrl+z. It must also type into a prompt that holds text and into an open dialog (cmux: `send --force`, `send-key --force`; tmux: `send-keys`). `workplace.py` checks the list before a driver sees it: text holds no control code, so no escape sequence comes through this door |
 
 Every verb after `caps` is optional. A terminal that cannot do one leaves it out of
@@ -245,10 +277,12 @@ installed:
 
 ```yaml
 workplace:
-  driver: {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
+  driver: cmux        # the same as {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
 ```
 
-`driver: {command: [...]}` may use `${root}` for the repository root.
+`driver: {command: [...]}` may use `${root}` for the repository root. A driver skill
+announces its script with `metadata.workplace_driver` (above), so a Bridge can name it
+and the cockpit can offer it.
 
 ## From the briefing to open tabs
 
