@@ -5,7 +5,7 @@ tabs and sessions, workers, machines, tokens).
 
     python3 scripts/bridge-cockpit.py serve [--port N] [--ignore-disabled]   # foreground
     python3 scripts/bridge-cockpit.py start [--port N] [--json]              # in the background, reused
-    python3 scripts/bridge-cockpit.py open [--via auto|cmux|system|none] [--json]   # start, then open the page
+    python3 scripts/bridge-cockpit.py open [--via auto|terminal|cmux|system|none] [--json]   # start, then open the page
     python3 scripts/bridge-cockpit.py url [--person NAME]                    # a login link, good once for a minute
     python3 scripts/bridge-cockpit.py status [--json]
     python3 scripts/bridge-cockpit.py stop
@@ -332,6 +332,27 @@ def cmd_start(args, root: Path, state_dir: Path) -> int:
     return 0
 
 
+def open_in_terminal(root: Path, url: str) -> bool:
+    """The page in a browser tab of the terminal, through its driver (workplace.py browser): True when it opened"""
+    argv = [sys.executable, str(Path(__file__).resolve().parent / "workplace.py"), "--root", str(root),
+            "browser", "--url", url, "--title=Cockpit"]
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                cwd=str(root), start_new_session=True)
+    except OSError:
+        return False
+    try:
+        return proc.wait(timeout=60) == 0
+    except subprocess.TimeoutExpired:
+        # the driver too, so it cannot open a second page after the fallback did
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.wait()
+        return False
+
+
 def cmd_open(args, root: Path, state_dir: Path) -> int:
     args.port = None
     args.ignore_disabled = False
@@ -340,18 +361,25 @@ def cmd_open(args, root: Path, state_dir: Path) -> int:
         return code
     cfg = load_web_config(root, state_dir=state_dir)
     via = args.via or cfg.open_in
-    if via == "auto":
-        via = "cmux" if os.environ.get("CMUX_SURFACE_ID") else "system"
     url = link(info, state_dir)
     ok = True
-    if via == "cmux":
+    if via in ("auto", "terminal"):
+        # the terminal driver first (workplace.py browser): a browser tab in the caller's workspace, where the driver
+        # serves it and knows the caller; auto then falls back as before, terminal alone fails
+        if open_in_terminal(root, url):
+            via = "terminal"
+        elif via == "terminal":
+            ok = False
+        else:
+            via = "cmux" if os.environ.get("CMUX_SURFACE_ID") else "system"
+            url = link(info, state_dir)      # a login code is good once: the driver may have used the first
+    argv = None                     # terminal opened it already, none prints the link
+    if ok and via == "cmux":
         opener = root / "skills" / "cmux" / "scripts" / "cmux-open.sh"
         argv = [str(opener), "browser", "--name", "Cockpit", url]
-    elif via == "system":
+    elif ok and via == "system":
         tool = "open" if sys.platform == "darwin" else "xdg-open"
         argv = [shutil.which(tool) or tool, url]
-    else:
-        argv = None
     if argv:
         try:
             ok = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -559,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ignore-disabled", action="store_true")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("open", help="start, then open the page")
-    p.add_argument("--via", choices=["auto", "cmux", "system", "none"], default=None)
+    p.add_argument("--via", choices=["auto", "terminal", "cmux", "system", "none"], default=None)
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("url", help="print a login link (a one-time code, good for a minute)")
     p.add_argument("--person", default=None, help="log in this person from members: of a workspace, not the owner")

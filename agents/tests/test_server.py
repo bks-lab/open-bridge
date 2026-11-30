@@ -7,6 +7,7 @@ and pin the SDK floor so a downgrade below the current-newest turns CI red.
 """
 from __future__ import annotations
 
+import dataclasses
 from importlib.metadata import version
 
 from starlette.applications import Starlette
@@ -32,9 +33,11 @@ def test_build_app_returns_starlette_with_core_routes():
 
 def test_runs_against_newest_a2a_sdk():
     # The runtime targets A2A spec v1.0.1 via a2a-sdk 1.x. Pin the floor to the
-    # current newest (1.2.2, 2026-10-05) so a downgrade below it fails CI.
+    # current newest (1.4.0, 2026-11-30) so a downgrade below it fails CI. 1.3.0
+    # is the first release whose v0.3 adapter keeps the A2A error codes, which
+    # the shim in server.py relies on (see the compat error-code tests below).
     parts = tuple(int(x) for x in version("a2a-sdk").split(".")[:3])
-    assert parts >= (1, 2, 2), f"a2a-sdk must be >=1.2.2 (A2A v1.0), got {parts}"
+    assert parts >= (1, 4, 0), f"a2a-sdk must be >=1.4.0 (A2A v1.0), got {parts}"
 
 
 def test_agent_card_carries_an_etag():
@@ -122,14 +125,55 @@ def test_v0_3_version_mismatch_reports_32009_with_reason():
     assert err["data"][0]["reason"] == "VERSION_NOT_SUPPORTED"
 
 
-def test_exact_match_restoration_leaves_data_untouched():
-    """The five exact-match codes are already correct on the wire. Restoring a
-    code must not start rewriting their ``data`` as a side effect."""
+# --- A2A error codes on the v0.3 compat path ----------------------------------
+#
+# Up to a2a-sdk 1.2.x the compat adapter turned every A2AError into -32603, and
+# server.py mapped five of them back by message text. Since 1.3.0 the adapter
+# keeps the codes itself. These pin that on the wire, so the shim only has to
+# carry the version error, which 1.4.0 still loses.
+
+
+def _memory_cfg():
+    # These calls reach the task store; keep it in memory so no state/tasks.sqlite
+    # lands in agents/_template (test_template reads every file there as text).
+    return dataclasses.replace(_cfg(), task_store_path="")
+
+
+def _rpc_error(client, method, params):
+    response = client.post(
+        DEFAULT_RPC_URL,
+        json={"jsonrpc": "2.0", "id": "1", "method": method, "params": params},
+    )
+    return response.json()["error"]
+
+
+def test_v0_3_get_unknown_task_reports_32001():
+    client = TestClient(build_app(_memory_cfg()))
+    assert _rpc_error(client, "tasks/get", {"id": "nope"})["code"] == -32001
+
+
+def test_v0_3_cancel_unknown_task_reports_32001():
+    client = TestClient(build_app(_memory_cfg()))
+    assert _rpc_error(client, "tasks/cancel", {"id": "nope"})["code"] == -32001
+
+
+def test_v0_3_push_config_reports_32003():
+    client = TestClient(build_app(_memory_cfg()))
+    err = _rpc_error(
+        client,
+        "tasks/pushNotificationConfig/set",
+        {"taskId": "x", "pushNotificationConfig": {"url": "https://example.invalid"}},
+    )
+    assert err["code"] == -32003
+
+
+def test_shim_leaves_codes_the_sdk_already_maps_alone():
+    """The message table is gone: a -32603 whose text happens to match an old
+    entry is a genuine internal error now, not a lost -32001."""
     payload = {"error": {"code": -32603, "message": "Task not found", "data": None}}
 
-    assert _restore_a2a_error_code(payload) is True
-    assert payload["error"]["code"] == -32001
-    assert payload["error"]["data"] is None
+    assert _restore_a2a_error_code(payload) is False
+    assert payload["error"]["code"] == -32603
 
 
 def test_genuine_internal_error_is_not_reported_as_a_version_error():
