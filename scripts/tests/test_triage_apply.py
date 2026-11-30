@@ -319,3 +319,21 @@ def test_apply_skips_an_item_left_without_an_answer(repo):
     last(repo, [row("task:alpha", "close", unanswered=True)])
     policy(repo, "      task: [close]\n")
     assert triage.apply(repo, run=no_run)["steps"][0]["skipped"]
+
+
+def test_a_look_again_day_that_is_today_or_past_becomes_the_default_week(repo):
+    task(repo, "old")
+    task(repo, "now")
+    item(repo, "20261008-0902-past-e5f6", summary="Ask Kim about the export")
+    last(repo, [row("task:old", "waiting", on="Alex", until="2026-11-18", reason="Alex answers"),
+                row("task:now", "waiting", on="Alex", until="2026-11-29"),
+                row("inbox:20261008-0902-past-e5f6", "waiting", on="Kim", until="2026-11-17")])
+    policy(repo, "      inbox: [waiting]\n      task: [waiting]\n")
+    out = triage.apply(repo, run=no_run, today=dt.date(2026, 11, 29))
+    steps = {s["key"]: s for s in out["steps"] if s["done"]}
+    assert steps["task:old"]["what"] == "task wait old until 2026-12-06 on Alex"
+    assert steps["task:now"]["what"] == "task wait now until 2026-12-06 on Alex"
+    assert "2026-11-18" in steps["task:old"]["why"] and "Alex answers" in steps["task:old"]["why"]
+    assert "quiet_until: 2026-12-06" in (repo / "work" / "tasks" / "old" / "STATUS.md").read_text()
+    assert box(repo).get("20261008-0902-past-e5f6").deferral["until"] == "2026-12-06"
+    assert "2026-11-17" in steps["inbox:20261008-0902-past-e5f6"]["why"]

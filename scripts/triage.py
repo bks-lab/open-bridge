@@ -877,6 +877,17 @@ def task_digest(text: str) -> str:
     return brief_basis(text)
 
 
+def _look_again(row: dict, step: dict, today: dt.date) -> str:
+    """The day a wait looks again: the one the AI named when it lies after today, else a week from today. A day
+    that is today or past (the AI echoed an old date) is kept as text in the step's reason."""
+    named = str(row.get("until") or "")
+    if DAY.fullmatch(named) and named > today.isoformat():
+        return named
+    if DAY.fullmatch(named):
+        step["why"] = f"{step['why']} (the verdict named {named}, already past)"
+    return (today + dt.timedelta(days=WAIT_DAYS)).isoformat()
+
+
 def _inbox_step(root: Path, box, row: dict, since: float, today: dt.date) -> dict:
     """What an inbox verdict does: close with the reason, or defer with whom and the day to look again. Returns the
     step; `skipped` says why it does nothing."""
@@ -903,8 +914,7 @@ def _inbox_step(root: Path, box, row: dict, since: float, today: dt.date) -> dic
     if row["verdict"] == "close":
         return {**step, "what": f"inbox close {iid}", "undo": undo,
                 "do": lambda: box.close(iid, note=f"Triage: {step['why']}")}
-    until = row.get("until") if DAY.fullmatch(str(row.get("until") or "")) else \
-        (today + dt.timedelta(days=WAIT_DAYS)).isoformat()
+    until = _look_again(row, step, today)
     on = row.get("on") or None
     return {**step, "what": f"inbox defer {iid} until {until}" + (f" on {on}" if on else ""), "undo": undo,
             "do": lambda: box.event(iid, "defer", until=until, **({"waits_on": on} if on else {}))}
@@ -931,8 +941,7 @@ def _task_step(root: Path, row: dict, since: float, today: dt.date) -> dict:
                            status if status in t.REOPEN_STATUSES else "doing"),
                 "do": lambda: t.close_task(root, slug, reason=f"Triage: {step['why']}")}
     if row["verdict"] == "waiting":
-        until = row.get("until") if DAY.fullmatch(str(row.get("until") or "")) else \
-            (today + dt.timedelta(days=WAIT_DAYS)).isoformat()
+        until = _look_again(row, step, today)
         if fm.get("blocked_by") and str(fm.get("quiet_until") or "") >= today.isoformat():
             return {**step, "skipped": "it waits already"}
         on = row.get("on") or None

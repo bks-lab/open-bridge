@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "tests"))
 SPEC = importlib.util.spec_from_file_location("triage_eval_under_test", ROOT / "scripts" / "triage.py")
 triage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(triage)
-from test_task_review import Fake, HAIKU, SONNET  # noqa: E402
+from test_task_review import Fake, HAIKU, SONNET, bare_claude  # noqa: E402,F401
 
 CASES = yaml.safe_load((ROOT / "scripts" / "tests" / "fixtures" / "triage" / "eval.yaml").read_text(encoding="utf-8"))["cases"]
 LOG_HEAD = "## Wed 30.09\n\n| Timestamp | Glyph | Context | What |\n|---|---|---|---|\n"
