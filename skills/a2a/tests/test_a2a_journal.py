@@ -577,7 +577,7 @@ def test_r9_show_tells_both_directions_apart_when_they_share_a_task_id(tmp_path,
     j.record("received", direction="in", peer="p", task_id="k-same", now=at(1))
     events = aj.read_events(j.settings.dir)
     first = aj.exchange(events, "k-same", now=at(2), settings=j.settings)
-    assert first["also"] == [{"direction": "in", "id": "k-same"}] or first["also"] == [{"direction": "out", "id": "k-same"}]
+    assert [(a["direction"], a["id"]) for a in first["also"]] in ([("in", "k-same")], [("out", "k-same")])
     inbound = aj.exchange(events, "k-same", direction="in", now=at(2), settings=j.settings)
     assert inbound["row"]["direction"] == "in"
     assert aj.main(["show", "k-same", "--direction", "out", "--json", "--dir", str(tmp_path / "j")]) == 0
@@ -768,3 +768,184 @@ def test_drill_ask_records_the_answer_at_level_content(bridge, monkeypatch, caps
     content = [json.loads(x) for f in (bridge / ".bridge" / "a2a-journal").glob("content-*.jsonl")
                for x in f.read_text().splitlines()]
     assert [(c["event"], c["text"]) for c in content] == [("prepared", "the question"), ("accepted", "answer")]
+
+
+# ------------------------------------------------------- the approved design (PR 719, round 4)
+
+def design_story(j):
+    """An approval held then decided (inbound, with a model run), an answered outbound question,
+    a failed send, a poll that keeps failing, a send with no outcome, a folded auth refusal."""
+    j.record("received", direction="in", peer="peer-b", task_id="k-in", message_id="m-in", kind="question",
+             content="Darf ich die Liste sehen?", now=at(0))
+    j.record("state", direction="in", peer="peer-b", task_id="k-in", state="working", now=at(0.01))
+    j.record("turn_started", direction="in", peer="peer-b", task_id="k-in", turn=1, model="sonnet", now=at(0.02))
+    j.record("turn_finished", direction="in", peer="peer-b", task_id="k-in", turn=1, outcome="ok", model="sonnet",
+             duration_ms=1500, tokens=950, now=at(0.045))
+    j.record("approval_requested", direction="in", peer="peer-b", task_id="k-in", what="answer", now=at(0.05))
+    j.record("approval_decided", direction="in", peer="peer-b", task_id="k-in", what="answer", verdict="approve",
+             auto=False, now=at(0.15))
+    j.record("state", direction="in", peer="peer-b", task_id="k-in", state="completed", content="Ja.", now=at(0.16))
+    j.record("prepared", direction="out", peer="peer-c", message_id="m-ok", kind="question", content="Wie spät?", now=at(1))
+    j.record("accepted", direction="out", peer="peer-c", message_id="m-ok", task_id="k-ok", state="submitted", now=at(1.01))
+    j.record("state", direction="out", peer="peer-c", task_id="k-ok", state="completed", content="12 Uhr", now=at(2))
+    j.record("send_failed", direction="out", peer="peer-off", ref="card-1", stage="card", error="connection_refused",
+             now=at(3))
+    j.record("prepared", direction="out", peer="peer-f", message_id="m-f", now=at(4))
+    j.record("accepted", direction="out", peer="peer-f", message_id="m-f", task_id="k-f", state="working", now=at(4.01))
+    j.record("poll_failed", direction="out", peer="peer-f", task_id="k-f", error="http_500", now=at(4.1))
+    j.record("poll_failed", direction="out", peer="peer-f", task_id="k-f", error="http_500", now=at(4.2))
+    j.record("prepared", direction="out", peer="peer-b", message_id="m-unk", now=at(5))
+    j.record("refused", direction="in", peer=None, cause="auth", ref="auth-1", count=4, now=at(6))
+    j.record("received", direction="in", peer="peer-b", task_id="k-held", kind="question", now=at(7))
+    j.record("approval_requested", direction="in", peer="peer-b", task_id="k-held", what="answer", now=at(7.1))
+
+
+def design(tmp_path):
+    j = journal(tmp_path, level="content")
+    design_story(j)
+    return j, aj.read_events(j.settings.dir), aj.read_content(j.settings.dir)
+
+
+def test_r4_rows_carry_a_tone_and_at_level_content_the_start_of_the_question(tmp_path):
+    j, events, content = design(tmp_path)
+    rows = {(r["direction"], r["id"]): r for r in
+            aj.overview(events, now=at(30), settings=j.settings, content=content)["rows"]}
+    assert rows[("in", "k-in")]["question"] == "Darf ich die Liste sehen?"
+    assert rows[("out", "k-ok")]["question"] == "Wie spät?"
+    assert rows[("out", "m-f")]["question"] is None if ("out", "m-f") in rows else True
+    tones = {k: r["tone"] for k, r in rows.items()}
+    assert tones[("in", "k-in")] == "done" and tones[("out", "card-1")] == "failed"
+    assert tones[("out", "m-unk")] == "unknown" and tones[("in", "k-held")] == "me"
+    assert tones[("out", "k-f")] == "working"
+
+
+def test_r4_the_question_start_is_cut_and_never_past_content(tmp_path):
+    j = journal(tmp_path, level="content")
+    j.record("received", direction="in", peer="p", task_id="k", content="x" * 500, now=at())
+    row = aj.overview(aj.read_events(j.settings.dir), now=at(1), settings=j.settings,
+                      content=aj.read_content(j.settings.dir))["rows"][0]
+    assert len(row["question"]) <= aj.QUESTION_START_MAX + 1 and row["question"].endswith("…")
+    j2 = journal(tmp_path / "s", level="steps")
+    j2.record("received", direction="in", peer="p", task_id="k", content="secret", now=at())
+    row2 = aj.overview(aj.read_events(j2.settings.dir), now=at(1), settings=j2.settings,
+                       content=aj.read_content(j2.settings.dir))["rows"][0]
+    assert row2["question"] is None
+
+
+def test_r4_every_chain_entry_and_log_row_carries_its_severity(tmp_path):
+    j, events, content = design(tmp_path)
+    ex = aj.exchange(events, "k-in", direction="in", now=at(30), settings=j.settings, content=content)
+    sev = {c["event"]: c["sev"] for c in ex["chain"] if c.get("ts")}
+    assert sev["approval_requested"] == "wait" and sev["approval_decided"] == "ok" and sev["received"] == "info"
+    log = aj.log(events, now=at(30), settings=j.settings)["rows"]
+    assert {r["event"]: r["sev"] for r in log}["poll_failed"] == "err"
+
+
+def test_r4_also_names_the_other_side_with_its_short_id_and_state(tmp_path):
+    j = journal(tmp_path)
+    j.record("accepted", direction="out", peer="p", message_id="m", task_id="k-same", state="working", now=at())
+    j.record("received", direction="in", peer="q", task_id="k-same", now=at(1))
+    j.record("state", direction="in", peer="q", task_id="k-same", state="completed", now=at(2))
+    ex = aj.exchange(aj.read_events(j.settings.dir), "k-same", direction="out", now=at(3), settings=j.settings)
+    assert ex["also"] == [{"direction": "in", "id": "k-same", "short_id": "k-same", "state": "completed"}]
+
+
+def test_r4_needs_lists_what_waits_on_me_approvals_first_then_the_oldest(tmp_path):
+    j, events, content = design(tmp_path)
+    items = aj.needs(events, now=at(30), settings=j.settings)
+    assert [(i["direction"], i["id"], i["action"]) for i in items] == [
+        ("in", "k-held", "approve"), ("out", "card-1", "resend"), ("out", "k-f", "follow_up"),
+        ("out", "m-unk", "follow_up")]
+    by = {i["id"]: i for i in items}
+    assert by["k-f"]["what"] == "poll_failed" and by["k-f"]["polls"] == 2 and by["k-f"]["error"] == "http_500"
+    assert by["card-1"]["what"] == "send_failed" and by["m-unk"]["what"] == "no_answer"
+    assert by["k-held"]["what"] == "awaiting_approval" and by["k-held"]["since"].startswith("2026-11-30T12:07")
+    assert by["k-f"]["task_id"] == "k-f" and by["m-unk"]["task_id"] is None
+
+
+def test_r4_needs_ignore_the_time_window_and_name_the_twin_of_a_send_without_outcome(tmp_path):
+    j = journal(tmp_path)
+    j.record("prepared", direction="out", peer="p", message_id="m-x", now=at(-60 * 24 * 20))
+    j.record("received", direction="in", peer="q", message_id="m-x", task_id="k-x", now=at(-60 * 24 * 20))
+    j.record("approval_requested", direction="in", peer="q", task_id="k-x", now=at(-60 * 24 * 20))
+    items = aj.needs(aj.read_events(j.settings.dir), now=at(), settings=j.settings)
+    unk = [i for i in items if i["id"] == "m-x"][0]
+    assert unk["twin"] == {"direction": "in", "id": "k-x", "short_id": "k-x", "state": "awaiting_approval"}
+
+
+def test_r4_kpis_count_open_me_errors_answer_time_and_tokens(tmp_path):
+    j, events, content = design(tmp_path)
+    k = aj.kpis(events, now=at(30), settings=j.settings)
+    assert k["open"] == {"n": 4, "inbound": 1, "outbound": 3}
+    assert k["me"] == {"n": 4, "approvals": 1}
+    assert k["errors"] == {"n": 3, "send": 1, "poll": 1, "refused": 1}
+    assert k["answer"] == {"median_ms": 60000 * 0.58, "n": 2}
+    assert k["tokens_24h"] == 950
+
+
+def test_r4_trace_of_an_inbound_approval_has_the_model_run_the_wait_and_the_dots(tmp_path):
+    j, events, content = design(tmp_path)
+    tr = aj.exchange(events, "k-in", direction="in", now=at(30), settings=j.settings, content=content)["trace"]
+    assert tr["t0"] == "2026-11-30T12:00:00.000Z" and tr["open"] is False and tr["end_ms"] == 9600
+    kinds = [(m["lane"], m["kind"]) for m in tr["marks"]]
+    assert ("me", "bar") in kinds and ("me", "wait") in kinds
+    bar = [m for m in tr["marks"] if m["kind"] == "bar"][0]
+    assert (bar["a"], bar["b"], bar["model"], bar["duration_ms"], bar["tokens"]) == (1200, 2700, "sonnet", 1500, 950)
+    wait = [m for m in tr["marks"] if m["kind"] == "wait"][0]
+    assert (wait["who"], wait["a"], wait["b"], wait["verdict"], wait["auto"], wait["open"]) == ("me", 3000, 9000, "approve", False, False)
+    dots = [m for m in tr["marks"] if m["kind"] == "dot"]
+    assert len(dots) == 7 and all(isinstance(d["i"], int) for d in dots) and dots[0]["sev"] == "info"
+    assert tr["notes"]["broker"] == {"code": "direct_inbound"} and tr["notes"]["peer"] == {"code": "own_journal", "peer": "peer-b"}
+
+
+def test_r4_trace_of_an_outbound_answer_has_the_hop_and_the_peer_side_not_recorded(tmp_path):
+    j, events, content = design(tmp_path)
+    tr = aj.exchange(events, "k-ok", direction="out", now=at(30), settings=j.settings, content=content)["trace"]
+    nr = [m for m in tr["marks"] if m["kind"] == "nr"][0]
+    assert (nr["lane"], nr["a"], nr["b"], nr["what"]) == ("peer", 600, 60000, "peer_steps")
+    inner = [m for m in tr["marks"] if m["kind"] == "wait"][0]
+    assert (inner["lane"], inner["who"], inner["inner"]) == ("peer", "machine", True)
+    hop = [m for m in tr["marks"] if m["kind"] == "hop"][0]
+    assert hop["from"] == {"lane": "me", "at": 0} and hop["to"] == {"lane": "peer", "at": 600}
+    assert tr["notes"]["broker"] == {"code": "direct"}
+
+
+def test_r4_trace_of_a_failed_send_and_of_an_open_wait(tmp_path):
+    j, events, content = design(tmp_path)
+    fail = aj.exchange(events, "card-1", now=at(30), settings=j.settings)["trace"]
+    assert fail["notes"]["peer"] == {"code": "not_reached", "error": "connection_refused", "stage": "card"}
+    assert not [m for m in fail["marks"] if m["kind"] in ("nr", "hop")]
+    held = aj.exchange(events, "k-held", now=at(30), settings=j.settings)["trace"]
+    assert held["open"] is True and held["end_ms"] == 23 * 60000
+    open_wait = [m for m in held["marks"] if m["kind"] == "wait" and m["open"]][0]
+    assert (open_wait["who"], open_wait["lane"], open_wait["b"]) == ("me", "me", 23 * 60000)
+
+
+def test_r4_health_cards_per_peer_with_badges_a_week_of_volume_and_loud_first(tmp_path):
+    j, events, content = design(tmp_path)
+    cards = aj.health_cards(events, now=at(30), settings=j.settings)
+    by = {c["peer"]: c for c in cards["cards"]}
+    b = by["peer-b"]
+    assert (b["n"], b["out"], b["in"], b["completed"], b["me"], b["tokens"]) == (3, 1, 2, 1, 2, 950)
+    assert b["answer_ms"] == 9600 and b["turn_ms"] == 1500
+    assert {"kind": "me", "n": 2} in b["badges"] and b["loud"] == "warning"
+    assert by[None]["refused"] == 4 and {"kind": "refused", "n": 4} in by[None]["badges"]
+    assert by["peer-off"]["errors"] == 1 and by["peer-off"]["loud"] == "danger"
+    assert len(cards["days"]) == 7 and cards["days"][-1] == "2026-11-30" and b["vol"][-1] == 3
+    assert cards["max"] >= 3 and cards["cards"][0]["loud"] == "danger"
+
+
+def test_r4_the_log_takes_several_event_types_and_counts_each_type(tmp_path):
+    j, events, content = design(tmp_path)
+    log = aj.log(events, now=at(30), types=["poll_failed", "send_failed"], settings=j.settings)
+    assert {r["event"] for r in log["rows"]} == {"poll_failed", "send_failed"} and log["total"] == 3
+    assert log["counts"]["poll_failed"] == 2 and log["counts"]["received"] == 2
+    only_out = aj.log(events, now=at(30), direction="out", settings=j.settings)
+    assert "received" not in only_out["counts"]
+
+
+def test_r4_the_cli_log_takes_a_list_of_events(tmp_path, capsys):
+    j, events, content = design(tmp_path)
+    assert aj.main(["log", "--json", "--hours", "100000", "--event", "poll_failed", "--event", "refused",
+                    "--dir", str(tmp_path / "j")]) == 0
+    assert {r["event"] for r in json.loads(capsys.readouterr().out)["rows"]} == {"poll_failed", "refused"}

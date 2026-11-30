@@ -500,6 +500,74 @@ def short_id(ident: str | None) -> str | None:
     return head if len(head) >= 6 and len(str(ident)) > 14 else str(ident)
 
 
+# How long the start of a question may be in an Overview row (level content only).
+QUESTION_START_MAX = 140
+FAILED_STATES = {"send_failed", "failed", "rejected", "refused", "canceled"}
+
+
+def tone_of(row: dict) -> str:
+    """One word for how an exchange stands, for its chip: done, failed, unknown, me, peer or working."""
+    st = row.get("state")
+    if st == "completed":
+        return "done"
+    if st in FAILED_STATES:
+        return "failed"
+    if st == "unknown":
+        return "unknown"
+    if st in ("awaiting_approval", "auth_required") or (st == "input_required" and row.get("direction") == "out"):
+        return "me"
+    if st == "input_required" or row.get("waiting_on") == "peer_human":
+        return "peer"
+    return "working"
+
+
+def sev_of(e: dict) -> str:
+    """How loud one event is: err, wait, ok or info (nr for a gap, wait for an open wait)."""
+    name, st = e.get("event"), e.get("state")
+    if name == "gap":
+        return "nr"
+    if name == "wait":
+        return "wait"
+    if name in ("send_failed", "poll_failed", "refused"):
+        return "err"
+    if name == "state" and st in ("failed", "rejected", "canceled"):
+        return "err"
+    if name == "approval_decided":
+        return "ok" if e.get("verdict") == "approve" else "err"
+    if name == "approval_requested" or (name == "state" and st in ("input_required", "auth_required", "awaiting_approval")):
+        return "wait"
+    if name == "state" and st == "completed":
+        return "ok"
+    return "info"
+
+
+def _question_start(ex: dict, content: list[dict] | None) -> str | None:
+    """The first words of the question (level content only), for the Overview row's title."""
+    for c in _content_of(ex, content):
+        if c.get("event") in QUESTION_EVENTS and c.get("text"):
+            text = " ".join(str(c["text"]).split())
+            return text if len(text) <= QUESTION_START_MAX else text[:QUESTION_START_MAX].rstrip() + "…"
+    return None
+
+
+def _twins(exchanges: list[dict]) -> dict:
+    """For each exchange, the exchanges of the other direction that share its message id or task id
+    (a Bridge asking an agent of its own: both sides in one journal)."""
+    index: dict[str, list[dict]] = {}
+    for ex in exchanges:
+        for key in {e.get(k) for e in ex["events"] for k in ("message_id", "task_id")} - {None}:
+            index.setdefault(key, []).append(ex)
+    out: dict[int, list[dict]] = {}
+    for ex in exchanges:
+        seen = []
+        for key in {e.get(k) for e in ex["events"] for k in ("message_id", "task_id")} - {None}:
+            for other in index.get(key, []):
+                if other is not ex and other["direction"] != ex["direction"] and other not in seen:
+                    seen.append(other)
+        out[id(ex)] = seen
+    return out
+
+
 def _max_level(levels) -> str:
     known = [lv for lv in levels if lv in RANK]
     return max(known, key=RANK.get) if known else "off"
@@ -570,7 +638,7 @@ def _row(ex: dict, now: datetime) -> dict:
         tabs.append("info_only")
     local = next((e["local"] for e in evs if e.get("local")), {})
     tokens = [e["tokens"] for e in evs if isinstance(e.get("tokens"), (int, float))]
-    return {
+    row = {
         "id": ex["id"], "short_id": short_id(ex["id"]), "direction": direction, "peer": pick("peer"), "kind": kind, "subject": pick("subject"),
         "state": state or "unknown", "waiting_on": waiting, "error": error,
         "opened": first["ts"], "last_change": last["ts"],
@@ -581,6 +649,8 @@ def _row(ex: dict, now: datetime) -> dict:
         "count": sum(int(e.get("count") or 1) for e in evs if e.get("event") == "refused") or None,
         "events": len(evs), "tokens": sum(tokens) if tokens else None, "tabs": tabs,
     }
+    row["tone"] = tone_of(row)
+    return row
 
 
 def _window(events: list[dict], now: datetime, hours: float | None, peer: str | None) -> list[dict]:
@@ -598,10 +668,16 @@ def _window(events: list[dict], now: datetime, hours: float | None, peer: str | 
 
 
 def overview(events: list[dict], *, now: datetime | None = None, hours: float | None = None,
-             peer: str | None = None, settings: Settings | None = None) -> dict:
-    """Overview rows, newest first, with the count per tab (Inbound, Outbound, Open, Info-only)."""
+             peer: str | None = None, settings: Settings | None = None, content: list[dict] | None = None) -> dict:
+    """Overview rows, newest first, with the count per tab (Inbound, Outbound, Open, Info-only).
+
+    With the content lines (level content), each row carries the start of its question.
+    """
     now = now or datetime.now(timezone.utc)
-    rows = [r for r, _ in _window(events, now, hours, peer)]
+    rows = []
+    for row, ex in _window(events, now, hours, peer):
+        row["question"] = _question_start(ex, content)
+        rows.append(row)
     counts = {tab: sum(1 for r in rows if tab in r["tabs"]) for tab in ("inbound", "outbound", "open", "info_only")}
     s = settings or Settings()
     return {"generated": _iso(now), "hours": hours, "peer": peer, "level": s.level, "share": s.share,
@@ -616,6 +692,7 @@ def _chain_entry(e: dict, opened: datetime, previous: datetime) -> dict:
     entry["at_ms"] = int((e["_t"] - opened).total_seconds() * 1000)
     entry["delta_ms"] = int((e["_t"] - previous).total_seconds() * 1000)
     entry["where"] = "me" if e.get("direction") == "in" or e.get("event") in ("prepared", "send_failed") else "peer"
+    entry["sev"] = sev_of(e)
     return entry
 
 
@@ -642,13 +719,19 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
     """
     now = now or datetime.now(timezone.utc)
     matches = []
-    for ex in _exchanges(events):
+    all_ex = _exchanges(events)
+    for ex in all_ex:
         row = _row(ex, now)
         if ident in (row["id"], row["message_id"], row["task_id"]):
             matches.append((ex, row))
     picked = [m for m in matches if direction in (None, m[1]["direction"])]
+    twins = _twins(all_ex)
     for ex, row in picked[:1]:
-        also = [{"direction": r["direction"], "id": r["id"]} for x, r in matches if x is not ex]
+        others = twins.get(id(ex), []) + [x for x, _ in matches if x is not ex and x not in twins.get(id(ex), [])]
+        also = []
+        for other in others:
+            r = _row(other, now)
+            also.append({"direction": r["direction"], "id": r["id"], "short_id": r["short_id"], "state": r["state"]})
         opened = ex["events"][0]["_t"]
         chain = [_chain_entry(e, opened, ex["events"][i - 1]["_t"] if i else opened)
                  for i, e in enumerate(ex["events"])]
@@ -660,14 +743,14 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
                 steps = "recorded" if has_steps else "none"
             else:
                 steps = "not_recorded"
-                chain.append({"event": "gap", "what": "steps", "recorded": False, "level": level,
+                chain.append({"event": "gap", "what": "steps", "recorded": False, "level": level, "sev": "nr",
                               "why": f"recorded at level {level}; steps need level steps"})
         else:
             steps = "not_recorded"
-            chain.append({"event": "gap", "what": "peer_steps", "recorded": False,
+            chain.append({"event": "gap", "what": "peer_steps", "recorded": False, "sev": "nr", "level": level,
                           "why": "the peer's steps come back only through its share level, not built yet"})
         if row["waiting_on"] != "none":
-            chain.append({"event": "wait", "waiting_on": row["waiting_on"], "since": row["last_change"],
+            chain.append({"event": "wait", "waiting_on": row["waiting_on"], "since": row["last_change"], "sev": "wait",
                           "running_ms": int((now - ex["events"][-1]["_t"]).total_seconds() * 1000)})
         texts = [{"role": "question" if c.get("event") in QUESTION_EVENTS else "answer", "event": c.get("event"),
                   "ts": c.get("ts"), "text": c.get("text"), "subject": c.get("subject"),
@@ -677,10 +760,189 @@ def exchange(events: list[dict], ident: str, *, now: datetime | None = None,
                 "waiting_on": row["waiting_on"], "also": also, "generated": _iso(now),
                 "total_ms": int((ex["events"][-1]["_t"] - opened).total_seconds() * 1000),
                 "content": texts, "content_status": "recorded" if texts else "not_recorded",
-                "content_level": level,
+                "content_level": level, "trace": trace(row, chain, now),
                 "raw": {"events": [e["_raw"] for e in ex["events"] if e.get("_raw")],
                         "content": [c["_raw"] for c in mine if c.get("_raw")]}}
     return None
+
+
+def trace(row: dict, chain: list[dict], now: datetime) -> dict:
+    """The waterfall of one exchange as data: lanes me, broker and peer; marks with their offsets in ms
+    from the first event (``a``, ``b``), the index of the chain entry a click opens (``i``) and codes the
+    page turns into words. Pixel geometry (the scale, the axis break) is the page's, it knows the width."""
+    real = [c for c in chain if c.get("ts")]
+    out = row["direction"] == "out"
+    t0 = parse_ts(real[0]["ts"]) if real else parse_ts(row["opened"])
+    wait = next((c for c in chain if c.get("event") == "wait"), None)
+    gap = next((c for c in chain if c.get("event") == "gap"), None)
+    last_at = real[-1]["at_ms"] if real else 0
+    end = int((now - t0).total_seconds() * 1000) if wait else last_at
+    at = lambda iso: int((parse_ts(iso) - t0).total_seconds() * 1000)  # noqa: E731
+    idx = lambda c: chain.index(c)  # noqa: E731
+    marks: list[dict] = []
+    for c in real:
+        marks.append({"lane": "peer" if c.get("where") == "peer" else "me", "kind": "dot", "a": c["at_ms"],
+                      "sev": c.get("sev", "info"), "i": idx(c)})
+    for s in [c for c in real if c.get("event") == "turn_started"]:
+        f = next((c for c in real if c.get("event") == "turn_finished" and c.get("turn") == s.get("turn")
+                  and c["at_ms"] >= s["at_ms"]), None)
+        if f:
+            marks.append({"lane": "me", "kind": "bar", "a": s["at_ms"], "b": f["at_ms"], "i": idx(f),
+                          "model": f.get("model"), "duration_ms": f.get("duration_ms", f["at_ms"] - s["at_ms"]),
+                          "tokens": f.get("tokens")})
+    for q in [c for c in real if c.get("event") == "approval_requested"]:
+        d = next((c for c in real if c.get("event") == "approval_decided" and c["at_ms"] >= q["at_ms"]), None)
+        if d:
+            marks.append({"lane": "me", "kind": "wait", "who": "me", "a": q["at_ms"], "b": d["at_ms"], "i": idx(d),
+                          "what": "approval", "verdict": d.get("verdict"), "auto": bool(d.get("auto")), "open": False,
+                          "inner": False})
+    notes: dict = {}
+    if out:
+        first = real[0] if real else None
+        acc = next((c for c in real if c.get("event") == "accepted"), None)
+        reached = not (first and first.get("event") == "send_failed")
+        done = next((c for c in real if c.get("event") == "state"
+                     and c.get("state") in ("completed", "failed", "rejected", "canceled")), None)
+        if reached and gap:
+            a = acc["at_ms"] if acc else 0
+            b = done["at_ms"] if done else end
+            marks.append({"lane": "peer", "kind": "nr", "a": a, "b": b, "what": "peer_steps", "level": row["recorded_level"]})
+            if acc:
+                switch = at(wait["since"]) if wait and wait.get("waiting_on") != "machine" else b
+                if switch > a:
+                    marks.append({"lane": "peer", "kind": "wait", "who": "machine", "inner": True, "a": a, "b": switch,
+                                  "what": "peer", "open": False})
+        elif not reached and first:
+            notes["peer"] = {"code": "not_reached", "error": first.get("error"), "stage": first.get("stage")}
+        if acc and first:
+            marks.append({"kind": "hop", "from": {"lane": "me", "at": first["at_ms"]}, "to": {"lane": "peer", "at": acc["at_ms"]}})
+        notes["broker"] = {"code": "direct"}
+    else:
+        notes["broker"] = {"code": "direct_inbound"}
+        notes["peer"] = {"code": "own_journal", "peer": row["peer"]} if row["peer"] else {"code": "unknown_sender"}
+        if gap:
+            marks.append({"lane": "me", "kind": "nr", "a": 0, "b": end, "what": "steps", "level": gap.get("level")})
+    if wait and not (out and wait.get("waiting_on") == "machine"):
+        lane = "me" if wait.get("waiting_on") == "me" or not out else "peer"
+        marks.append({"lane": lane, "kind": "wait", "who": wait.get("waiting_on"), "a": at(wait["since"]), "b": end,
+                      "open": True, "inner": False, "what": "open"})
+    return {"t0": _iso(t0), "end_ms": end, "open": bool(wait), "marks": marks, "notes": notes,
+            "agent": row.get("agent"), "peer": row.get("peer"), "direction": row["direction"]}
+
+
+NEED_RANK = {"approve": 0, "resend": 1, "follow_up_poll": 1, "follow_up": 2, "view": 3}
+
+
+def needs(events: list[dict], *, now: datetime | None = None, settings: Settings | None = None) -> list[dict]:
+    """What waits on me, whatever the time window: approvals first, then the oldest. Each item names the
+    action (approve, resend, follow_up, view) and why (``what``); the cockpit decides which it can wire."""
+    now = now or datetime.now(timezone.utc)
+    all_ex = _exchanges(events)
+    twins = _twins(all_ex)
+    items = []
+    for ex in all_ex:
+        r = _row(ex, now)
+        if r["waiting_on"] != "me":
+            continue
+        polls = sum(1 for e in ex["events"] if e.get("event") == "poll_failed")
+        twin = None
+        if r["state"] == "awaiting_approval":
+            action, what, rank = "approve", "awaiting_approval", 0
+        elif r["state"] == "send_failed":
+            action, what, rank = "resend", "send_failed", 1
+        elif polls:
+            action, what, rank = "follow_up", "poll_failed", 1
+        elif r["state"] == "unknown":
+            action, what, rank = "follow_up", "no_answer", 2
+            for other in twins.get(id(ex), []):
+                o = _row(other, now)
+                twin = {"direction": o["direction"], "id": o["id"], "short_id": o["short_id"], "state": o["state"]}
+                break
+        else:
+            action, what, rank = "view", r["state"], 3
+        items.append({"key": f"{r['direction']}:{r['id']}", "direction": r["direction"], "id": r["id"],
+                      "short_id": r["short_id"], "peer": r["peer"], "agent": r["agent"], "state": r["state"],
+                      "tone": r["tone"], "error": r["error"], "task_id": r["task_id"], "action": action, "what": what,
+                      "polls": polls, "twin": twin, "rank": rank, "since": r["last_change"]})
+    items.sort(key=lambda i: (i["rank"], i["since"]))
+    return items
+
+
+def _median(values):
+    values = [v for v in values if isinstance(v, (int, float))]
+    return statistics.median(values) if values else None
+
+
+def kpis(events: list[dict], *, now: datetime | None = None, settings: Settings | None = None) -> dict:
+    """The figures of the tiles, whatever the time window: open, waiting on me, errors in 24 h, the
+    median from opened to answered, tokens in 24 h."""
+    now = now or datetime.now(timezone.utc)
+    rows = [_row(ex, now) for ex in _exchanges(events)]
+    day = [r for r in rows if now - parse_ts(r["last_change"]) <= timedelta(hours=24)]
+    opened = [r for r in rows if "open" in r["tabs"]]
+    me = [r for r in rows if r["waiting_on"] == "me"]
+    errs = [r for r in day if r["error"]]
+    answered = [(parse_ts(r["last_change"]) - parse_ts(r["opened"])).total_seconds() * 1000
+                for r in rows if r["state"] == "completed"]
+    med = _median(answered)
+    return {
+        "open": {"n": len(opened), "inbound": sum(r["direction"] == "in" for r in opened),
+                 "outbound": sum(r["direction"] == "out" for r in opened)},
+        "me": {"n": len(me), "approvals": sum(r["state"] == "awaiting_approval" for r in me)},
+        "errors": {"n": len(errs), "send": sum(r["state"] == "send_failed" for r in errs),
+                   "poll": sum(r["state"] not in ("send_failed", "refused") for r in errs),
+                   "refused": sum(r["state"] == "refused" for r in errs)},
+        "answer": {"median_ms": med, "n": len(answered)},
+        "tokens_24h": sum(r["tokens"] or 0 for r in day),
+    }
+
+
+def health_cards(events: list[dict], *, now: datetime | None = None, hours: float | None = None,
+                 peer: str | None = None, settings: Settings | None = None) -> dict:
+    """Health per peer as cards: counts, medians, badges only where a threshold is crossed, and the
+    exchanges of each of the last seven days (UTC) on one scale. Loud cards first."""
+    now = now or datetime.now(timezone.utc)
+    s = settings or Settings()
+    days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+    by: dict = {}
+    for row, ex in _window(events, now, hours, peer):
+        by.setdefault(row["peer"], []).append((row, ex))
+    cards = []
+    for name, pairs in by.items():
+        rs = [r for r, _ in pairs]
+        completed = [r for r in rs if r["state"] == "completed"]
+        errors = sum(1 for r in rs if r["error"] and r["state"] != "refused")
+        refused = sum(int(r.get("count") or 1) for r in rs if r["state"] == "refused")
+        me = sum(1 for r in rs if r["waiting_on"] == "me")
+        accept, turn = [], []
+        for _, ex in pairs:
+            prep = next((e["_t"] for e in ex["events"] if e.get("event") == "prepared"), None)
+            acc = next((e["_t"] for e in ex["events"] if e.get("event") == "accepted"), None)
+            if prep and acc:
+                accept.append((acc - prep).total_seconds() * 1000)
+            turn += [e["duration_ms"] for e in ex["events"] if e.get("event") == "turn_finished"
+                     and isinstance(e.get("duration_ms"), (int, float))]
+        vol = [sum(1 for r in rs if r["opened"][:10] == d) for d in days]
+        badges = []
+        if errors and errors / len(rs) >= 0.2:
+            badges.append({"kind": "errors", "n": errors, "of": len(rs)})
+        if me:
+            badges.append({"kind": "me", "n": me})
+        if refused:
+            badges.append({"kind": "refused", "n": refused})
+        loud = "danger" if any(b["kind"] in ("errors", "refused") for b in badges) else "warning" if badges else None
+        answer = _median([(parse_ts(r["last_change"]) - parse_ts(r["opened"])).total_seconds() * 1000 for r in completed])
+        cards.append({
+            "peer": name, "n": len(rs), "out": sum(r["direction"] == "out" for r in rs),
+            "in": sum(r["direction"] == "in" for r in rs), "completed": len(completed),
+            "answer_ms": answer, "errors": errors, "refused": refused, "me": me,
+            "tokens": sum(r["tokens"] or 0 for r in rs), "vol": vol,
+            "levels": sorted({r["recorded_level"] for r in rs}, key=RANK.get),
+            "level_now": s.level_for(name), "accept_ms": _median(accept), "turn_ms": _median(turn),
+            "badges": badges, "loud": loud})
+    order = {"danger": 0, "warning": 1, None: 2}
+    cards.sort(key=lambda c: (order[c["loud"]], -c["n"], str(c["peer"])))
+    return {"days": days, "cards": cards, "max": max([1] + [v for c in cards for v in c["vol"]])}
 
 
 LOG_MAX = 500
@@ -688,7 +950,7 @@ LOG_MAX = 500
 
 def log(events: list[dict], *, now: datetime | None = None, hours: float | None = None, peer: str | None = None,
         direction: str | None = None, event: str | None = None, q: str | None = None, limit: int = LOG_MAX,
-        settings: Settings | None = None) -> dict:
+        settings: Settings | None = None, types: list[str] | None = None) -> dict:
     """Every event as written, newest first, each with the exchange it belongs to (``xid``).
 
     Filters: direction, peer, event type, and ``q`` as a substring of any id. The list is
@@ -703,7 +965,8 @@ def log(events: list[dict], *, now: datetime | None = None, hours: float | None 
     cutoff = now - timedelta(hours=hours) if hours else None
     needle = (q or "").strip().lower()
     keys = ("message_id", "task_id", "context_id", "trace_id", "ref")
-    rows = []
+    wanted = set(types or []) | ({event} if event else set())
+    rows, counts = [], {}
     for e in reversed(events):
         if cutoff and e["_t"] < cutoff:
             continue
@@ -711,15 +974,18 @@ def log(events: list[dict], *, now: datetime | None = None, hours: float | None 
             continue
         if peer and e.get("peer") != peer:
             continue
-        if event and e.get("event") != event:
+        counts[e.get("event")] = counts.get(e.get("event"), 0) + 1
+        if wanted and e.get("event") not in wanted:
             continue
-        if needle and not any(needle in str(e.get(k) or "").lower() for k in keys):
+        if needle and not any(needle in str(e.get(k) or "").lower() for k in keys + ("xid",)) \
+                and needle not in str(xid.get(id(e)) or "").lower():
             continue
         row = {k: v for k, v in e.items() if not k.startswith("_")}
         row["xid"] = xid.get(id(e))
+        row["sev"] = sev_of(e)
         rows.append(row)
     return {"generated": _iso(now), "hours": hours, "level": s.level, "total": len(rows),
-            "rows": rows[:max(1, int(limit))], "event_types": sorted(EVENTS),
+            "rows": rows[:max(1, int(limit))], "event_types": sorted(EVENTS), "counts": counts,
             "peers": sorted({str(e.get("peer")) for e in events if e.get("peer")})}
 
 
@@ -797,7 +1063,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--dir", type=Path)
         if name == "log":
             q.add_argument("--direction", choices=["in", "out"])
-            q.add_argument("--event", choices=sorted(EVENTS))
+            q.add_argument("--event", choices=sorted(EVENTS), action="append", help="repeat for several types")
             q.add_argument("--q", help="a substring of any id")
             q.add_argument("--limit", type=int, default=LOG_MAX)
     sh = sub.add_parser("show")
@@ -834,8 +1100,8 @@ def main(argv: list[str] | None = None) -> int:
     since = now - timedelta(hours=args.hours) if args.hours else None
     events = read_events(settings.dir, since=since)
     if args.cmd == "log":
-        view = log(events, now=now, hours=args.hours, peer=args.peer, direction=args.direction, event=args.event,
-                   q=args.q, limit=args.limit, settings=settings)
+        view = log(events, now=now, hours=args.hours, peer=args.peer, direction=args.direction,
+                   types=args.event or [], q=args.q, limit=args.limit, settings=settings)
         if args.json:
             print(json.dumps(plain(view), ensure_ascii=False))
         else:
@@ -845,7 +1111,8 @@ def main(argv: list[str] | None = None) -> int:
                       f"{r.get('state') or r.get('error') or r.get('cause') or '':<16} {ids}")
         return 0
     if args.cmd == "list":
-        view = overview(events, now=now, hours=args.hours, peer=args.peer, settings=settings)
+        view = overview(events, now=now, hours=args.hours, peer=args.peer, settings=settings,
+                        content=read_content(settings.dir))
         if args.json:
             print(json.dumps(plain(view), ensure_ascii=False))
         else:
