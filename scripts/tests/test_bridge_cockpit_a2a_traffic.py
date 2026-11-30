@@ -156,3 +156,98 @@ def test_drill_the_exchange_carries_raw_lines_and_content_scrubbed(world):
     assert [c["text"] for c in data["content"]] == ["what is new?", "nothing new"]
     assert len(data["raw"]["events"]) == 2 and len(data["raw"]["content"]) == 2 and seen
     assert world.request("GET", "/api/a2a/log")[0] == 401
+
+
+# ------------------------------------------------------- the approved design (PR 719, round 4)
+
+def write_design(root: Path) -> None:
+    j = aj.Journal(aj.load_settings(root, environ={"A2A_JOURNAL_LEVEL": "content"}))
+    now = datetime.now(timezone.utc)
+    t = lambda minutes: now - timedelta(minutes=minutes)  # noqa: E731
+    j.record("received", direction="in", peer="peer-b", task_id="k-held", content="Darf ich die Liste sehen?", now=t(30))
+    j.record("approval_requested", direction="in", peer="peer-b", task_id="k-held", now=t(29))
+    j.record("prepared", direction="out", peer="peer-f", message_id="m-f", now=t(20))
+    j.record("accepted", direction="out", peer="peer-f", message_id="m-f", task_id="k-f", state="working", now=t(20))
+    j.record("poll_failed", direction="out", peer="peer-f", task_id="k-f", error="http_500", now=t(19))
+    j.record("send_failed", direction="out", peer="peer-off", ref="card-1", stage="card", error="connection_refused", now=t(10))
+
+
+def declare_peer(root: Path, name: str) -> None:
+    folder = root / "infra" / "a2a-peers"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.yaml").write_text(f"name: {name}\nscope: user\ncard_url: https://{name}.example/.well-known/agent-card.json\n",
+                                         encoding="utf-8")
+
+
+def test_r4_traffic_carries_needs_kpis_health_cards_and_question_starts(world):
+    write_design(world.root)
+    data = json.loads(world.request("GET", "/api/a2a/traffic?hours=1", headers=world.cookie)[2])
+    # approvals first, then the oldest: the failing poll is older than the failed send
+    assert [n["action"] for n in data["needs"]] == ["approve", "follow_up", "resend"]
+    assert data["kpis"]["me"] == {"n": 3, "approvals": 1}
+    assert {c["peer"] for c in data["health_cards"]["cards"]} == {"peer-b", "peer-f", "peer-off"}
+    rows = {r["id"]: r for r in data["overview"]["rows"]}
+    assert rows["k-held"]["question"] == "Darf ich die Liste sehen?" and rows["k-held"]["tone"] == "me"
+
+
+def test_r4_needs_say_which_actions_the_cockpit_can_do_and_never_fake_one(world):
+    write_design(world.root)
+    declare_peer(world.root, "peer-f")
+    needs = {n["id"]: n for n in json.loads(world.request("GET", "/api/a2a/traffic", headers=world.cookie)[2])["needs"]}
+    assert needs["k-f"]["can"] == {"ok": True, "verb": "a2a_follow_up", "args": {"peer": "peer-f", "task": "k-f"}}
+    assert needs["k-held"]["can"] == {"ok": False, "why": "no_backend"}
+    assert needs["card-1"]["can"] == {"ok": False, "why": "no_backend"}
+
+
+def test_r4_a_follow_up_without_a_declared_peer_or_task_is_not_offered(world):
+    write_design(world.root)
+    needs = {n["id"]: n for n in json.loads(world.request("GET", "/api/a2a/traffic", headers=world.cookie)[2])["needs"]}
+    assert needs["k-f"]["can"] == {"ok": False, "why": "peer_not_declared"}
+
+
+def test_r4_the_follow_up_verb_reads_the_task_again_through_a2a_get(world):
+    declare_peer(world.root, "peer-f")
+    calls = []
+    world.app.agents.follow_up = lambda peer, task: calls.append((peer, task))
+    status, _, body = world.post("/api/action", {"verb": "a2a_follow_up", "args": {"peer": "peer-f", "task": "k-f"}})
+    assert status == 200, body
+    assert calls == [("peer-f", "k-f")]
+    status, _, _ = world.post("/api/action", {"verb": "a2a_follow_up", "args": {"peer": "nobody", "task": "k-f"}})
+    assert status == 409
+    status, _, _ = world.post("/api/action", {"verb": "a2a_follow_up", "args": {"peer": "peer-f", "task": "a b"}})
+    assert status == 400
+
+
+def test_r4_follow_up_runs_the_get_shape_the_runner_allows(world):
+    declare_peer(world.root, "peer-f")
+    argvs = []
+    world.app.run = lambda argv, timeout, **kw: argvs.append(argv) or type("R", (), {"out": "{}", "err": "", "code": 0})()
+    sent = []
+    world.app.broadcast = lambda event, payload: sent.append(event)
+    world.app.agents.follow_up("peer-f", "k-f", wait=True)
+    assert argvs and argvs[0][2:] == ["get", "--json", "peer-f", "k-f"]
+    assert "a2a" in sent
+
+
+def test_r4_the_log_takes_several_event_types(world):
+    write_design(world.root)
+    data = json.loads(world.request("GET", "/api/a2a/log?events=poll_failed,send_failed", headers=world.cookie)[2])
+    assert {r["event"] for r in data["log"]["rows"]} == {"poll_failed", "send_failed"}
+    assert data["log"]["counts"]["received"] == 1
+    assert world.request("GET", "/api/a2a/log?events=poll_failed,nonsense", headers=world.cookie)[0] == 400
+
+
+def test_r4_the_exchange_carries_its_trace(world):
+    write_design(world.root)
+    ex = json.loads(world.request("GET", "/api/a2a/exchange?id=k-held", headers=world.cookie)[2])["exchange"]
+    assert ex["trace"]["open"] is True and any(m["kind"] == "wait" and m["open"] for m in ex["trace"]["marks"])
+
+
+def test_r4_a_deep_link_into_the_tab_survives_the_login_link(world):
+    from test_bridge_cockpit import login_code  # noqa: E402
+    code = login_code(world.app.token, world.clock())
+    status, headers, _ = world.request("GET", f"/?code={code}&view=log&sel=in%3Ak-held-1&evil=x")
+    assert status == 303 and headers["Location"] == "/?view=log&sel=in%3Ak-held-1"
+    code = login_code(world.app.token, world.clock())
+    status, headers, _ = world.request("GET", f"/?code={code}&sel=sideways%3A..%2Fx&view=nonsense")
+    assert status == 303 and headers["Location"] == "/"

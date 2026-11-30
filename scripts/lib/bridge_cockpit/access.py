@@ -57,7 +57,7 @@ SELF_VERBS = frozenset({"person_settings", "ask_engine"})     # about people, no
 PERSON_LANGUAGES = ("de", "en")
 PERSON_THEMES = ("auto", "light", "dark")
 OWNER_VERBS = frozenset("""
-    a2a_ask a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
+    a2a_ask a2a_follow_up a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
     task_next task_owner work_on
     collect_context describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
     features_preset features_reset features_restart features_save

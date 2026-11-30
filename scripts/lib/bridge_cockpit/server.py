@@ -106,6 +106,9 @@ STATIC_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,200}\Z")
 # query switches the page reads itself (scripts/web/app.js, mock.js); the token exchange keeps them
 VIEW_PARAMS = ("mock", "lang", "offline", "empty", "auth")
 VIEW_VALUE_RE = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
+# the A2A traffic tab's deep links (views/a2a.js): ?view= one of its views, ?sel= an exchange as direction:id
+A2A_LINK_RES = {"view": re.compile(r"^(?:overview|log|health)\Z"),
+                "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".ico": "image/x-icon"}
@@ -1351,6 +1354,7 @@ class Handler(BaseHTTPRequestHandler):
             if owner or person:
                 # keep the page's own switches (mock mode, language) so `url` plus &mock=1 still works
                 keep = [(k, query[k][0]) for k in VIEW_PARAMS if query.get(k) and VIEW_VALUE_RE.match(query[k][0])]
+                keep += [(k, query[k][0]) for k, rx in A2A_LINK_RES.items() if query.get(k) and rx.match(query[k][0])]
                 location = "/" + (f"?{urllib.parse.urlencode(keep)}" if keep else "")
                 self.send_bytes(303, b"", "text/plain; charset=utf-8", extra={
                     "Location": location, "Set-Cookie": app.session_cookie(person)})
@@ -1460,7 +1464,8 @@ class Handler(BaseHTTPRequestHandler):
             # `skills/a2a/scripts/a2a_journal.py list --json` and `health --json` print; read only (a2a_traffic.py)
             try:
                 # scrubbed like every detail read from disk: what a caller put in a field stays out of the page
-                data = app.scrub_tree(a2a_traffic.traffic(app.root, one("hours"), one("peer")))
+                data = app.scrub_tree(a2a_traffic.traffic(app.root, one("hours"), one("peer"),
+                                                          declared=lambda p: p in app.agents.peers()))
             except a2a_traffic.TrafficError as error:
                 self.send_error_json("invalid_argument", str(error), error.field, status=400)
                 return
@@ -1469,7 +1474,7 @@ class Handler(BaseHTTPRequestHandler):
             # the Log view of the A2A traffic tab: every event newest first (`a2a_journal.py log --json`)
             try:
                 data = app.scrub_tree(a2a_traffic.log(app.root, one("hours"), one("peer"), one("direction"),
-                                                      one("event"), one("q")))
+                                                      one("event"), one("q"), one("events")))
             except a2a_traffic.TrafficError as error:
                 self.send_error_json("invalid_argument", str(error), error.field, status=400)
                 return

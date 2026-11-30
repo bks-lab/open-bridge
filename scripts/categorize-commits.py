@@ -821,6 +821,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-flow.js",               # the Work through page's texts, taken in by text.js
     "scripts/web/text-chat.js",               # the chat's area switch texts, taken in by text.js
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
+    "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
     "scripts/web/tokens.css",
@@ -829,6 +830,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/files.css",                  # the files view's rules, loaded right after style.css
     "scripts/web/flow.css",                   # the Work through page's rules, loaded right after files.css
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
+    "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
     "scripts/web/favicon.ico",                # the cockpit's icon, for tabs, bookmarks and favourites
     "scripts/web/apple-touch-icon.png",

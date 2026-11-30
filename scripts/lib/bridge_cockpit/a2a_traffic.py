@@ -73,20 +73,42 @@ def hours_of(raw: str) -> float:
     return hours
 
 
-def traffic(root: Path, hours_raw: str = "", peer: str = "") -> dict:
-    """Overview and Health of the last ``hours``, for one peer or all."""
+def can_of(item: dict, declared) -> dict:
+    """Whether the cockpit can do a need's action, and how. Never a button that only pretends:
+    follow_up runs ``a2a.py get`` (verb a2a_follow_up) for an outbound task of a declared peer;
+    approve and resend have no generic backend yet (the approver is the agent's own command, a resend
+    needs the wording), so they are shown disabled with the reason."""
+    if item["action"] == "follow_up":
+        if item["direction"] != "out" or not item.get("task_id"):
+            return {"ok": False, "why": "no_task_id"}
+        if not item.get("peer") or not declared(item["peer"]):
+            return {"ok": False, "why": "peer_not_declared"}
+        return {"ok": True, "verb": "a2a_follow_up", "args": {"peer": item["peer"], "task": item["task_id"]}}
+    if item["action"] == "view":
+        return {"ok": True, "verb": None}
+    return {"ok": False, "why": "no_backend"}
+
+
+def traffic(root: Path, hours_raw: str = "", peer: str = "", declared=lambda peer: False) -> dict:
+    """Overview and Health of the last ``hours``, for one peer or all; what waits on me and the tiles
+    for the whole journal, whatever the window."""
     hours = hours_of(hours_raw)
     if peer and not PEER_RE.match(peer):
         raise TrafficError("not a peer id", "peer")
     lib = library()
     settings = lib.load_settings(root)
     now = datetime.now(timezone.utc)
+    everything = lib.read_events(settings.dir)
     events = lib.read_events(settings.dir, since=now - timedelta(hours=hours))
-    over = lib.overview(events, now=now, hours=hours, peer=peer or None, settings=settings)
+    content = lib.read_content(settings.dir)
+    over = lib.overview(events, now=now, hours=hours, peer=peer or None, settings=settings, content=content)
     # the peer filter lists every peer of the window, whichever one is picked
     every = lib.health(events, now=now, hours=hours, settings=settings)
     health = lib.health(events, now=now, hours=hours, peer=peer or None, settings=settings)
-    return {"overview": lib.plain(over), "health": lib.plain(health),
+    cards = lib.health_cards(events, now=now, hours=hours, peer=peer or None, settings=settings)
+    needs = [{**item, "can": can_of(item, declared)} for item in lib.needs(everything, now=now, settings=settings)]
+    return {"overview": lib.plain(over), "health": lib.plain(health), "health_cards": lib.plain(cards),
+            "needs": lib.plain(needs), "kpis": lib.plain(lib.kpis(everything, now=now, settings=settings)),
             "peers": sorted(every["peers"]), "warnings": list(settings.warnings)}
 
 
@@ -102,7 +124,8 @@ def exchange(root: Path, ident: str, direction: str = "") -> dict | None:
     return lib.plain(found) if found else None
 
 
-def log(root: Path, hours_raw: str = "", peer: str = "", direction: str = "", event: str = "", q: str = "") -> dict:
+def log(root: Path, hours_raw: str = "", peer: str = "", direction: str = "", event: str = "", q: str = "",
+        events: str = "") -> dict:
     """The Log view: every event newest first, filtered (``a2a_journal.py log --json``)."""
     hours = hours_of(hours_raw)
     lib = library()
@@ -112,10 +135,13 @@ def log(root: Path, hours_raw: str = "", peer: str = "", direction: str = "", ev
         raise TrafficError("direction must be in or out", "direction")
     if event and event not in lib.EVENTS:
         raise TrafficError("not an event of the journal", "event")
+    types = [x for x in events.split(",") if x] if events else []
+    if len(types) > len(lib.EVENTS) or any(x not in lib.EVENTS for x in types):
+        raise TrafficError("events: a comma list of event types of the journal", "events")
     if not Q_RE.match(q):
         raise TrafficError("search for a piece of an id: letters, digits, . _ : -", "q")
     settings = lib.load_settings(root)
     now = datetime.now(timezone.utc)
-    events = lib.read_events(settings.dir, since=now - timedelta(hours=hours))
-    return lib.plain(lib.log(events, now=now, hours=hours, peer=peer or None, direction=direction or None,
-                             event=event or None, q=q or None, settings=settings))
+    seen = lib.read_events(settings.dir, since=now - timedelta(hours=hours))
+    return lib.plain(lib.log(seen, now=now, hours=hours, peer=peer or None, direction=direction or None,
+                             event=event or None, q=q or None, settings=settings, types=types))
