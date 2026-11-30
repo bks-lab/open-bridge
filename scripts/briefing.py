@@ -842,7 +842,15 @@ def advise_rows(found: list) -> list:
 def sec_workplace(section: dict, ctx: Context) -> list:
     wp = _load_module("workplace", ROOT / "scripts" / "workplace.py")
     cfg = wp.load_cfg(ctx.root)
-    plan = wp.build_plan(ctx.root, cfg, ctx.now.date(), wp.driver_from(cfg.get("driver")))
+    try:
+        driver = wp.current_driver(ctx.root, cfg)     # this machine's choice over the config, as the cockpit's tabs
+    except ValueError as exc:
+        driver, broken = wp.NoneDriver(), str(exc)
+    else:
+        broken = ""
+    plan = wp.build_plan(ctx.root, cfg, ctx.now.date(), driver)
+    if broken and not plan.get("driver_error"):
+        plan["driver_error"] = broken
     section["_plan"] = plan
     items = []
     if plan.get("driver_error"):
@@ -862,10 +870,10 @@ def asking_tabs(wp, root: Path, cfg: dict) -> list:
     own: rows of Do, so the briefing numbers the points the cockpit shows first in Do (round 4 of the four answers: the
     cockpit's Do held them, the printed one did not). A tab of a task or an item is that row's; a tab that waits at its
     prompt is told apart only by the cockpit, which reads its screen. Nothing without a driver."""
-    if not cfg.get("driver"):
-        return []
     try:
-        rows = wp.status_rows(root, cfg, wp.driver_from(cfg.get("driver"))) or []
+        if wp.effective_spec(root, cfg) in (None, "none"):
+            return []
+        rows = wp.status_rows(root, cfg, wp.current_driver(root, cfg)) or []
     except Exception:       # a briefing never fails for its tabs
         return []
     return [{"id": f"tab:{t['ref']}", "title": str(t.get("name") or t["ref"]), "state": "asks", "tab_ref": str(t["ref"]),

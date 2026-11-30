@@ -62,6 +62,8 @@ RECORD_PATH_RE = re.compile(r"^work/(?:(?:tasks|streams)|done/[0-9]{4}-[0-9]{2}|
 
 # The argument types of SPEC. Most are one pattern or one list of words with the message a refusal names;
 # the rest have a check of their own. validate() raises LookupError for a kind that is in none of them.
+# a terminal driver's name as workplace.py drivers lists it (a skill folder), or none, or config
+DRIVER_CHOICE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
 PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "conv": (CONV_RE, "not a conversation id"),
     "tab_ref": (TAB_REF_RE, "not a tab ref"),
@@ -86,6 +88,7 @@ PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "click_page": (CLICK_PAGE_RE, "not a page id"),
     "click_name": (CLICK_NAME_RE, "not an area or view name"),
     "preset_id": (ft.PRESET_ID_RE, "not a preset id"),
+    "driver_choice": (DRIVER_CHOICE_RE, "not a driver name"),
 }
 _LAUNCH_MODELS = ("auto", *mr.MODELS)
 _LAUNCH_EFFORTS = ("auto", "standard", *mr.EFFORTS)

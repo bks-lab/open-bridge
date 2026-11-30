@@ -3,6 +3,7 @@ name: tmux
 description: 'Optional, only for tmux users: the workplace driver that lets scripts/workplace.py and the cockpit steer agent tabs in tmux, inside any terminal app (iTerm, Terminal, Ghostty, VS Code). Trigger: "tmux driver", "workplace with tmux", "agent tabs in tmux", "cockpit without cmux".'
 metadata:
   scope: core
+  workplace_driver: scripts/tmux_driver.py
 ---
 
 # tmux
@@ -20,7 +21,7 @@ PATH, else Homebrew's path). Without it the driver answers an error, which
 
 ```yaml
 workplace:
-  driver: {command: ["python3", "${root}/skills/tmux/scripts/tmux_driver.py"]}
+  driver: tmux        # or {command: ["python3", "${root}/skills/tmux/scripts/tmux_driver.py"]}
 ```
 
 Then `python3 scripts/workplace.py open --yes [--here "$TMUX_PANE"]`, `launch`,

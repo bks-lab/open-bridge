@@ -29,7 +29,7 @@ from . import themes as thm
 from . import ticker as tk
 
 DEFAULT_PORT = 8797
-OPEN_IN = ("auto", "cmux", "system", "none")
+OPEN_IN = ("auto", "terminal", "cmux", "system", "none")
 TARGETS = ("tab", "workspace", "area", "auto")
 CHAT_LAYOUTS = ("classic", "workspaces")   # workspaces: the chat as cmux shows it (workspaces, tabs, Bridges, agents)
 # the view the work tab opens on (cockpit.work_view): Due, By source, By Jev, Files or Work through (only while
