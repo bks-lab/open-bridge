@@ -65,6 +65,15 @@ test('Terminal: an unreadable list says why, an older server says to restart, a 
   assert.ok(card(page(terminal({ warnings: ['a note'] })).el).text().includes('a note'))
 })
 
+test('Terminal: a choice whose driver is gone says so and can still be given back', () => {
+  const { el, c } = page(terminal({ chosen: 'gone', effective: 'cmux' }))
+  const box = card(el)
+  assert.deepEqual(box.$$('.seg-btn.is-on').map(b => b.text()), ['cmux'])
+  assert.ok(box.text().includes(en.terminal.stale('gone')))
+  box.$$('button').find(b => b.text() === en.terminal.back).click()
+  assert.deepEqual(c.calls.at(-1), ['terminalChoose', 'config'])
+})
+
 test('text: every word of Terminal in both languages, without dashes', () => {
   assert.deepEqual(Object.keys(de.terminal).sort(), Object.keys(en.terminal).sort())
   for (const v of Object.values(de.terminal)) {

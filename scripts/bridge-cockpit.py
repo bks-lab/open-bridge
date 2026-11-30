@@ -337,9 +337,19 @@ def open_in_terminal(root: Path, url: str) -> bool:
     argv = [sys.executable, str(Path(__file__).resolve().parent / "workplace.py"), "--root", str(root),
             "browser", "--url", url, "--title=Cockpit"]
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              timeout=60, cwd=str(root)).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                cwd=str(root), start_new_session=True)
+    except OSError:
+        return False
+    try:
+        return proc.wait(timeout=60) == 0
+    except subprocess.TimeoutExpired:
+        # the driver too, so it cannot open a second page after the fallback did
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.wait()
         return False
 
 
@@ -362,6 +372,7 @@ def cmd_open(args, root: Path, state_dir: Path) -> int:
             ok = False
         else:
             via = "cmux" if os.environ.get("CMUX_SURFACE_ID") else "system"
+            url = link(info, state_dir)      # a login code is good once: the driver may have used the first
     argv = None                     # terminal opened it already, none prints the link
     if ok and via == "cmux":
         opener = root / "skills" / "cmux" / "scripts" / "cmux-open.sh"

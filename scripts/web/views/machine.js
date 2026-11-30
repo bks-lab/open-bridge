@@ -56,13 +56,15 @@ function TerminalCard({ s, c }) {
   const custom = st.configured === 'custom'
   const values = [...names.map(n => [n, n]), ...(custom ? [['custom', t.custom]] : []), ['none', t.none]]
   const chosen = st.chosen === 'none' || names.includes(st.chosen) ? st.chosen : null
+  // a choice whose driver is gone: the config applies, but the choice comes back with the driver, so it can be cleared
+  const stale = st.chosen && !chosen ? st.chosen : null
   const current = chosen ?? (custom ? 'custom' : st.effective ?? 'none')
   const pick = v => c.terminalChoose(v === 'custom' ? 'config' : v)
   return html`<${Card} title=${t.title} intro=${t.intro} head=${head}>
-    <${Row} label=${t.label} explain=${chosen ? t.chosen : t.fromConfig(configWord(st.configured, t))}>
+    <${Row} label=${t.label} explain=${chosen ? t.chosen : stale ? t.stale(stale) : t.fromConfig(configWord(st.configured, t))}>
       <${Segmented} label=${t.label} current=${current} values=${values} onPick=${pick} />
     <//>
-    ${chosen ? html`<${Row} label=${t.backLabel} explain=${t.backExplain(configWord(st.configured, t))}>
+    ${chosen || stale ? html`<${Row} label=${t.backLabel} explain=${t.backExplain(configWord(st.configured, t))}>
       <${Btn} size="sm" variant="secondary" onClick=${() => c.terminalChoose('config')}>${t.back}<//>
     <//>` : null}
     ${(st.warnings ?? []).map(w => html`<p class="muted small" key=${w}>${w}</p>`)}

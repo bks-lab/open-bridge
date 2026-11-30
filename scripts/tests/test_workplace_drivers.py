@@ -53,6 +53,7 @@ def bridge(tmp_path: Path, driver: object = None, drivers: dict | None = None) -
         workplace["driver"] = driver
     if drivers is not None:
         workplace["drivers"] = drivers
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "bridge-config.yaml").write_text(json.dumps({"workplace": workplace}))
     skill(tmp_path, "alpha", "  workplace_driver: scripts/driver.py\n")
     skill(tmp_path, "beta", "  workplace_driver: scripts/driver.py\n")
@@ -183,3 +184,40 @@ def test_browser_refused_by_the_terminal_is_exit_1(tmp_path, capsys, monkeypatch
     monkeypatch.setenv("FAKE_CAPS", "tabs,browser")
     assert wp.main(["--root", str(root), "browser", "--url", "http://x.localhost:1/fail"]) == 1
     assert "ERROR" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- review round: one driver for every caller, honest state
+
+def test_current_driver_follows_the_choice_and_keeps_the_env(tmp_path):
+    root = bridge(tmp_path, driver="none", drivers={"beta": {"env": {"FAKE_ENV": "b"}}})
+    wp.write_choice(root, "beta")
+    driver = wp.current_driver(root, wp.load_cfg(root))
+    assert isinstance(driver, wp.CommandDriver) and driver.env == {"FAKE_ENV": "b"}
+
+
+def test_a_malformed_drivers_block_is_a_value_error(tmp_path):
+    for drivers in ({"alpha": "work"}, ["alpha"], {"alpha": {"env": "X=1"}}):
+        root = bridge(tmp_path / str(abs(hash(str(drivers)))), driver="alpha", drivers=drivers)
+        with pytest.raises(ValueError):
+            wp.effective_spec(root, wp.load_cfg(root))
+
+
+def test_drivers_state_warns_when_the_driver_in_effect_cannot_be_built(tmp_path):
+    root = bridge(tmp_path, driver="alpha", drivers={"alpha": {"env": "X=1"}})
+    state = wp.drivers_state(root, wp.load_cfg(root))
+    assert state["effective"] == "alpha" and any("env" in w for w in state["warnings"])
+    bad = bridge(tmp_path / "b", driver={"command": "x"})
+    assert wp.drivers_state(bad, wp.load_cfg(bad))["warnings"]
+
+
+def test_a_name_is_resolved_from_its_own_skill_only(tmp_path):
+    root = bridge(tmp_path, driver="alpha")
+    assert wp.skill_driver(root, "alpha") == root / "skills" / "alpha" / "scripts" / "driver.py"
+    for name in ("plain", "broken", "escape", "../alpha", "gone", ""):
+        assert wp.skill_driver(root, name) is None
+
+
+def test_tasks_need_no_driver_even_when_the_named_one_is_gone(tmp_path, capsys):
+    root = bridge(tmp_path, driver="gamma")
+    assert wp.main(["--root", str(root), "tasks", "--json"]) == 0
+    assert wp.main(["--root", str(root), "status"]) == 1

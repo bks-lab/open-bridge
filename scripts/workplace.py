@@ -1627,7 +1627,7 @@ def driver_from(spec):
     if spec in (None, "none"):
         return NoneDriver()
     if isinstance(spec, str):
-        spec = named_spec(ROOT, spec, {})
+        spec = named_spec(ROOT, spec, load_cfg(ROOT))
     if isinstance(spec, dict):
         argv = spec.get("command")
         env = spec.get("env") or {}
@@ -1639,6 +1639,7 @@ def driver_from(spec):
 # ---------------------------------------------------------------- which driver: the skills that have one, this machine's choice
 
 CHOICE_FILE = Path(".bridge") / "workplace.json"
+DRIVERLESS = ("tasks", "teams")     # subcommands that never ask the driver
 DRIVER_KEY = "workplace_driver"        # metadata key in a skill's SKILL.md: its driver script, relative to the skill
 
 
@@ -1659,31 +1660,50 @@ def _frontmatter(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+DRIVER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def skill_driver(root: Path, name: str) -> Path | None:
+    """The driver script skills/<name>/SKILL.md announces, when it exists inside that skill; one file read, so a
+    named driver costs no scan of every skill"""
+    if not isinstance(name, str) or not DRIVER_NAME_RE.fullmatch(name):
+        return None
+    folder = Path(root) / "skills" / name
+    rel = (_frontmatter(folder / "SKILL.md").get("metadata") or {}).get(DRIVER_KEY)
+    if not isinstance(rel, str) or not rel.strip():
+        return None
+    script = (folder / rel).resolve()
+    if not script.is_file() or folder.resolve() not in script.parents:
+        return None
+    return folder / rel
+
+
 def discover_drivers(root: Path) -> dict:
     """{skill name: {"skill", "script"}} for every skill whose SKILL.md names a driver script that exists inside it"""
     found = {}
     for manifest in sorted(Path(root).glob("skills/*/SKILL.md")):
-        folder = manifest.parent
-        rel = ((_frontmatter(manifest).get("metadata") or {}).get(DRIVER_KEY))
-        if not isinstance(rel, str) or not rel.strip():
-            continue
-        script = (folder / rel).resolve()
-        if not script.is_file() or folder.resolve() not in script.parents:
-            continue
-        found[folder.name] = {"skill": folder.name, "script": folder / rel}
+        script = skill_driver(root, manifest.parent.name)
+        if script is not None:
+            found[manifest.parent.name] = {"skill": manifest.parent.name, "script": script}
     return found
 
 
 def named_spec(root: Path, name: str, cfg: dict) -> dict:
     """A driver skill's name -> the command spec that runs it, with its env from workplace.drivers.<name>.env"""
-    found = discover_drivers(root)
-    if name not in found:
+    script = skill_driver(root, name)
+    if script is None:
         raise ValueError(f"workplace.driver names {name!r}, but no skill announces that driver "
-                         f"(metadata.{DRIVER_KEY}); this Bridge has: {', '.join(sorted(found)) or 'none'}")
-    env = ((cfg.get("drivers") or {}).get(name) or {}).get("env") or {}
+                         f"(metadata.{DRIVER_KEY}); this Bridge has: {', '.join(sorted(discover_drivers(root))) or 'none'}")
+    drivers = cfg.get("drivers") or {}
+    if not isinstance(drivers, dict):
+        raise ValueError("workplace.drivers must be a mapping of driver names")
+    entry = drivers.get(name) or {}
+    if not isinstance(entry, dict):
+        raise ValueError(f"workplace.drivers.{name} must be a mapping (env: ...)")
+    env = entry.get("env") or {}
     if not isinstance(env, dict):
         raise ValueError(f"workplace.drivers.{name}.env must be a mapping")
-    return {"name": name, "command": [sys.executable, str(found[name]["script"])], "env": dict(env)}
+    return {"name": name, "command": [sys.executable, str(script)], "env": dict(env)}
 
 
 def read_choice(root: Path) -> str | None:
@@ -1719,12 +1739,18 @@ def effective_spec(root: Path, cfg: dict):
     choice = read_choice(root)
     if choice == "none":
         return "none"
-    if choice and choice in discover_drivers(root):
+    if choice and skill_driver(root, choice) is not None:
         return named_spec(root, choice, cfg)
     spec = cfg.get("driver")
     if isinstance(spec, str) and spec != "none":
         return named_spec(root, spec, cfg)
     return spec
+
+
+def current_driver(root: Path, cfg: dict):
+    """The driver in effect on this machine, for every caller (workplace.py, the briefing): ValueError when it cannot
+    be built"""
+    return driver_from(effective_spec(root, cfg))
 
 
 def drivers_state(root: Path, cfg: dict) -> dict:
@@ -1737,6 +1763,10 @@ def drivers_state(root: Path, cfg: dict) -> dict:
     if configured not in ("none", "custom") and configured not in found:
         warnings.append(f"workplace.driver names {configured!r}, which no skill announces")
     effective = choice if choice == "none" or choice in found else configured
+    try:
+        current_driver(root, cfg)
+    except ValueError as exc:
+        warnings.append(f"the driver in effect cannot run: {exc}")
     return {"drivers": [{"name": n, "skill": d["skill"], "script": str(d["script"])} for n, d in found.items()],
             "configured": configured, "chosen": choice, "effective": effective, "warnings": warnings}
 
@@ -1963,10 +1993,12 @@ def main(argv=None) -> int:
     if args.cmd in ("drivers", "driver"):
         return drivers_cli(args, cfg)
     try:
-        driver = driver_from(effective_spec(args.root, cfg))
+        driver = current_driver(args.root, cfg)
     except ValueError as exc:
-        print(exc, file=sys.stderr)
-        return 1
+        if args.cmd not in DRIVERLESS:
+            print(exc, file=sys.stderr)
+            return 1
+        driver = NoneDriver()       # tasks and teams read no tab, a broken driver must not take them down
     today = dt.date.today()
 
     if args.cmd == "propose":
