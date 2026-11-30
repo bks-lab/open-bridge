@@ -30,6 +30,9 @@ export { FILES_PAGE }
  *  where the Bridge knows a peer, runs an agent or already has a journal */
 export const a2aTrafficOn = s => !!s?.boot?.config?.a2a_traffic
 
+/** The count on the A2A traffic tab: what waits on me in the journal (a2a_journal.py kpis), once the tab was read */
+export const a2aTabCount = s => s?.a2a?.data?.kpis?.me?.n ?? 0
+
 /** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces): the agents then live in it, not on a page */
 export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
 

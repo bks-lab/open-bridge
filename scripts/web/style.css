@@ -3544,35 +3544,7 @@ details.hl-block:not([open]) > summary > svg { transform: rotate(-90deg); }
 .person-engine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 0; }
 .person-engine strong { min-width: 6em; text-transform: capitalize; }
 
-/* ---------------------------------------------------------------- A2A traffic (views/a2a.js) */
+/* ---------------------------------------------------------------- A2A traffic (views/a2a.js): its filter row; the tab itself: a2a.css */
 
 .a2a-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 4px; }
 .a2a-peer { display: inline-flex; align-items: center; gap: 8px; }
-.a2a-overview .ptabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
-.a2a-chain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.a2a-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 10px;
-  border-left: 3px solid var(--border-strong); background: var(--surface-muted); border-radius: var(--radius-sm); }
-.a2a-step.is-gap { border-left-style: dashed; border-left-color: var(--border); background: transparent; }
-.a2a-step.is-wait { border-left-color: var(--warning); }
-.a2a-views { margin-left: auto; }
-.a2a-row { cursor: pointer; }
-.a2a-row:hover td, .a2a-row:focus-visible td { background: var(--accent-subtle); }
-.a2a-row:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
-.a2a-step.is-recorded { display: block; padding: 0; }
-.a2a-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%; padding: 6px 10px;
-  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.a2a-step-head:hover { background: var(--accent-subtle); }
-.a2a-delta { min-width: 64px; color: var(--on-surface-muted); }
-.a2a-caret { margin-left: auto; color: var(--on-surface-muted); }
-.a2a-fields { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 2px 12px; margin: 0; padding: 6px 12px 10px; }
-.a2a-field { display: contents; }
-.a2a-field dt { align-self: center; }
-.a2a-field dd { display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; }
-.a2a-value { overflow-wrap: anywhere; word-break: break-all; }
-.a2a-sub { margin: 14px 0 6px; }
-.a2a-text summary { cursor: pointer; padding: 4px 0; }
-.a2a-pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; padding: 8px 10px; background: var(--surface-muted);
-  border-radius: var(--radius-sm); font-size: 12px; max-height: 420px; overflow: auto; }
-.a2a-raw { margin-top: 12px; }
-.a2a-logtbl { font-size: 11.5px; }
-.a2a-logtbl td { padding: 4px 8px; white-space: nowrap; }

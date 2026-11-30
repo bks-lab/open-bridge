@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -219,7 +219,9 @@ const store = createStore({
   layout: 'wide',
   ui: {
     // a new visit opens on the start page, a reload stays where it was; the project chip chosen there is kept
-    page: reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
+    // a deep link into the A2A traffic tab (?sel=in:<id>, ?view=log) opens that tab (views/a2a.js reads the rest)
+    page: params.get('sel') || ['overview', 'log', 'health'].includes(params.get('view')) ? A2A_TRAFFIC_PAGE
+      : reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
     // the area Work, Chat and Sessions show (logic.js areaScope), Work's star filter, the news on the start page
     // one area filter: the project chosen on the start page before it was one carries over
     area: load('bridge-cockpit.area', '') || load('bridge-cockpit.homeProject', '') || null, pinnedOnly: load('bridge-cockpit.pinnedOnly', '0') === '1',
@@ -601,6 +603,14 @@ const handlers = {
   // a brief written, proposed, applied or dropped, here or by the server's own pass (describe.py changed)
   describe(ev) {
     if (typeof ev?.key === 'string') store.set(s => ({ ...s, describe: { ...s.describe, [ev.key]: ev } }))
+  },
+  // the A2A journal changed through the cockpit (a follow up read a task again): the tab reads it again
+  a2a() {
+    const a2a = store.get().a2a
+    if (!a2a?.data) return
+    ctl.loadA2A({ hours: a2a.hours, peer: a2a.peer })
+    if (a2a.exchange?.id) ctl.openA2AExchange(a2a.exchange.id, a2a.exchange.direction ?? '')
+    if (a2a.log?.filters) ctl.loadA2ALog(a2a.log.filters)
   },
   agents(a) {
     const before = store.get().agents?.convs ?? []
@@ -1905,6 +1915,8 @@ const ctl = {
     store.set(s => ({ ...s, a2a: { ...s.a2a, log: res.ok ? { status: 'ok', data: res.data.log, error: null, filters: f, key }
       : { ...s.a2a.log, status: 'error', error: res.error?.message ?? null } } }))
   },
+  // the A2A traffic tab's Follow up: a2a.py get for an outbound task (verb a2a_follow_up); the `a2a` event reloads the tab
+  a2aFollowUp: (peer, task) => act('a2a_follow_up', { peer, task }),
   closeA2AExchange: () => store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: null } })),
   // days: 7, 30 or 90; without it the range asked for last
   loadUsage: async days => {
