@@ -265,12 +265,21 @@ def on_auth_error(_conn: HTTPConnection, exc: Exception) -> JSONResponse:
     return _unauthorized(str(exc))
 
 
-def require_peer(endpoint):
-    """Wrap a route endpoint so only an authenticated peer reaches it."""
+def require_peer(endpoint, on_refused=None):
+    """Wrap a route endpoint so only an authenticated peer reaches it.
+
+    ``on_refused(request)`` runs for each refusal (the server journals it); it never
+    changes the answer, and an error inside it is swallowed.
+    """
 
     async def guarded(request):
         user = request.scope.get("user")
         if user is None or not getattr(user, "is_authenticated", False):
+            if on_refused is not None:
+                try:
+                    on_refused(request)
+                except Exception:  # noqa: BLE001
+                    pass
             return _unauthorized("token required")
         return await endpoint(request)
 

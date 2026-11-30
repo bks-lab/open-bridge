@@ -5,11 +5,15 @@ on:
     branches: [main, 'user/**']
     paths:
       - 'agents/**'
+      # the runtime loads the A2A journal from the a2a skill (agents/_runtime/journal.py)
+      - 'skills/a2a/scripts/a2a_journal.py'
       - '.github/workflows/agents-tests.yml'
   pull_request:
     branches: [main, 'user/**']
     paths:
       - 'agents/**'
+      # the runtime loads the A2A journal from the a2a skill (agents/_runtime/journal.py)
+      - 'skills/a2a/scripts/a2a_journal.py'
       - '.github/workflows/agents-tests.yml'
   # Manual re-run on any ref.
   workflow_dispatch:

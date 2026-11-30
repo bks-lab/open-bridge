@@ -689,6 +689,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_themes.py",
     "scripts/lib/bridge_cockpit/prio.py",                 # Prio's read-in rows and its second ranker, Haiku
     "scripts/tests/test_bridge_cockpit_prio.py",
+    "scripts/lib/bridge_cockpit/a2a_traffic.py",          # the A2A traffic tab: the journal query of skills/a2a
     "scripts/lib/bridge_cockpit/activity.py",             # Work through: the Activity of a point, its documents, attach
     "scripts/tests/test_bridge_cockpit_activity.py",
     "scripts/lib/bridge_cockpit/checkin.py",              # Work through: the Bridge looks before a check-in
@@ -758,6 +759,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/api.js",
     "scripts/web/components.js",
     "scripts/web/views/agents.js",
+    "scripts/web/views/a2a.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",
@@ -823,6 +825,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-flow.js",               # the Work through page's texts, taken in by text.js
     "scripts/web/text-chat.js",               # the chat's area switch texts, taken in by text.js
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
+    "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
     "scripts/web/tokens.css",
@@ -831,6 +834,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/files.css",                  # the files view's rules, loaded right after style.css
     "scripts/web/flow.css",                   # the Work through page's rules, loaded right after files.css
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
+    "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
     "scripts/web/favicon.ico",                # the cockpit's icon, for tabs, bookmarks and favourites
     "scripts/web/apple-touch-icon.png",
@@ -850,6 +854,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/cockpit_render.mjs",
     "scripts/tests/bridge_cockpit_aria.test.mjs",
     "scripts/tests/bridge_cockpit_draft_cards.test.mjs",
+    "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
@@ -888,6 +893,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge-python.sh",
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
+    "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which

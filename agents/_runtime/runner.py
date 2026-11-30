@@ -391,6 +391,9 @@ class SubprocessClaudeRunner:
                 if etype == "result":
                     _raise_if_error(evt)
                     answer = evt.get("result") or evt.get("text") or ""
+                    usage = usage_of(evt)
+                    if usage:
+                        yield usage
                     if self._trust == "private":
                         session_id = evt.get("session_id")
                         if session_id:
@@ -499,3 +502,21 @@ def _label_from_tool_use(name: str, tool_input: dict) -> tuple[str, str]:
             return "Bash", "Checking availability"
         return "Bash", "Running a command"
     return "Other", "Working…"
+
+
+def usage_of(evt: dict) -> dict | None:
+    """Token counts of a ``result`` event as ``{"kind": "usage", ...}``, or None when absent.
+
+    Input counts the cached tokens too, since they were read for this turn. Only the
+    counts leave this function, never the text. The A2A journal records them at level
+    steps (docs/a2a-journal.md).
+    """
+    raw = evt.get("usage") if isinstance(evt, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    num = lambda k: raw.get(k) if isinstance(raw.get(k), int) else 0  # noqa: E731
+    inp = num("input_tokens") + num("cache_read_input_tokens") + num("cache_creation_input_tokens")
+    out = num("output_tokens")
+    if not inp and not out:
+        return None
+    return {"kind": "usage", "input_tokens": inp, "output_tokens": out, "tokens": inp + out}

@@ -3543,3 +3543,8 @@ details.hl-block:not([open]) > summary > svg { transform: rotate(-90deg); }
 
 .person-engine { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 0; }
 .person-engine strong { min-width: 6em; text-transform: capitalize; }
+
+/* ---------------------------------------------------------------- A2A traffic (views/a2a.js): its filter row; the tab itself: a2a.css */
+
+.a2a-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 4px; }
+.a2a-peer { display: inline-flex; align-items: center; gap: 8px; }

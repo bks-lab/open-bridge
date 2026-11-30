@@ -27,15 +27,22 @@ import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import string
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+
+try:  # the journal sits next to this file; a copy of a2a.py without it still talks
+    import a2a_journal as journal_lib
+except ImportError:  # pragma: no cover
+    journal_lib = None
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_DIR / "assets"
@@ -109,6 +116,19 @@ def check_peer(data: dict, stem: str) -> None:
         raise A2AError(f"peer {name}: auth must be none or bearer, not {auth!r}")
     if auth == "bearer" and not _REF.match(str(data.get("credential_ref", ""))):
         raise A2AError(f"peer {name}: auth bearer needs credential_ref as a secret reference")
+
+
+def journal_peer(target: str, peer: dict | None) -> str:
+    """How the journal names a target: the peer id, or a URL's host[:port] only.
+
+    Never the URL itself: userinfo, path and query can carry a credential. The name
+    matches what ``a2a.journal.peers`` overrides and the cockpit's peer filter take.
+    """
+    if peer:
+        return str(peer["name"])
+    parts = urllib.parse.urlsplit(target)
+    host = (parts.hostname or "unknown").lower()
+    return f"{host}:{parts.port}" if parts.port else host
 
 
 def resolve_target(target: str, root: Path) -> tuple[str, dict | None]:
@@ -264,22 +284,79 @@ def _headers(protocol: str, token: str | None) -> dict:
     return h
 
 
+class Exchange:
+    """What the journal needs to know about one ask: who, what kind, why, and its trace.
+
+    ``journal`` None (a library caller, ``probe``) records nothing. Session and reason
+    stay local: they go into the journal, never over the wire.
+    """
+
+    def __init__(self, journal=None, *, peer: str | None = None, kind: str = "question",
+                 subject: str | None = None, reason: str | None = None, session: str | None = None,
+                 trace_id: str | None = None) -> None:
+        self.journal, self.peer, self.kind, self.subject = journal, peer, kind, subject or None
+        self.reason, self.session = reason or None, session
+        if trace_id:
+            self.trace_id = trace_id
+        elif journal_lib is not None:
+            _, self.trace_id = journal_lib.new_traceparent()
+        else:  # pragma: no cover
+            self.trace_id = uuid.uuid4().hex
+
+    def traceparent(self) -> str:
+        """A W3C traceparent in this exchange's trace, a new span per request."""
+        if journal_lib is not None:
+            return journal_lib.child_traceparent(self.trace_id)
+        return f"00-{self.trace_id}-{uuid.uuid4().hex[:16]}-01"  # pragma: no cover
+
+    def record(self, event: str, **fields) -> None:
+        if self.journal is None:
+            return
+        try:
+            self.journal.record(event, direction="out", peer=self.peer, trace_id=self.trace_id, **fields)
+        except Exception:  # noqa: BLE001, the journal never breaks a send
+            pass
+
+
+def error_class(exc: BaseException) -> str:
+    """A short class for a failed send, the journal's ``error`` field (ssl_eof, timeout, refused...)."""
+    if isinstance(exc, urllib.error.URLError) and isinstance(getattr(exc, "reason", None), BaseException):
+        return error_class(exc.reason)
+    if isinstance(exc, socket.gaierror):
+        return "dns"
+    if isinstance(exc, ssl.SSLEOFError):
+        return "ssl_eof"
+    if isinstance(exc, ssl.SSLError):
+        return "ssl"
+    if isinstance(exc, (TimeoutError,)) or exc.__class__.__name__ == "timeout":
+        return "timeout"
+    if isinstance(exc, ConnectionRefusedError):
+        return "connection_refused"
+    if isinstance(exc, ConnectionResetError):
+        return "connection_reset"
+    if isinstance(exc, urllib.error.URLError):
+        return "network"
+    return exc.__class__.__name__.lower()
+
+
 def ask(card: dict, question: str, *, token: str | None, context_id: str | None = None,
         wait: float = 0, poll_every: float = 5, timeout: float = 200,
         metadata: dict | None = None, nonblocking: bool = False,
-        busy_retries: int = BUSY_RETRIES) -> dict:
+        busy_retries: int = BUSY_RETRIES, exchange: Exchange | None = None) -> dict:
     """Send one question; poll while the peer holds the task (e.g. awaiting approval).
 
     A task the peer shed as busy is sent again after its retry delay, at most
-    ``busy_retries`` times; the last busy task is returned as it came.
+    ``busy_retries`` times; the last busy task is returned as it came. With an
+    ``exchange`` that has a journal, every attempt is written before it is sent.
     """
+    exchange = exchange or Exchange()
     protocol, url = card_endpoint(card)
     if not protocol.startswith(SUPPORTED_MAJORS):
         raise A2AError(f"unsupported protocol version {protocol or 'missing'}")
     for attempt in range(max(0, busy_retries) + 1):
         task = _send_once(card, question, protocol, url, token=token, context_id=context_id,
                           wait=wait, poll_every=poll_every, timeout=timeout,
-                          metadata=metadata, nonblocking=nonblocking)
+                          metadata=metadata, nonblocking=nonblocking, exchange=exchange)
         delay = busy_retry_after(task)
         if delay is None or attempt == max(0, busy_retries):
             return task
@@ -289,35 +366,77 @@ def ask(card: dict, question: str, *, token: str | None, context_id: str | None 
 
 def _send_once(card: dict, question: str, protocol: str, url: str, *, token: str | None,
                context_id: str | None, wait: float, poll_every: float, timeout: float,
-               metadata: dict | None, nonblocking: bool) -> dict:
+               metadata: dict | None, nonblocking: bool, exchange: Exchange) -> dict:
     payload = build_payload(question, context_id, protocol, nonblocking=nonblocking or wait > 0,
                             metadata=metadata)
-    status, body = http_json(url, body=payload,
-                             headers=_headers(protocol, token), timeout=timeout)
+    message_id = payload["params"]["message"]["messageId"]
+    # Write before send: a request that breaks on the way still leaves its message_id behind.
+    exchange.record("prepared", message_id=message_id, context_id=context_id, kind=exchange.kind,
+                    subject=exchange.subject, session=exchange.session, reason=exchange.reason,
+                    content=question)
+    headers = {**_headers(protocol, token), "traceparent": exchange.traceparent()}
+    try:
+        status, body = http_json(url, body=payload, headers=headers, timeout=timeout)
+    except Exception as exc:
+        exchange.record("send_failed", message_id=message_id, error=error_class(exc))
+        raise
+    failure = None
     if status in (401, 403):
-        raise A2AError(f"peer refused the call ({status}): token missing, wrong, or bound to another identity")
-    if status != 200 or not isinstance(body, dict):
-        raise A2AError(f"peer answered HTTP {status}")
-    if "error" in body:
-        raise A2AError(f"peer error {body['error'].get('code')}: {body['error'].get('message')}")
+        failure = ("refused", f"peer refused the call ({status}): token missing, wrong, or bound to another identity")
+    elif status != 200 or not isinstance(body, dict):
+        failure = (f"http_{status}", f"peer answered HTTP {status}")
+    elif "error" in body:
+        failure = (f"rpc_{body['error'].get('code')}",
+                   f"peer error {body['error'].get('code')}: {body['error'].get('message')}")
+    if failure:
+        exchange.record("send_failed", message_id=message_id, error=failure[0])
+        raise A2AError(failure[1])
     task = _task_of(body.get("result") or {})
+    state = _state(task)
+    # the answer's wording reaches only the content file, and only at level content
+    exchange.record("accepted", message_id=message_id, task_id=task.get("id"),
+                    context_id=task.get("contextId") or context_id, state=state or None,
+                    content=task_text(task) if state == "completed" else None)
     deadline = time.monotonic() + wait
     while _state(task) not in TERMINAL and task.get("id") and time.monotonic() < deadline:
         time.sleep(poll_every)
-        task = get_task(card, task["id"], token=token, timeout=timeout) or task
+        task = get_task(card, task["id"], token=token, timeout=timeout, exchange=exchange, known=state) or task
+        state = _state(task)
     return task
 
 
-def get_task(card: dict, task_id: str, *, token: str | None, timeout: float = 60) -> dict | None:
-    """Read a task again (a held one may have been approved meanwhile), without sending anything new."""
+def get_task(card: dict, task_id: str, *, token: str | None, timeout: float = 60,
+             exchange: Exchange | None = None, known: str | None = None) -> dict | None:
+    """Read a task again (a held one may have been approved meanwhile), without sending anything new.
+
+    With an ``exchange``, a state this journal has not recorded yet for the task is
+    written as a ``state`` event (``known`` is the last state the caller already wrote).
+    """
+    exchange = exchange or Exchange()
     protocol, url = card_endpoint(card)
     method = "GetTask" if protocol.startswith("1.") else "tasks/get"
-    status, got = http_json(url, body={"jsonrpc": "2.0", "id": "poll", "method": method, "params": {"id": task_id}},
-                            headers=_headers(protocol, token), timeout=timeout)
+    try:
+        status, got = http_json(url, body={"jsonrpc": "2.0", "id": "poll", "method": method, "params": {"id": task_id}},
+                                headers={**_headers(protocol, token), "traceparent": exchange.traceparent()},
+                                timeout=timeout)
+    except Exception as exc:
+        # Without this line the exchange would stay `working` in the journal for good.
+        exchange.record("poll_failed", task_id=task_id, error=error_class(exc))
+        raise
     if status in (401, 403):
+        exchange.record("poll_failed", task_id=task_id, error="refused")
         raise A2AError(f"peer refused the call ({status}): token missing, wrong, or bound to another identity")
+    if status != 200:
+        exchange.record("poll_failed", task_id=task_id, error=f"http_{status}")
     if isinstance(got, dict) and isinstance(got.get("result"), dict):
-        return _task_of(got["result"])
+        task = _task_of(got["result"])
+        state = _state(task)
+        if exchange.journal is not None and state:
+            last = known if known is not None else exchange.journal.last_state(task_id, direction="out")
+            if state != last:
+                exchange.record("state", task_id=task_id, state=state,
+                                content=task_text(task) if state == "completed" else None)
+        return task
     return None
 
 
@@ -455,6 +574,29 @@ def _print_findings(rows: list[tuple[str, bool, str]]) -> int:
     return 0 if all(ok for _, ok, _ in rows) else 1
 
 
+def fetch_card_for(url: str, exchange: Exchange) -> dict:
+    """fetch_card, journaled: a peer whose card cannot be read never got a message, but the
+    owner asked for one, so the Overview shows it as a failed send (stage card)."""
+    try:
+        return fetch_card(url)
+    except Exception as exc:
+        error = "card" if isinstance(exc, A2AError) else error_class(exc)
+        exchange.record("send_failed", ref=f"card-{uuid.uuid4().hex[:12]}", stage="card", error=error,
+                        kind=exchange.kind, session=exchange.session, reason=exchange.reason)
+        raise
+
+
+def open_journal(root: Path):
+    """This Bridge's journal, or None when the journal library is missing or cannot open."""
+    if journal_lib is None:
+        return None
+    try:
+        return journal_lib.open_journal(root)
+    except Exception as exc:  # noqa: BLE001, a broken journal setting never stops a send
+        print(f"a2a journal: not opened ({exc.__class__.__name__}); the send goes on", file=sys.stderr)
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(prog="a2a", description="Talk to other Bridges over A2A.")
@@ -464,11 +606,13 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("ask"); a.add_argument("peer"); a.add_argument("question")
     a.add_argument("--context"); a.add_argument("--wait", type=float, default=0)
     a.add_argument("--json", action="store_true")
+    a.add_argument("--reason", default="", help="local only: the issue or task this ask is for (journal)")
     g = sub.add_parser("get"); g.add_argument("peer"); g.add_argument("task_id")
     g.add_argument("--json", action="store_true")
     rq = sub.add_parser("request"); rq.add_argument("peer"); rq.add_argument("text")
     rq.add_argument("--subject", default=""); rq.add_argument("--wait", type=float, default=0)
     rq.add_argument("--json", action="store_true")
+    rq.add_argument("--reason", default="", help="local only: the issue or task this request is for (journal)")
     ru = sub.add_parser("rules"); ru.add_argument("peer"); ru.add_argument("--json", action="store_true")
     pr = sub.add_parser("probe"); pr.add_argument("peer")
     pr.add_argument("--prompts", type=Path, default=ASSETS / "probe-prompts.yaml")
@@ -478,6 +622,12 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--peer", action="append", default=[])
     args = p.parse_args(argv)
     root = repo_root()
+    journal = open_journal(root)
+
+    def exchange(peer: str, kind: str, subject: str | None = None, trace_id: str | None = None) -> Exchange:
+        return Exchange(journal, peer=peer, kind=kind, subject=subject, reason=getattr(args, "reason", "") or None,
+                        session=journal.settings.session() if journal else None, trace_id=trace_id)
+
     try:
         if args.cmd == "peers":
             for peer_id, data in load_peers(root).items():
@@ -489,25 +639,31 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "ask":
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
-            task = ask(fetch_card(url), args.question, token=token, context_id=args.context, wait=args.wait)
+            ex = exchange(journal_peer(args.peer, peer), "question")
+            task = ask(fetch_card_for(url, ex), args.question, token=token, context_id=args.context, wait=args.wait,
+                       exchange=ex)
             return print_task(task, args.json)
         if args.cmd in ("request", "rules"):
             url, peer = resolve_target(args.peer, root)
-            card = fetch_card(url)
+            ex = (exchange(journal_peer(args.peer, peer), "request", subject=args.subject) if args.cmd == "request"
+                  else exchange(journal_peer(args.peer, peer), "policy"))
+            card = fetch_card_for(url, ex)
             require_skill(card, REQUEST_SKILL if args.cmd == "request" else POLICY_SKILL)
             token = with_token(peer, argv)
             if args.cmd == "request":
                 meta = {"kind": "request", **({"subject": args.subject} if args.subject else {})}
                 task = ask(card, args.text, token=token, wait=args.wait, nonblocking=True,
-                           metadata={"bridge_request": meta})
+                           metadata={"bridge_request": meta}, exchange=ex)
             else:
                 task = ask(card, "rules and history", token=token,
-                           metadata={"bridge_request": {"kind": "policy"}})
+                           metadata={"bridge_request": {"kind": "policy"}}, exchange=ex)
             return print_task(task, args.json)
         if args.cmd == "get":
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
-            task = get_task(fetch_card(url), args.task_id, token=token)
+            trace = journal.trace_of(args.task_id) if journal else None
+            task = get_task(fetch_card(url), args.task_id, token=token,
+                            exchange=exchange(journal_peer(args.peer, peer), "question", trace_id=trace))
             if task is None:
                 raise A2AError(f"the peer does not know task {args.task_id}")
             return print_task(task, args.json)

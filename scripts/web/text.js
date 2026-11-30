@@ -13,6 +13,7 @@ import { TASKBOARD } from './text-taskboard.js'
 import { FILES } from './text-files.js'
 import { FLOW } from './text-flow.js'
 import { CHAT } from './text-chat.js'
+import { A2A } from './text-a2a.js'
 
 /** The CLI an error names ("the claude CLI is not available"), or null */
 const cliName = e => /\bthe (\S+) CLI\b/.exec(String(e?.message ?? ''))?.[1] ?? null
@@ -1302,6 +1303,7 @@ const en = {
     hintTour: 'On a journey from node to node. A click stops it',
   },
   home: HOME.en,
+  a2a: A2A.en,
   agentsTab: 'A2A connections',
   agentsIntro: 'A2A agents this Bridge may ask. Nothing goes out without your click.',
   agentsListHide: 'Hide the list of agents for more room',
@@ -3220,6 +3222,7 @@ const de = {
     hintTour: 'Auf Reise von Knoten zu Knoten. Ein Klick hält an',
   },
   home: HOME.de,
+  a2a: A2A.de,
   agentsTab: 'A2A-Zugänge',
   agentsIntro: 'A2A-Agenten, die diese Bridge fragen darf. Nichts geht ohne deinen Klick hinaus.',
   agentsListHide: 'Liste der Agenten ausblenden, mehr Platz für das Gespräch',
