@@ -3748,34 +3748,46 @@ The settings page switches `enabled` and `auto` on top of the config, kept in
 
 The tab A2A traffic (`@a2a-traffic`, behind More) draws this Bridge's A2A journal
 ([a2a-journal.md](a2a-journal.md)): what went in and out over A2A, to whom, how it ended
-and what still waits on whom. The bootstrap says whether the tab stands
-(`config.a2a_traffic`: a peer in `infra/a2a-peers/`, an agent under `agents/`, or a
-journal folder already there).
+and what still waits on whom. It follows the approved design of PR 719 (a clickable mockup);
+its rules live in `scripts/web/a2a.css`, all under `.a2t`, every colour a token or a
+`color-mix()` of tokens. The bootstrap says whether the tab stands (`config.a2a_traffic`: a
+peer in `infra/a2a-peers/`, an agent under `agents/`, or a journal folder already there); its
+tab in the bar carries the count of what waits on you.
 
-- **Overview**: the tabs Inbound, Outbound, Open and Info-only with the server's counts,
-  the filters time window (1 day, 2 days, 7 days, 30 days) and peer, and one row per
-  exchange: last change, direction and peer, kind, state with its error, waiting on, the
-  local reason, the level it was recorded at, and the id, which opens the Exchange view.
-- **Exchange view**: the chain of one exchange, every event with its time, duration,
-  model and tokens; a gap reads "not recorded" with the reason, and an open wait closes
-  the chain.
-- **Health**: per peer and day, out, in, answered, errors, refused, open, median accept, median
-  model run, tokens and the levels recorded.
-- **Log** (the switch beside the title): every event as written, newest first, in a dense
-  monospace table, with the filters direction, peer, event and a search over the ids; a row
-  opens its exchange.
-- In the Exchange view a whole Overview row opens it; every step opens to all its fields in
-  full (the time to the millisecond in UTC and here, every id, state, error class, stage,
-  cause, duration, model, tokens, session, reason, count, level), each with a copy button;
-  each step shows the time since the one before and the head the total. At level content
-  the question and the answer fold out with their length; below it the page says the wording
-  was not recorded. "Raw JSON" shows the exact journal lines of the exchange to copy.
+- **Needs you**: what waits on you, whatever the time window and the filters, approvals
+  first, then the oldest (`a2a_journal.py` `needs`). Each card names the action: Follow up
+  runs `a2a.py get` for an outbound task of a declared https peer (verb `a2a_follow_up`, the
+  journal records what comes back and the event `a2a` reads the tab again); Approve and Send
+  again have no generic backend yet, so they stand disabled with the reason in their tooltip,
+  never as a button that only pretends. "N more" opens the cards that do not fit the row.
+- **Tiles**: Open, waiting on: me, errors in 24 h, median to answer, tokens in 24 h
+  (`kpis`); a click shows Open, switches on "only waiting on: me", opens the Log filtered on
+  errors, or opens Health.
+- **Overview**: the segments All, Inbound, Outbound, Open and Info-only, rows grouped by day
+  with relative times; at level content a row's title is the start of its question (the
+  `question` of each row). A row opens its exchange beside the list; below 1100 px it opens
+  as a drawer (Escape or the scrim closes it).
+- **Exchange**: facts, every id in full behind a copy button, the counterpart in the same
+  journal; the **trace** as lanes (my Bridge, broker, counterpart) on a time axis that squeezes
+  a long wait into a marked break, model runs as bars, waits hatched by who they wait on,
+  what was not recorded dashed; a click on a mark opens its event below. **Events** as rows
+  with key=value pills, each opening to all its fields, the wording at level content (or why
+  there is none) and its journal line; **Raw JSON** shows the exact journal and content lines.
+- **Log**: every event, newest first, filtered by direction, event types (each with its
+  count) and a search over the ids; a row opens its exchange with that event marked.
+- **Health**: a card per peer (badges only where a threshold is crossed, a week of bars on
+  one scale) or the table per peer and day.
+- Deep links: `?view=overview|log|health` and `?sel=in:<id>` or `?sel=out:<id>` open the tab
+  there, also through a login link.
 
-`GET /api/a2a/traffic?hours=48&peer=`, `GET /api/a2a/log?hours=&peer=&direction=&event=&q=` and `GET /api/a2a/exchange?id=<task or message id>&direction=in|out`
-return what `skills/a2a/scripts/a2a_journal.py list|health|log|show --json` print
-(`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and
-reads the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws. Both
-are read only, owner only and scrubbed like every detail read from disk. Hours are a number above 0 and at most 9600, a peer an id,
+`GET /api/a2a/traffic?hours=48&peer=` (with `needs`, `kpis`, `health_cards`),
+`GET /api/a2a/log?hours=&peer=&direction=&events=a,b&q=` and
+`GET /api/a2a/exchange?id=<task or message id>&direction=in|out` (with `trace`, `content`,
+`raw`) return what `skills/a2a/scripts/a2a_journal.py` computes
+(`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and reads
+the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws, keeping only the
+geometry of the time axis and the words. All three are read only, owner only and scrubbed
+like every detail read from disk. Hours are a number above 0 and at most 9600, a peer an id,
 anything else is refused with 400.
 
 ### The Setup page

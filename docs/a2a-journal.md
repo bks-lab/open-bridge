@@ -172,6 +172,12 @@ skills/a2a/a2a.sh journal list --json                                           
   since the step before); the exchange carries `total_ms`, `raw` (the exact journal lines, events
   and content lines) and, at level `content`, the question and the answer (`content`, each with
   its length and whether it was truncated). Below that level `content_status` is `not_recorded`.
+- **For the cockpit** the library also computes what waits on me (`needs`: approvals first,
+  then the oldest, each with its action), the tiles (`kpis`), Health as cards
+  (`health_cards`: badges only past a threshold, the exchanges of the last seven days), the
+  trace of an exchange as marks on lanes (`trace`), a tone per row, a severity per event and,
+  at level content, the start of each question in its row. `log` takes several event types
+  (`--event` repeated, `events=a,b` on the endpoint) and counts each type.
 - **Health**: per peer and day: out, in, answered, errors, open, median accept time
   (`prepared` to `accepted`), median model run, tokens, the levels recorded that day and
   the level in force now. A configured peer at level `off` is listed as such.
