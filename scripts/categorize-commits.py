@@ -501,6 +501,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_briefing_collision_once.py",
     "scripts/tests/bridge_cockpit_704_followup.test.mjs",
     "scripts/tests/test_briefing_dates.py",
+    "scripts/tests/test_briefing_calendar_access.py",
     "scripts/tests/fixtures/briefing/ado/query.json",
     "scripts/tests/fixtures/briefing/calendar/icalbuddy.txt",
     "scripts/tests/fixtures/briefing/calendar/sample.ics",

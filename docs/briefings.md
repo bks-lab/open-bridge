@@ -98,7 +98,7 @@ only the cockpit shows (resources, token use) and its pages, while
 | `tasks` | `work/tasks/*/STATUS.md`, with `streams: true` `work/streams/*/STATUS.md` too | `status` (default doing, review), `contexts`, `streams`, `max` |
 | `activity` | `work/log.md` rows of the last days | `days` (default 7), `max` |
 | `commits` | commits per repository per day as a sparkline (`▁▃█▂`), busiest first, by local committer date (the date `--since` filters on, so a rebase or another time zone lands on the right day). Repositories without commits in the window are left out; one that cannot be read is named under housekeeping; reaching the time limit fails the section instead of hiding repositories | `days` (1 or more, default 7), `repos` (registered names or paths; default: every clone the ecosystem files register, plus this Bridge; a clone is `local_path`, else `local_root` + the repository name from `github:`, and a file without `local_root` uses the one in `ecosystem.yaml`; `${var}` from bridge-config `identity:`), `author` (`me` = each repository's git user.email), `all_branches` (every local branch) |
-| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `event_steps` and `prepare` (see Calendar steps) |
+| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `calendar_fallback_hours` (see Calendar access), `event_steps` and `prepare` (see Calendar steps) |
 | `tracker` | work items from an external system | `provider`, `query`, `account_ref`, `state_map`, `max`, `to_inbox` |
 | `command` | any program printing a JSON list of items | `argv`, `max`, `to_inbox` |
 
@@ -400,6 +400,28 @@ calendar they come from (`-sc`) and matches the names; `ics` matches the file's
 `X-WR-CALNAME`; a `command` marks an event `"info": true` or names its
 `"calendar"`. An event that is in an info calendar and in an ordinary one counts
 as ordinary.
+
+**Calendar access.** icalBuddy answers `No calendars.` to a process that has no
+Calendar access, or only write-only access (a terminal hosted by a helper program
+that macOS treats as its own app). That reads like an empty account, so the
+section says what is missing instead, in the conversation language: Calendar
+access is missing for the calling app, allow full access under System Settings >
+Privacy & Security > Calendars. The section's `reason` carries that text and
+`detail` the raw icalBuddy line. Other permission-shaped answers (access denied,
+not authorized) read the same.
+
+Meanwhile another process on the same machine may have read the calendar, the
+cockpit as a service with access for one. Every live icalbuddy answer is kept per
+profile and section in `.bridge/briefing-cache/calendar-last/` (the
+`.last.json` snapshots keep only ids and fingerprints, no rows). When the live
+call lacks access, the section shows the newest such answer of **any** profile on
+this machine if it is for the same source (same `exclude_calendars` and
+`info_calendars`, at least as many `days`), was taken today and is younger than
+`calendar_fallback_hours` (default 6, `0` turns it off). Those rows are marked as
+the earlier fetch (`stale` with `permission: true`, `as_of`, and a `note` that
+shows the time and the permission message), so nobody takes them for live. An
+older or missing answer, or a different source, leaves the error above. A profile
+only ever writes its own file.
 
 **What an event carries.** Each calendar row names its `calendar`, and where the
 source has them its `location`, its `attendees` and a meeting link as `url`
