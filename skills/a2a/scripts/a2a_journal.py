@@ -940,8 +940,8 @@ def health_cards(events: list[dict], *, now: datetime | None = None, hours: floa
             "levels": sorted({r["recorded_level"] for r in rs}, key=RANK.get),
             "level_now": s.level_for(name), "accept_ms": _median(accept), "turn_ms": _median(turn),
             "badges": badges, "loud": loud})
-    order = {"danger": 0, "warning": 1, None: 2}
-    cards.sort(key=lambda c: (order[c["loud"]], -c["n"], str(c["peer"])))
+    # loud cards first (any badge), then the busiest: the order of the approved design
+    cards.sort(key=lambda c: (c["loud"] is None, -c["n"], str(c["peer"])))
     return {"days": days, "cards": cards, "max": max([1] + [v for c in cards for v in c["vol"]])}
 
 

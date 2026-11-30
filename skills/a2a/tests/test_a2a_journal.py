@@ -932,7 +932,9 @@ def test_r4_health_cards_per_peer_with_badges_a_week_of_volume_and_loud_first(tm
     assert by[None]["refused"] == 4 and {"kind": "refused", "n": 4} in by[None]["badges"]
     assert by["peer-off"]["errors"] == 1 and by["peer-off"]["loud"] == "danger"
     assert len(cards["days"]) == 7 and cards["days"][-1] == "2026-11-30" and b["vol"][-1] == 3
-    assert cards["max"] >= 3 and cards["cards"][0]["loud"] == "danger"
+    # loud first (any badge), then the busiest
+    assert cards["max"] >= 3 and [c["peer"] for c in cards["cards"]][0] == "peer-b"
+    assert all(c["loud"] for c in cards["cards"][:4]) and cards["cards"][-1]["loud"] is None
 
 
 def test_r4_the_log_takes_several_event_types_and_counts_each_type(tmp_path):
