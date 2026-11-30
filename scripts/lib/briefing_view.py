@@ -169,6 +169,10 @@ LABELS = {
     "stale": "the source did not answer, last rows shown",
     "stale_until": "GitHub limit reached, not asked until {until}, last rows shown",
     "stale_refreshing": "last rows, being refreshed",
+    # a calendar whose live call lacked Calendar access (briefing.py CalendarAccess)
+    "calendar_no_access": ("Calendar access is missing for the calling app. Allow it under System Settings > "
+                           "Privacy & Security > Calendars (full access), then run again."),
+    "calendar_stale": "Showing the earlier fetch, as of {time}.",
     "gh_draft": "draft",
     "gh_task": "task {slug}",
     "gh_step_analyze": "Analyse",
@@ -397,6 +401,9 @@ LABELS_DE = {
     "stale": "Quelle antwortet nicht, letzter Stand",
     "stale_until": "GitHub-Kontingent erschöpft, Abfrage erst ab {until}, letzter Stand",
     "stale_refreshing": "letzter Stand, wird gerade aktualisiert",
+    "calendar_no_access": ("Dem aufrufenden Programm fehlt der Zugriff auf den Kalender. Unter Systemeinstellungen > "
+                           "Datenschutz & Sicherheit > Kalender den vollen Zugriff erlauben, dann erneut abrufen."),
+    "calendar_stale": "Zeigt den früheren Abruf, Stand {time}.",
     "gh_draft": "Entwurf",
     "gh_task": "Aufgabe {slug}",
     "gh_step_analyze": "Analysieren",
@@ -3124,7 +3131,7 @@ def _page_section(section: dict, entry: dict, now: dt.datetime, labels: dict, ro
             # From the section's cache (`cache_minutes`): the time its source last answered.
             "as_of": _page_when(section["cached_at"], now, labels) if section.get("cached_at") else None,
             # a source that could not answer: its last kept rows, and why they are old
-            **({"stale": (labels["stale_refreshing"] if section["stale"].get("refreshing")
+            **({"stale": (section["stale"]["note"] if section["stale"].get("note") else labels["stale_refreshing"] if section["stale"].get("refreshing")
                           else labels["stale_until"].format(until=section["stale"]["until"]) if section["stale"].get("until")
                           else labels["stale"])} if isinstance(section.get("stale"), dict) else {}),
             # a board summary (github-board, github-work): one entry per board, its open cards per state and,

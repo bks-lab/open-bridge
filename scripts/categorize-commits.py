@@ -447,6 +447,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_tmux_driver.py",
     "scripts/tests/test_task.py",
     "scripts/tests/test_task_review.py",
+    "scripts/tests/test_task_ask_model.py",
     # Registered 2026-08-28: both are generic guards with no instance name in
     # them, both are RUN by validate.yml, and that workflow promotes. A core CI
     # job calling a file classified `user` is the same defect the `_tests`
@@ -501,6 +502,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_briefing_collision_once.py",
     "scripts/tests/bridge_cockpit_704_followup.test.mjs",
     "scripts/tests/test_briefing_dates.py",
+    "scripts/tests/test_briefing_calendar_access.py",
     "scripts/tests/fixtures/briefing/ado/query.json",
     "scripts/tests/fixtures/briefing/calendar/icalbuddy.txt",
     "scripts/tests/fixtures/briefing/calendar/sample.ics",

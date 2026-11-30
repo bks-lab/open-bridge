@@ -35,6 +35,13 @@ def add(root, slug, extra="", body="", kind="tasks", st="doing"):
     (d / "STATUS.md").write_text(status(slug, extra, body, st), encoding="utf-8")
 
 
+@pytest.fixture(autouse=True)
+def bare_claude(monkeypatch):
+    """The fake model command answers to the bare name `claude`; a ~/.local/bin/claude on the machine must not rename it."""
+    import lib.bridge_cockpit.quick as quick
+    monkeypatch.setattr(quick, "resolve_claude", lambda: "claude")
+
+
 @pytest.fixture()
 def repo(tmp_path):
     (tmp_path / "work").mkdir()
