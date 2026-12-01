@@ -68,6 +68,13 @@ cp -r agents/_template agents/<name>
 cd agents && uv run python -m _runtime.server --agent <name> --port 8011
 ```
 
+Leave `version:` out of `agent.yaml`. The card then advertises the release the
+code ships in: the nearest `v<semver>` tag reachable from the checkout, or
+`0.0.0+g<short sha>` in a clone without tags (`resolve_version` in
+`_runtime/config.py`). The protocol version comes from the installed a2a-sdk.
+Set `version:` only when a release tool stamps it for you; a hand-kept number
+goes stale.
+
 Then probe it:
 
 ```bash

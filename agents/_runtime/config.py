@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -154,6 +155,41 @@ def _is_on(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in _ON_VALUES
     return False
+
+
+_RELEASE_TAG = "v[0-9]*"
+
+
+def _git_out(cwd: Path, *args: str) -> str | None:
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = res.stdout.strip()
+    return out if res.returncode == 0 and out else None
+
+
+def resolve_version(spec_version: object, inst_dir: Path) -> str:
+    """The agent version the card advertises, never a number kept by hand.
+
+    An explicit ``version:`` in agent.yaml wins, for repos whose release tool
+    stamps it. Otherwise the nearest release tag ``v<semver>`` reachable from
+    the agent's checkout (the release this code ships in), then
+    ``0.0.0+g<short sha>`` when no release tag is present (a clone without
+    tags still names its exact code), then ``0.0.0``.
+    """
+    if spec_version is not None and str(spec_version).strip():
+        return str(spec_version).strip()
+    if not inst_dir.is_dir():
+        return "0.0.0"
+    tag = _git_out(inst_dir, "describe", "--tags", "--match", _RELEASE_TAG, "--abbrev=0")
+    if tag:
+        return tag[1:] if tag.startswith("v") else tag
+    sha = _git_out(inst_dir, "rev-parse", "--short", "HEAD")
+    return f"0.0.0+g{sha}" if sha else "0.0.0"
 
 
 def _resolve_path(value: str | None) -> str | None:
@@ -328,7 +364,7 @@ def load_agent_config(instance: str, *, environment: str | None = None) -> Agent
         instance=instance,
         name=spec.get("name", instance),
         description=spec.get("description", ""),
-        version=str(spec.get("version", "1.0.0")),
+        version=resolve_version(spec.get("version"), inst_dir),
         provider=spec.get("provider") or {},
         documentation_url=spec.get("documentation_url"),
         icon_url=spec.get("icon_url"),
