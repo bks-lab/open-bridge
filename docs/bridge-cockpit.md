@@ -2678,7 +2678,9 @@ it shows and how many are open in it, and it switches the same way in the card
 Your repositories of the same settings (Off: not asked, Mine: assigned to you,
 All: every open issue). Its rows filter as every row does: Repository picks the
 repository, Board "no board" keeps what no board holds, Assigned to and Opened by
-the people. Opening a row reads its
+the people. A GitHub section with more rows than the
+page's first load fetches the rest by itself once it shows, so the filter bar,
+its counts and a filter by repository or person cover every row. Opening a row reads its
 issue or pull request (description, last comments, labels, boards, review and
 checks) and shows its steps as buttons. A row has one start, a split button: its
 lead step on the left, ▾ beside it with the other steps, and **To tab** in the
