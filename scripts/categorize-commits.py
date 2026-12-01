@@ -455,6 +455,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/check-generated-output.py",
     "scripts/tests/test_generated_output_escapes.py",
     "scripts/tests/test_inbox.py",
+    "scripts/tests/test_inbox_admit.py",
     "scripts/tests/test_work_sync.py",
     "scripts/tests/test_inbox_approve.py",
     "scripts/tests/test_inbox_area.py",

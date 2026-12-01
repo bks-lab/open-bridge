@@ -1,7 +1,7 @@
 ---
 summary: "The inbox: one place per Bridge where everything that needs a person waits until it is done. Item and event layout, derived states, gates, closing probes, who writes and reads, CLI reference."
 type: guide
-last_updated: 2026-10-26
+last_updated: 2026-12-01
 related:
   - scripts/inbox.py
   - scripts/tests/test_inbox.py
@@ -275,6 +275,7 @@ python3 scripts/inbox.py add --from homebox/issue-radar --kind decision \
     --action-json '{"argv": ["gh", "pr", "merge", "70", "-R", "contoso/portal"]}' \
     --closes-when-json '{"gh_pr": "contoso/portal#70", "state": "merged"}'
 python3 scripts/inbox.py list [--all] [--json] [--short] [--art ask|report|idea]   # open items, most urgent first
+python3 scripts/inbox.py list --hidden [--json]           # what admission holds back: carriers, capped, logged
 python3 scripts/inbox.py show <id>                         # item plus its events; an unambiguous id prefix works
 python3 scripts/inbox.py approve <id> [--when-json '{...}'] [--text "edited draft"]
 python3 scripts/inbox.py reject|close|drop <id> [--note "why"]
@@ -359,6 +360,39 @@ counted apart, so a source that was muted and then fixed comes down again.
 The loudest source is the filer to sharpen: a stable key, a tighter rule, or
 reports that belong in a digest rather than the inbox.
 
+## Admission: which sources reach the list (`inbox.admit`, `inbox.cap`)
+
+Muting answers a loud source after the fact, one drop at a time. Admission turns the default
+around: in `bridge-config.yaml` a Bridge names the sources that may reach the person's list, and
+every other source is logged instead of listed. A new automation then brings no noise along
+until somebody admits it.
+
+```yaml
+inbox:
+  admit:                       # source patterns (fnmatch, case folded); no list admits every source
+    - claude
+    - "session*"
+    - {source: "*/bridge-notify", cap: 1}
+  cap: 1                       # at most this many open items per source on the list; 0 or absent: no cap
+```
+
+Without `admit` and `cap` nothing changes. With them, `add` and `open_items()` apply four rules:
+
+| Item | What happens |
+|---|---|
+| exempt: urgency `now`, gate `only-you`, or a `due` date | listed, never capped |
+| source not admitted, no buttons | filed and closed at once by `admission`: countable, readable, not listed |
+| source not admitted, with `action` or `actions` | a **carrier**: stays open so its buttons keep working (a phone poll built from it), but no list, briefing or watcher shows it; `check` and `run` still reach it |
+| admitted source over its cap | stays open but hidden; the listed item carries `more`, the count behind it, and the next one moves up when it closes |
+
+A source entry may carry its own `cap` (`0` lifts it, for a source a person files from, such as a
+chat session). The policy is read from `bridge-config.yaml` by every `Inbox`, so the briefing, the
+cockpit and the watchers show the same list without passing it along; changing it changes the list
+at once, also for items filed before. `inbox.py list --hidden` shows what is held back: carriers,
+capped items, and what the policy logged in the last seven days. `render` names the count.
+`inbox.py add` warns on stderr when it only logged the item, so a session that filed under a
+source nobody admitted learns it at once.
+
 ## Two machines, one inbox
 
 `inbox.py sync` stages and commits **only** `work/inbox/`, rebases onto the
@@ -404,6 +438,12 @@ reject, `expires_at` when the approval times out) so it shows up where
 everything else waits, and the person's `approve --text` releases an edited
 version. That bridge is the script `scripts/inbox-approve.py`, written separately
 from this model.
+
+
+A peer that exists only to test this path (an acceptance run, a nightly broker test) can be named in
+`inbox.auto_release_peers` (fnmatch patterns). Its held answer is released at once, no item is filed,
+and `work/inbox/_auto-released.jsonl` records each release. The name matched is the peer the runtime
+authenticated; list only peers that carry no real question.
 
 ## Upgrading
 
