@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import json
 import os
 import re
@@ -111,6 +112,10 @@ MUTE_SOURCE_DAYS = 30
 #: Rules live beside the items; the `_` keeps the folder out of `items()`.
 MUTES_DIR = "_mutes"
 MUTE_ACTOR = "mute"
+#: the actor that logs an item of a source the policy does not admit (`inbox.admit`): filed and closed at once
+ADMIT_ACTOR = "admission"
+#: how far back `held_back` looks for logged items, in days
+HELD_BACK_DAYS = 7
 ACTION_KEYS = {"argv", "label"}
 #: What a person may do with an item, in display order (`actions:`), so a notifier shows exactly these
 #: buttons. `[]` is "nothing to do", no field is "unknown" (a notifier keeps guessing from the gate).
@@ -292,6 +297,7 @@ class Item:
     data: dict
     events: list
     today: dt.date
+    more: int = 0          # open items of the same source the cap holds back behind this one (open_items)
 
     def __getattr__(self, key):
         if key == "summary":
@@ -419,6 +425,11 @@ def art_of(item) -> str:
     """What a person sees an item as: `ask`, `report` or `idea` (lib/inbox_verbs.py ART_OF_KIND). Derived from
     the kind of an Item or of its as_dict(), never stored, so every item filed before the arts has one."""
     return art_of_kind(item.get("kind") if isinstance(item, dict) else item.kind)
+
+
+def _as_cap(value) -> int:
+    """A cap from the config: a whole number of at least 0, anything else is no cap (0)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def source_key(source) -> str:
@@ -573,8 +584,12 @@ ALL_CLEAR = ("All clear",)
 
 class Inbox:
     def __init__(self, root: Path, *, actor: str, clock: Callable[[], dt.datetime] = dt.datetime.now,
-                 gh: GhRunner | None = None, runner: str | None = None, all_clear: tuple = ()):
+                 gh: GhRunner | None = None, runner: str | None = None, all_clear: tuple = (),
+                 policy: dict | None = None):
         self.root = Path(root)
+        # The admission policy (`inbox.admit`, `inbox.cap`), read from bridge-config.yaml on first use when not
+        # given, so every reader (briefing, cockpit, watcher) shows the same list without passing it along.
+        self._policy = policy
         self.all_clear = ALL_CLEAR + tuple(w for w in all_clear if isinstance(w, str) and w)
         self.actor = _slug(actor, 30)
         self.clock = clock
@@ -627,12 +642,88 @@ class Inbox:
                 _warn(f"skipping {path.name}: {exc}")
         return found
 
-    def open_items(self) -> list:
+    def open_items(self, include_hidden: bool = False) -> list:
+        """The open items, most urgent first. Without `include_hidden` only what the admission policy lets
+        through (`policy`): a carrier and an item over its source's cap are left out, and the visible item
+        of a capped source carries in `more` how many wait behind it."""
         kind_rank = {k: i for i, k in enumerate(KINDS)}
         urgency_rank = {u: i for i, u in enumerate(URGENCIES)}
         active = [i for i in self.items() if i.state in ACTIVE_STATES]
-        return sorted(active, key=lambda i: (urgency_rank.get(i.urgency, 9), kind_rank.get(i.kind, 9),
+        rows = sorted(active, key=lambda i: (urgency_rank.get(i.urgency, 9), kind_rank.get(i.kind, 9),
                                              str(i.due or "9999"), str(i.created), i.id))
+        if include_hidden:
+            return rows
+        return [i for i, why in self._sift(rows) if why is None]
+
+    # -------------------------------------------------- admission policy
+    @property
+    def policy(self) -> dict:
+        if self._policy is None:
+            self._policy = _settings(self.base)
+        return self._policy if isinstance(self._policy, dict) else {}
+
+    @staticmethod
+    def exempt(item) -> bool:
+        """Always listed and never capped: an outage, what only the person can do, what has a date."""
+        return item.urgency == "now" or item.gate == "only-you" or bool(item.due)
+
+    def admission(self, source: str) -> tuple:
+        """(admitted, cap) for a source. No `admit` list admits every source; `cap` 0 means no cap."""
+        policy = self.policy
+        default_cap = _as_cap(policy.get("cap"))
+        rules = policy.get("admit")
+        if not isinstance(rules, list):
+            return True, default_cap
+        key = source_key(source)
+        for rule in rules:
+            pattern, cap = (rule.get("source"), rule.get("cap", default_cap)) if isinstance(rule, dict) \
+                else (rule, default_cap)
+            if isinstance(pattern, str) and fnmatch.fnmatchcase(key, source_key(pattern)):
+                return True, _as_cap(cap)
+        return False, default_cap
+
+    @staticmethod
+    def carrier(item) -> bool:
+        """An item with buttons: closing it would break them, so a source that is not admitted keeps it
+        open and hidden instead of logging it."""
+        return bool(item.action) or bool(item.actions)
+
+    def _sift(self, rows: list) -> list:
+        """(item, why) per open item in the given order; why is None for a listed item, else carrier or cap."""
+        shown: dict = {}
+        out = []
+        for item in rows:
+            item.more = 0
+            if self.exempt(item):
+                out.append((item, None))
+                continue
+            admitted, cap = self.admission(item.source)
+            if not admitted:
+                out.append((item, "carrier"))
+                continue
+            key = source_key(item.source)
+            if cap and len(shown.get(key, [])) >= cap:
+                shown[key][-1].more += 1
+                out.append((item, "cap"))
+                continue
+            shown.setdefault(key, []).append(item)
+            out.append((item, None))
+        return out
+
+    def held_back(self, days: int = HELD_BACK_DAYS) -> list:
+        """(item, why) for what the person's list does not show: open carriers and items over a cap, and
+        the items the policy logged in the last `days` (why `logged`), newest logged last."""
+        rows = [(i, why) for i, why in self._sift(self.open_items(include_hidden=True)) if why]
+        since = _utc(self.clock()) - dt.timedelta(days=days)
+        for item in self.items():
+            logs = [e for e in item.events if e.verb == "close" and e.by == ADMIT_ACTOR]
+            if logs and item.state == "done":
+                try:
+                    if _utc(_parse_when(logs[-1].at)) >= since:
+                        rows.append((item, "logged"))
+                except ValueError:
+                    continue
+        return rows
 
     def recently_closed(self, key: str, detail: str | None, *, hours: float):
         """The item under `key` that a READER closed within `hours`, if `detail` is unchanged.
@@ -747,8 +838,13 @@ class Inbox:
         if rule is not None:
             # filed and dropped at once: the noise stays countable and a reopen brings it back
             self.event(item_id, "drop", by=MUTE_ACTOR, reason="muted", rule=rule["id"])
-        else:
-            self.last_new = item_id     # a new open item, not a repeat (main() places only those)
+            return item_id
+        new = self.get(item_id)
+        if not self.exempt(new) and not self.admission(source)[0] and not self.carrier(new):
+            # a source the policy does not admit: logged, not listed (`list --hidden` reads it back)
+            self.event(item_id, "close", by=ADMIT_ACTOR, text="not admitted: logged only")
+            return item_id
+        self.last_new = item_id     # a new open item, not a repeat (main() places only those)
         return item_id
 
     def event(self, item_id: str, verb: str, *, by: str | None = None, **data) -> None:
@@ -1035,12 +1131,14 @@ class Inbox:
     # -------------------------------------------------- views and validation
     def render(self) -> str:
         rows = self.open_items()
+        held = len(self.held_back())
         lines = [
             "<!-- GENERATED by scripts/inbox.py render from work/inbox/. Do not edit: change an item",
             "     with scripts/inbox.py and regenerate. -->",
             "# Inbox",
             "",
-            f"> As of {self.clock():%Y-%m-%d %H:%M} · {len(rows)} open",
+            f"> As of {self.clock():%Y-%m-%d %H:%M} · {len(rows)} open"
+            + (f" · {held} held back (`inbox.py list --hidden`)" if held else ""),
             "",
         ]
         if not rows:
@@ -1051,7 +1149,8 @@ class Inbox:
             for n, item in enumerate(rows, 1):
                 summary = str(item.summary).replace("|", "\\|")
                 runs = f"<br>runs `{' '.join(item.action['argv'])}`" if item.action else ""
-                lines.append(f"| {n} | {item.urgency} | {item.due or ''} | {item.kind} | {summary}{runs} | {item.task or ''} "
+                more = f" (+{item.more} more from this source)" if item.more else ""
+                lines.append(f"| {n} | {item.urgency} | {item.due or ''} | {item.kind} | {summary}{more}{runs} | {item.task or ''} "
                              f"| {item.gate} | {item.state} | `{item.id}` |")
         return "\n".join(lines) + "\n"
 
@@ -1147,6 +1246,9 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--json", action="store_true")
     ls.add_argument("--short", action="store_true", help="one line per item, for a phone or an e-ink screen")
     ls.add_argument("--art", choices=ARTS, help="only one art: ask (needs you), report (how something stands), idea")
+    ls.add_argument("--hidden", action="store_true",
+                    help="what the admission policy holds back: carriers, items over a cap, and what it logged "
+                         f"in the last {HELD_BACK_DAYS} days")
 
     sub.add_parser("show").add_argument("id")
     ap = sub.add_parser("approve", help="say yes; with --when-json it runs once the condition holds")
@@ -1363,6 +1465,15 @@ def main(argv=None) -> int:
                           actions=args.actions, expires_at=args.expires_at), flush=True)
             if box.last_new and not args.task and not args.area and _settings(args.root).get("place_on_add") is True:
                 _place_later(args.root, box.last_new)
+        elif args.cmd == "list" and args.hidden:
+            held = box.held_back()
+            if args.json:
+                print(json.dumps([{**i.as_dict(), "held_back": why} for i, why in held], ensure_ascii=False, indent=1))
+            else:
+                for i, why in held:
+                    print(f"{i.id}  {why:8} {i.state:8} {i.source}  {i.summary}")
+                if not held:
+                    print("Nothing held back.")
         elif args.cmd == "list":
             items = box.items() if args.all else box.open_items()
             if args.art:
