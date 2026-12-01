@@ -479,6 +479,10 @@ export function PageSection({ page, section, s, c, q = '', topic = null }) {
   const gh = !!(section.metrics?.length || section.boards?.length)
   const stamp = sectionStamp(section.as_of, s.model?.collected_at)
   const more = section.whole ? null : s.more[`${page.id}/${section.id}`]   // whole: the caller already took every row
+  // a GitHub section loads its rows past the first ones by itself: its filter bar, its counts and a filter by a
+  // repository or a person see every row, not the first load only (a repository of repo_issues sits mostly past it)
+  const ghRest = gh && !section.whole && (section.more ?? 0) > 0 && !more
+  useEffect(() => { if (ghRest) c.loadMore(page.id, section.id) }, [ghRest, page.id, section.id, s.model?.collected_ms])
   // a task or inbox section follows the triage filter on top of its page, a taskboard not
   const all = more ? more.items : (section.items ?? [])
   // (the taskboard draws no triage bar to undo it, so it shows every task: components.js listed)

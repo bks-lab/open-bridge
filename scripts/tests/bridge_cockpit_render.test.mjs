@@ -2615,6 +2615,23 @@ test('github page (6c G1): the section reads its kept filter, a new choice goes 
   assert.match(none.text(), new RegExp(en.filterNone))
 })
 
+test('github page: a section with rows past the first load fetches the rest by itself, so its filters see every row', async () => {
+  const { PageSection } = views.pages
+  const base = cockpitState(NOW)
+  const page = base.model.pages.find(p => p.id === 'trackers')
+  const section = { ...ghSection(base), more: 229 }
+  const c = recorder()
+  mount(html`<${PageSection} page=${page} section=${section} s=${base} c=${c} />`)
+  await waitFor(() => c.calls.some(x => x[0] === 'loadMore'), { what: 'the rest asked for' })
+  assert.deepEqual(c.calls.filter(x => x[0] === 'loadMore'), [['loadMore', 'trackers', section.id]])
+  // loaded already, or nothing left: no second call
+  const done = recorder()
+  mount(html`<${PageSection} page=${page} section=${section} s=${{ ...base, more: { [`trackers/${section.id}`]: { items: section.items } } }} c=${done} />`)
+  mount(html`<${PageSection} page=${page} section=${{ ...section, more: 0 }} s=${base} c=${done} />`)
+  await rounds()
+  assert.deepEqual(done.calls.filter(x => x[0] === 'loadMore'), [])
+})
+
 test('github boards: the settings list every board, the hidden ones too, and the default for new boards', () => {
   const s = cockpitState(NOW)
   const c = recorder()
