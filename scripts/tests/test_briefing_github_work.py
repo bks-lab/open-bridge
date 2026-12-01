@@ -1084,3 +1084,25 @@ def test_the_page_knows_a_repository_from_a_board():
         from bridge_cockpit import model   # noqa: E402
     parsed = model.parse_boards(out + [{"name": "x", "kind": "<b>"}])
     assert parsed[0]["kind"] == "repo" and parsed[1]["kind"] == "board" and parsed[2]["kind"] == "board"
+
+
+def test_repositories_are_asked_one_after_another_beside_the_boards(tmp_path):
+    """The boards already ask four at once; four repositories on top tripped GitHub's secondary rate limit live."""
+    import threading
+    import time as _time
+    root = bridge(tmp_path, boards=False)
+    state = {"now": 0, "most": 0}
+    lock = threading.Lock()
+    base = repo_answers()
+
+    def slow(argv):
+        with lock:
+            state["now"] += 1
+            state["most"] = max(state["most"], state["now"])
+        _time.sleep(0.02)
+        with lock:
+            state["now"] -= 1
+        return base[("gh", "issue", "list")](argv)
+    repos = [f"example-org/r{n}" for n in range(5)]
+    rows, run = collect(root, repo_section(repos, cards="all"), FakeRun({**base, ("gh", "issue", "list"): slow}))
+    assert len(listed_repos(run)) == 5 and state["most"] == 1

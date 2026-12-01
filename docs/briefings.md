@@ -568,7 +568,7 @@ a board (Off, Mine, All in the cockpit's Settings, GitHub boards, card Your repo
 kept in `.bridge/github-boards.json` beside the boards' switches) and starts as a board does: the person's default for
 new boards, else `cards` of the query. All lists every open issue, a teammate's one as `others` (the page and its
 filters only, never Work); Mine only the issues assigned to you; Off asks nothing. An issue that is also a card stays
-under its board. One `gh issue list` per repository switched on runs beside the search and the boards, four at a time;
+under its board. One `gh issue list` per repository switched on runs beside the search and the boards, one after another (more at once beside the boards' four trips GitHub's secondary rate limit);
 a repository that cannot be read (renamed, no access) costs its own rows only:
 
 ```yaml

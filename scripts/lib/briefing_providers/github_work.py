@@ -27,7 +27,7 @@ query keys (all optional):
                 each repository switches like a board (off, mine, all; slug `repo-<owner>-<name>`, kept in
                 the same file), its issues stand under its name, an issue on a board under the board. All
                 lists every open issue (a teammate's is `others`, as a card), Mine only yours, Off asks nothing.
-                One `gh issue list` per repository switched on, beside the search and the boards
+                One `gh issue list` per repository switched on, one after another, beside the search and the boards
   repo_limit    issues per repository, default 200
 """
 from __future__ import annotations
@@ -50,7 +50,9 @@ MODES = ("off", "mine", "all")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+\Z")
 REPO_FIELDS = "number,title,url,state,createdAt,updatedAt,labels,assignees,author"
-REPO_WORKERS = 4                 # repositories asked at once: GitHub's burst limit, as with the boards
+# Repositories are asked one after another: their listing runs beside the boards' four (github_board.BOARD_WORKERS)
+# and the search, and four more at once tripped GitHub's secondary rate limit live (2026-12-01). The boards take longer.
+REPO_WORKERS = 1
 
 
 def repo_slug(repo: str) -> str:
@@ -205,7 +207,7 @@ def collect(section: dict, ctx) -> list:
 
 
 def _repo_rows(repos: list, query: dict, ctx) -> tuple:
-    """Every open issue of each repository switched on (yours only on `mine`), a few repositories at once. A
+    """Every open issue of each repository switched on (yours only on `mine`), one repository after another. A
     repository that cannot be read (renamed, no access) costs its own rows and nothing else: its count stays None.
     Returns the rows and, per repository, its open issues per state and where the listing was cut."""
     limit = query.get("repo_limit", 200)
