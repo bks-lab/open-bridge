@@ -2369,7 +2369,7 @@ def render(result: dict) -> str:
             out.append(f"  {untracked} assigned issue{'s' if untracked != 1 else ''} without a task")
         for b in [b for b in s.get("summary") or [] if b.get("open")]:
             counts = " · ".join(f"{n} {st.replace('_', ' ')}" for st, n in b["counts"].items() if n)
-            out.append(f"  #{b.get('number')} {b['name']}: {counts or 'empty'}")
+            out.append(f"  {_view().board_name(b)}: {counts or 'empty'}")
     notes = list(result.get("housekeeping") or [])
     if result.get("owed"):
         notes.append(f"not in this profile, still yours to run: {', '.join(result['owed'])} (briefing.py owed)")

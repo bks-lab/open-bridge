@@ -564,10 +564,10 @@ filters only, never a row of the briefing's buckets, so the work view keeps to y
 
 A repository nobody keeps a board for, or the issues of a repository that never reached its board, come with
 `repo_issues`: every open issue of each repository named, under the repository's name. Each repository switches like
-a board (Off, Mine, All in the cockpit's Settings, GitHub boards, card Your repositories; slug `repo-<owner>-<name>`,
+a board (Off, Mine, All in the cockpit's Settings, GitHub boards, card Your repositories; slug `repo-<owner>--<name>`,
 kept in `.bridge/github-boards.json` beside the boards' switches) and starts as a board does: the person's default for
 new boards, else `cards` of the query. All lists every open issue, a teammate's one as `others` (the page and its
-filters only, never Work); Mine only the issues assigned to you; Off asks nothing. An issue that is also a card stays
+filters only, never Work); Mine only the issues assigned to you (the head then counts yours, not the repository's); Off asks nothing. An issue that is also a card stays
 under its board. One `gh issue list` per repository switched on runs beside the search and the boards, one after another (more at once beside the boards' four trips GitHub's secondary rate limit);
 a repository that cannot be read (renamed, no access) costs its own rows only:
 

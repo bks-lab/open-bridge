@@ -277,7 +277,8 @@ def parse_boards(value: Any) -> list[dict] | None:
                     "capped": b.get("capped") if isinstance(b.get("capped"), int) else None,
                     "mode": b.get("mode") if b.get("mode") in ("off", "mine", "all") else None,
                     "default": b.get("default") if b.get("default") in ("off", "mine", "all") else None,
-                    "kind": "repo" if b.get("kind") == "repo" else "board"})
+                    "kind": "repo" if b.get("kind") == "repo" else "board",
+                    "mine_only": b.get("mine_only") is True})
     return out or None
 
 

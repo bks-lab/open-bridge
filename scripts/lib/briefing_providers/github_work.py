@@ -24,9 +24,10 @@ query keys (all optional):
   done_days     N (default 7): also count your issues closed and your pull requests merged in the
                 last N days, two searches (GitHub's search budget, not its GraphQL points); 0 asks none
   repo_issues   [owner/repo, ...]  every open issue of these repositories, also the ones no board holds:
-                each repository switches like a board (off, mine, all; slug `repo-<owner>-<name>`, kept in
+                each repository switches like a board (off, mine, all; slug `repo-<owner>--<name>`, kept in
                 the same file), its issues stand under its name, an issue on a board under the board. All
-                lists every open issue (a teammate's is `others`, as a card), Mine only yours, Off asks nothing.
+                lists every open issue (a teammate's is `others`, as a card), Mine only yours (its count then
+                is yours, `mine_only`), Off asks nothing.
                 One `gh issue list` per repository switched on, one after another, beside the search and the boards
   repo_limit    issues per repository, default 200
 """
@@ -53,19 +54,24 @@ REPO_FIELDS = "number,title,url,state,createdAt,updatedAt,labels,assignees,autho
 # Repositories are asked one after another: their listing runs beside the boards' four (github_board.BOARD_WORKERS)
 # and the search, and four more at once tripped GitHub's secondary rate limit live (2026-12-01). The boards take longer.
 REPO_WORKERS = 1
+ISSUE_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/issues/\d+")
 
 
 def repo_slug(repo: str) -> str:
-    """The switch of a repository, beside the boards' in one file: `repo-<owner>-<name>`, lowercase, at most 64."""
-    return ("repo-" + re.sub(r"[^a-z0-9_-]+", "-", repo.lower()).strip("-"))[:64]
+    """The switch of a repository, beside the boards' in one file: `repo-<owner>--<name>`, lowercase, a dot as `_`,
+    at most 64; the double dash keeps `a/b-c` and `a-b/c` apart, the underscore `x/y.js` and `x/y-js`."""
+    owner, _, name = repo.lower().partition("/")
+    clean = lambda part: re.sub(r"[^a-z0-9_-]+", "-", part.replace(".", "_")).strip("-")  # noqa: E731
+    return f"repo-{clean(owner)}--{clean(name)}"[:64]
 
 
 def repos_of(query: dict) -> list:
     """The repositories `repo_issues` names, each once, in its order; a name that is not owner/repo is left out."""
-    out = []
+    out, seen = [], set()
     for repo in query.get("repo_issues") or []:
-        if isinstance(repo, str) and REPO_RE.match(repo) and repo not in out:
+        if isinstance(repo, str) and REPO_RE.match(repo) and repo.lower() not in seen:   # GitHub ignores the case
             out.append(repo)
+            seen.add(repo.lower())
     return out
 
 
@@ -221,13 +227,19 @@ def _repo_rows(repos: list, query: dict, ctx) -> tuple:
                 *(["--assignee", "@me"] if r["mode"] == "mine" else []), "--json", REPO_FIELDS]
         try:
             raws = load_json(ctx.run(argv, timeout=ctx.timeout), f"gh issue list {r['repo']}")
-        except Exception:  # noqa: BLE001 - one repository that cannot answer never costs the others their rows
+        except Exception as exc:  # noqa: BLE001 - one repository that cannot answer never costs the others their rows
+            # but a spent budget or the section's time limit fails the section, so its last good answer stays
+            if github_board.engine_limited(exc) or "section time limit" in str(exc):
+                raise
             return r["repo"], None
         rows = []
         for raw in raws if isinstance(raws, list) else []:
             if not isinstance(raw, dict):
                 continue
-            raw = {**raw, "state": str(raw.get("state") or "open").lower(), "repository": r["repo"]}
+            # the row id in GitHub's own spelling (the url's), as the search and the boards write it, whatever the
+            # profile's case: one row per issue, not one per spelling
+            found = ISSUE_URL.match(str(raw.get("url") or ""))
+            raw = {**raw, "state": str(raw.get("state") or "open").lower(), "repository": found[1] if found else r["repo"]}
             rows.append(github.normalize(raw, is_pr=False, me=None, assignee_query="@me" if r["mode"] == "mine" else None))
         return r["repo"], rows
 
@@ -241,7 +253,9 @@ def _repo_rows(repos: list, query: dict, ctx) -> tuple:
             by_state: dict = {}
             for row in got:
                 by_state[row["state"]] = by_state.get(row["state"], 0) + 1
-            counts[repo] = {"counts": by_state, "open": len(got), "capped": limit if len(got) >= limit else None}
+            counts[repo] = {"counts": by_state, "open": len(got), "capped": limit if len(got) >= limit else None,
+                            # on mine the listing asked for yours: the count is yours, not the repository's
+                            **({"mine_only": True} if next(r for r in repos if r["repo"] == repo)["mode"] == "mine" else {})}
             rows += got
     return rows, counts
 
@@ -306,10 +320,13 @@ def merge(searched: list, carded: list, listed: list | None = None) -> list:
 def fold(rows: list) -> list:
     """A pull request that closes an issue in the list stands in that issue's row, not in one of its
     own: one row per piece of work. A pull request someone asked you to review keeps its row."""
-    ids = {r["id"] for r in rows}
+    # a teammate's issue (`others`) never takes your pull request in: it reaches the page only, and your pull request
+    # would leave Work with it
+    ids = {r["id"] for r in rows if r.get("others") is not True}
+    every = {r["id"] for r in rows}
     kept = []
     for row in rows:
-        closes = [c for c in row.get("closes") or [] if c in ids]
+        closes = [c for c in row.get("closes") or [] if c in (every if row.get("others") is True else ids)]
         if row.get("type") == "pr" and closes and row.get("category") != "qa":
             continue
         kept.append(row)

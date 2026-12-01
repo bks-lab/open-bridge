@@ -1323,11 +1323,13 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
                      n=len(s["skipped"]), names=list(s["skipped"]))
             continue
         if s.get("summary"):
-            have = {(b.get("org"), b.get("number")) for b in out["boards"]}
+            # a repository of repo_issues has no number: its slug tells it apart (two of one owner are two)
+            key = lambda b: b.get("slug") if b.get("number") is None else (b.get("org"), b.get("number"))  # noqa: E731
+            have = {key(b) for b in out["boards"]}
             for b in s["summary"]:
-                if isinstance(b, dict) and b.get("open") and (b.get("org"), b.get("number")) not in have:
+                if isinstance(b, dict) and b.get("open") and key(b) not in have:
                     out["boards"].append(b)
-                    have.add((b.get("org"), b.get("number")))
+                    have.add(key(b))
         if kind == "workplace":
             for i in items_of(s):
                 if i.get("state") == "asks" and i.get("tab_ref"):
@@ -2281,7 +2283,7 @@ def _overview_lines(view: dict, width: int, c, wrap) -> list:
             counts = b.get("counts") or {}
             parts = [f"{counts[st]} {labels['st_' + st]}" for st in BOARD_STATES if counts.get(st)]
             capped = f" {labels['capped'].format(n=b['capped'])}" if b.get("capped") else ""
-            out += wrap(f"#{b.get('number')} {b.get('name')}: " + (" · ".join(parts) or "0") + capped,
+            out += wrap(f"{board_name(b)}: " + (" · ".join(parts) or "0") + capped,
                         indent="  ", hang="    ")
     for act in (view.get("activity") or []) if view["style"] != "brevity" else []:
         out.append("")
@@ -2481,7 +2483,7 @@ def draw_report(view: dict) -> str:
         if view.get("boards"):
             out += [f"### {labels['boards_title']}", ""]
             out += _table([labels["col_board"]] + [labels["st_" + st] for st in BOARD_STATES],
-                          [[f"#{b.get('number')} {b.get('name')}" + (f" {labels['capped'].format(n=b['capped'])}"
+                          [[board_name(b) + (f" {labels['capped'].format(n=b['capped'])}"
                                                                     if b.get("capped") else "")]
                            + [str((b.get("counts") or {}).get(st) or "") for st in BOARD_STATES]
                            for b in view["boards"]]) + [""]
@@ -2845,6 +2847,11 @@ QUIET_DAYS = 14
 PR_AGE_RE = re.compile(r"(\d+) day")
 
 
+def board_name(b: dict) -> str:
+    """A board as the text briefing names it: `#<number> <name>`, a repository of repo_issues by its name alone."""
+    return f"#{b['number']} {b.get('name')}" if b.get("number") is not None else str(b.get("name"))
+
+
 def boards_of(summary: list) -> list:
     """The board summary as a dashboard draws it: name, slug, open cards per state, the switch."""
     out = []
@@ -2860,7 +2867,8 @@ def boards_of(summary: list) -> list:
                     "capped": b.get("capped") if isinstance(b.get("capped"), int) else None,
                     **({"mode": b["mode"]} if b.get("mode") in BOARD_MODES else {}),
                     # a repository of `repo_issues`: switched like a board, its issues under its name
-                    **({"kind": "repo"} if b.get("kind") == "repo" else {})})
+                    **({"kind": "repo"} if b.get("kind") == "repo" else {}),
+                    **({"mine_only": True} if b.get("mine_only") is True else {})})
     return out
 
 

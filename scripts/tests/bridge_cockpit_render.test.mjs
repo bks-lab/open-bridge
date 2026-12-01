@@ -2674,6 +2674,16 @@ test('github list (repo_issues): the head of a repository says whose issues and 
   assert.ok(!facts.includes(en.gh.boardOpen(6)))
 })
 
+test('github list (repo_issues): on Mine the head counts your issues, not those of the repository', () => {
+  const { GitHubList } = views.github
+  const s = cockpitState(NOW)
+  const base = ghSection(s)
+  const section = { ...base, boards: [...base.boards, { name: 'example/tools', slug: 'repo-example--tools', kind: 'repo', open: 2, mode: 'mine', mine_only: true, counts: { ready: 2 } }] }
+  const el = mount(html`<${GitHubList} items=${section.items} page="trackers" section=${section} s=${s} c=${recorder()} byKey=${new Map()} />`)
+  const facts = el.$$('.ghl-group').find(g => g.$('.ghl-head-name').text() === 'example/tools').$('.ghl-facts').text()
+  assert.ok(facts.includes(en.gh.repoMineOpen(2)) && !facts.includes(en.gh.repoOpen(2)), facts)
+})
+
 // ---------------------------------------------------------------- cockpit.focus_to_files: the focus leads on into the files
 
 test('the calm card of the focus opens the tasks, or with cockpit.focus_to_files the files view', () => {

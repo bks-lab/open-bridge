@@ -393,7 +393,7 @@ function BoardFacts({ b }) {
   const mode = (repo ? t.gh.repoMode : t.gh.boardMode)[b.mode]
   return html`<p class="ghb-legend ghl-facts muted small">
     ${mode ? html`<span>${mode}</span>` : null}
-    <span>${repo ? t.gh.repoOpen(open) : t.gh.boardOpen(open)}</span>
+    <span>${repo ? (b.mine_only ? t.gh.repoMineOpen(open) : t.gh.repoOpen(open)) : t.gh.boardOpen(open)}</span>
     ${states.map(k => html`<span key=${k}><span class=${`ghb-dot tk-${STATE_TOKEN[k]}`}></span>${b.counts[k]} ${t.gh.state[k]}</span>`)}
     ${b.capped ? html`<span>${t.gh.capped(b.capped)}</span>` : null}
   </p>`
