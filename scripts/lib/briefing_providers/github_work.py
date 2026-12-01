@@ -23,6 +23,12 @@ query keys (all optional):
   links         false: do not ask which pull requests close an issue
   done_days     N (default 7): also count your issues closed and your pull requests merged in the
                 last N days, two searches (GitHub's search budget, not its GraphQL points); 0 asks none
+  repo_issues   [owner/repo, ...]  every open issue of these repositories, also the ones no board holds:
+                each repository switches like a board (off, mine, all; slug `repo-<owner>-<name>`, kept in
+                the same file), its issues stand under its name, an issue on a board under the board. All
+                lists every open issue (a teammate's is `others`, as a card), Mine only yours, Off asks nothing.
+                One `gh issue list` per repository switched on, beside the search and the boards
+  repo_limit    issues per repository, default 200
 """
 from __future__ import annotations
 
@@ -42,6 +48,23 @@ LINK_LIMIT = 80
 BOARDS_FILE = Path(".bridge") / "github-boards.json"
 MODES = ("off", "mine", "all")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
+REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+\Z")
+REPO_FIELDS = "number,title,url,state,createdAt,updatedAt,labels,assignees,author"
+REPO_WORKERS = 4                 # repositories asked at once: GitHub's burst limit, as with the boards
+
+
+def repo_slug(repo: str) -> str:
+    """The switch of a repository, beside the boards' in one file: `repo-<owner>-<name>`, lowercase, at most 64."""
+    return ("repo-" + re.sub(r"[^a-z0-9_-]+", "-", repo.lower()).strip("-"))[:64]
+
+
+def repos_of(query: dict) -> list:
+    """The repositories `repo_issues` names, each once, in its order; a name that is not owner/repo is left out."""
+    out = []
+    for repo in query.get("repo_issues") or []:
+        if isinstance(repo, str) and REPO_RE.match(repo) and repo not in out:
+            out.append(repo)
+    return out
 
 
 def _read(root: Path) -> dict:
@@ -110,6 +133,11 @@ def collect(section: dict, ctx) -> list:
     mode_of = {b["slug"]: saved.get(b["slug"]) or fresh or (default if not named or b["slug"] in named else "off")
                for b in boards}
     asked = [b["slug"] for b in boards if mode_of[b["slug"]] != "off"]
+    # a repository switches as a board does: the person's choice, their default for new ones, else the profile
+    repos = [{"repo": r, "slug": repo_slug(r)} for r in repos_of(query)]
+    for r in repos:
+        r["mode"] = saved.get(r["slug"]) or fresh or default
+    repos_on = [r for r in repos if r["mode"] != "off"]
     # every open card of the boards switched on, in one listing: a board's cost does not depend on whose cards
     # are kept, and two listings side by side would ask eight boards at once (GitHub's burst limit)
     board_q = {"assigned_to_me": False, "limit": query.get("board_limit", 200), "boards": asked}
@@ -128,15 +156,18 @@ def collect(section: dict, ctx) -> list:
             rows = github.collect(search, ctx)
             section["_metrics"] = _done(query, ctx)
             return rows, search.get("_me")
+        if part == "repos":
+            return _repo_rows(repos_on, query, ctx)
         board_section = {"query": board_q, "summary": True}
         rows = github_board.collect(board_section, ctx)
         return rows, board_section.get("_summary") or []
 
-    parts = ["search", "boards"] if has_boards else ["search"]
+    parts = ["search", *(["boards"] if has_boards else []), *(["repos"] if repos_on else [])]
     with ThreadPoolExecutor(max_workers=len(parts)) as pool:
         found = dict(zip(parts, pool.map(run, parts)))
     searched, me = found["search"]
     carded, counted = found.get("boards") or ([], [])
+    listed, repo_counts = found.get("repos") or ([], {})
     # a card knows it is yours only from integrations.github.assignee_me; the login the search asked for
     # covers the rest, so an assigned card the search did not reach (another owner, past its limit) stays
     for card in carded:
@@ -150,17 +181,67 @@ def collect(section: dict, ctx) -> list:
     # cards: all does not flood Due and Work through; merge clears it when the search found the card for you
     for card in carded:
         card["others"] = not (card.get("assigned_to_me") or card.get("by_me"))
+    # a repository's issue: yours when it is assigned to you or you opened it, else a teammate's (the page only)
+    for row in listed:
+        if me:
+            row["assigned_to_me"] = me in (row.get("assignees") or [])
+            row["by_me"] = row.get("author") == me
+        row["others"] = not (row.get("assigned_to_me") or row.get("by_me"))
     # one entry per registered board, in the registry's order, each with its mode: a dashboard draws them as
     # the switches, a board switched off included (without counts: it was not asked)
     by_slug = {b.get("slug"): b for b in counted}
     section["_summary"] = [{**(by_slug.get(b["slug"]) or {"name": b["name"], "number": b["number"], "org": b["org"],
                                                          "slug": b["slug"], "counts": {}, "open": None, "capped": None}),
                             "mode": mode_of[b["slug"]], "default": fresh} for b in boards]
-    rows = merge(searched or [], carded)
+    # one entry per repository after the boards: the switches and the facts under its head, `kind: repo`
+    section["_summary"] += [{"name": r["repo"], "slug": r["slug"], "org": r["repo"].split("/")[0], "number": None,
+                             "kind": "repo", **(repo_counts.get(r["repo"]) or {"counts": {}, "open": None, "capped": None}),
+                             "mode": r["mode"], "default": fresh} for r in repos]
+    rows = merge(searched or [], carded, listed)
     if query.get("links") is not False:
         _links(rows, ctx)
         rows = fold(rows)
     return rows
+
+
+def _repo_rows(repos: list, query: dict, ctx) -> tuple:
+    """Every open issue of each repository switched on (yours only on `mine`), a few repositories at once. A
+    repository that cannot be read (renamed, no access) costs its own rows and nothing else: its count stays None.
+    Returns the rows and, per repository, its open issues per state and where the listing was cut."""
+    limit = query.get("repo_limit", 200)
+    limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 else 200
+    deadline = getattr(ctx, "deadline", None)
+
+    def one(r: dict):
+        if deadline is not None:
+            ctx.deadline = deadline
+        argv = ["gh", "issue", "list", "-R", r["repo"], "--state", "open", "--limit", str(limit),
+                *(["--assignee", "@me"] if r["mode"] == "mine" else []), "--json", REPO_FIELDS]
+        try:
+            raws = load_json(ctx.run(argv, timeout=ctx.timeout), f"gh issue list {r['repo']}")
+        except Exception:  # noqa: BLE001 - one repository that cannot answer never costs the others their rows
+            return r["repo"], None
+        rows = []
+        for raw in raws if isinstance(raws, list) else []:
+            if not isinstance(raw, dict):
+                continue
+            raw = {**raw, "state": str(raw.get("state") or "open").lower(), "repository": r["repo"]}
+            rows.append(github.normalize(raw, is_pr=False, me=None, assignee_query="@me" if r["mode"] == "mine" else None))
+        return r["repo"], rows
+
+    rows, counts = [], {}
+    if not repos:
+        return rows, counts
+    with ThreadPoolExecutor(max_workers=min(REPO_WORKERS, len(repos))) as pool:
+        for repo, got in pool.map(one, repos):
+            if got is None:
+                continue
+            by_state: dict = {}
+            for row in got:
+                by_state[row["state"]] = by_state.get(row["state"], 0) + 1
+            counts[repo] = {"counts": by_state, "open": len(got), "capped": limit if len(got) >= limit else None}
+            rows += got
+    return rows, counts
 
 
 def _done(query: dict, ctx) -> dict:
@@ -184,10 +265,10 @@ def _done(query: dict, ctx) -> dict:
     return out
 
 
-def merge(searched: list, carded: list) -> list:
-    """One row per id: the board's card first (its status is where the work stands), the search's
-    knowledge on top. A card on two boards (a theme board and a person's board) keeps the first
-    board of the registry and names the others."""
+def merge(searched: list, carded: list, listed: list | None = None) -> list:
+    """One row per id: the board's card first (its status is where the work stands), then an issue of a
+    repository no board holds (under the repository's name), the search's knowledge on top. A card on two
+    boards (a theme board and a person's board) keeps the first board of the registry and names the others."""
     out: dict = {}
     for card in carded:
         rid = card["id"]
@@ -196,6 +277,8 @@ def merge(searched: list, carded: list) -> list:
             continue
         out[rid] = {**card, "type": _type(card.get("type")), "tracker": "github-work",
                     "group": card["board"]["name"]}
+    for row in listed or []:
+        out.setdefault(row["id"], {**row, "tracker": "github-work", "group": row.get("project") or row["id"].split("#")[0]})
     for hit in searched:
         rid = hit["id"]
         row = out.get(rid)

@@ -940,3 +940,147 @@ def test_past_the_link_limit_your_rows_and_pull_requests_are_asked_first(tmp_pat
 
     gw._links(rows, Ctx())
     assert 900 in asked and len(asked) == gw.LINK_LIMIT
+
+
+# ---------------------------------------------------------------- every open issue of a repository (repo_issues)
+
+DOCS_ISSUES = [
+    {"number": 3, "title": "Someone else's docs issue", "url": "https://github.com/example-org/docs/issues/3",
+     "state": "OPEN", "createdAt": "2026-09-01T08:00:00Z", "updatedAt": "2026-10-01T08:00:00Z", "labels": [],
+     "assignees": [{"login": "hubot"}], "author": {"login": "hubot"}},
+    {"number": 4, "title": "Nobody's docs issue", "url": "https://github.com/example-org/docs/issues/4",
+     "state": "OPEN", "createdAt": "2026-09-02T08:00:00Z", "updatedAt": "2026-10-02T08:00:00Z",
+     "labels": [{"name": "blocked"}], "assignees": [], "author": {"login": "octo"}},
+]
+
+
+def repo_answers(by_repo=None, fail=()):
+    """`gh issue list -R <repo>`: the recorded issues of each repository, none for one not named; `fail` cannot be read."""
+    by_repo = {"example-org/docs": DOCS_ISSUES, **(by_repo or {})}
+
+    def listing(argv):
+        repo = argv[argv.index("-R") + 1]
+        if repo in fail:
+            raise bf.SourceError(f"could not resolve to a Repository with the name '{repo}'")
+        mine = "--assignee" in argv
+        return json.dumps([i for i in by_repo.get(repo, [])
+                           if not mine or any(a.get("login") == "octo" for a in i.get("assignees") or [])])
+    return {**answers(), ("gh", "issue", "list"): listing}
+
+
+def repo_section(repos=("example-org/docs",), **query):
+    return dict(SECTION, query={"owners": ["example-org"], "repo_issues": list(repos), **query})
+
+
+def listed_repos(run):
+    return [c for c in run.calls if c[:3] == ["gh", "issue", "list"]]
+
+
+def summary_of(root, section, run=None):
+    c = bf.Context(root, now=NOW, run=run or FakeRun(repo_answers()))
+    sec = bf.collect(root, {"id": "p", "sections": [dict(section)]}, c)["sections"][0]
+    return {b["slug"]: b for b in sec["summary"]}
+
+
+def test_a_repository_on_all_brings_every_open_issue_under_its_name(tmp_path):
+    """No board holds them: every open issue of the repository stands under its name, a teammate's one on the page only."""
+    root = bridge(tmp_path, boards=False)
+    rows, run = collect(root, repo_section(cards="all"), FakeRun(repo_answers()))
+    (call,) = listed_repos(run)
+    assert call[call.index("-R") + 1] == "example-org/docs" and "--assignee" not in call
+    assert call[call.index("--state") + 1] == "open"
+    other, nobody = rows["example-org/docs#3"], rows["example-org/docs#4"]
+    assert other["group"] == "example-org/docs" and other["others"] is True and other["assigned_to_me"] is False
+    assert nobody["others"] is False and nobody["by_me"] is True, "opened by you: yours, also unassigned"
+    assert nobody["state"] == "blocked" and nobody["raw_state"] == "open" and nobody["created_at"] == "2026-09-02T08:00:00Z"
+    entry = summary_of(root, repo_section(cards="all"))["repo-example-org-docs"]
+    assert entry["kind"] == "repo" and entry["name"] == "example-org/docs" and entry["org"] == "example-org"
+    assert entry["mode"] == "all" and entry["open"] == 2 and entry["number"] is None
+    assert entry["counts"] == {"ready": 1, "blocked": 1} and entry["capped"] is None
+
+
+def test_a_repository_switches_like_a_board_off_asks_nothing_and_mine_asks_for_yours(tmp_path):
+    root = bridge(tmp_path, boards=False)
+    gw = bf._providers().get("github-work")
+    gw.save_board_mode(root, "repo-example-org-docs", "off")
+    rows, run = collect(root, repo_section(cards="all"), FakeRun(repo_answers()))
+    assert listed_repos(run) == [] and "example-org/docs#3" not in rows
+    assert summary_of(root, repo_section(cards="all"))["repo-example-org-docs"]["mode"] == "off"
+    gw.save_board_mode(root, "repo-example-org-docs", "mine")
+    rows, run = collect(root, repo_section(cards="all"), FakeRun(repo_answers()))
+    (call,) = listed_repos(run)
+    assert call[call.index("--assignee") + 1] == "@me"
+    assert "example-org/docs#3" not in rows
+
+
+def test_a_repository_starts_as_the_boards_do(tmp_path):
+    """Without a choice: the person's default for new boards, else the profile (cards: all, or yours)."""
+    root = bridge(tmp_path, boards=False)
+    assert summary_of(root, repo_section())["repo-example-org-docs"]["mode"] == "mine"
+    assert summary_of(root, repo_section(cards="all"))["repo-example-org-docs"]["mode"] == "all"
+    bf._providers().get("github-work").save_board_default(root, "off")
+    assert summary_of(root, repo_section(cards="all"))["repo-example-org-docs"]["mode"] == "off"
+
+
+def test_an_issue_on_a_board_stays_under_the_board_the_rest_of_the_repository_under_its_name(tmp_path):
+    root = bridge(tmp_path)
+    tool = [{"number": 12, "title": "Board import drops emoji states", "url": "https://github.com/example-org/tool/issues/12",
+             "state": "OPEN", "updatedAt": "2026-10-03T08:00:00Z", "labels": [], "assignees": [{"login": "octo"}]},
+            {"number": 60, "title": "Not on any board", "url": "https://github.com/example-org/tool/issues/60",
+             "state": "OPEN", "updatedAt": "2026-10-03T08:00:00Z", "labels": [], "assignees": [{"login": "hubot"}]}]
+    rows, _ = collect(root, repo_section(("example-org/tool",), cards="all"), FakeRun(repo_answers({"example-org/tool": tool})))
+    assert rows["example-org/tool#12"]["group"] == "Tool board" and rows["example-org/tool#12"]["raw_state"] == "In Progress"
+    assert rows["example-org/tool#60"]["group"] == "example-org/tool" and rows["example-org/tool#60"]["others"] is True
+
+
+def test_a_repository_that_cannot_be_read_costs_its_rows_only(tmp_path):
+    root = bridge(tmp_path, boards=False)
+    section = repo_section(("example-org/docs", "example-org/gone"), cards="all")
+    run = FakeRun(repo_answers(fail=("example-org/gone",)))
+    rows, _ = collect(root, section, run)
+    assert "example-org/docs#3" in rows and "example-org/site#7" in rows, "the other repository and the search stay"
+    gone = summary_of(root, section, FakeRun(repo_answers(fail=("example-org/gone",))))["repo-example-org-gone"]
+    assert gone["open"] is None and gone["mode"] == "all"
+
+
+def test_a_repository_cut_at_its_limit_says_so(tmp_path):
+    root = bridge(tmp_path, boards=False)
+    section = repo_section(cards="all", repo_limit=2)
+    rows, run = collect(root, section, FakeRun(repo_answers()))
+    (call,) = listed_repos(run)
+    assert call[call.index("--limit") + 1] == "2"
+    assert summary_of(root, section)["repo-example-org-docs"]["capped"] == 2
+
+
+def test_a_teammates_repository_issue_never_reaches_the_work_rows(tmp_path):
+    root = bridge(tmp_path, boards=False)
+    section = repo_section(cards="all")
+    c = bf.Context(root, now=NOW, run=FakeRun(repo_answers()))
+    result = bf.collect(root, {"id": "p", "sections": [dict(section)]}, c)
+    built = bf._view().build(result, {"id": "p", "sections": [dict(section)]})
+    titles = [i["title"] for b in built["buckets"] for i in b["items"]]
+    assert "Someone else's docs issue" not in titles
+    page = next(s for s in result["sections"] if s["id"] == "work")
+    assert any(i["id"] == "example-org/docs#3" for i in page["items"])
+
+
+def test_repo_issues_are_checked():
+    ok = {"kind": "tracker", "provider": "github-work", "query": {"repo_issues": ["o/r", "o/r.js"], "repo_limit": 50}}
+    assert bf._section_types(ok) == []
+    for bad in ({"repo_issues": "o/r"}, {"repo_issues": ["just-a-name"]}, {"repo_issues": ["o/r/x"]}, {"repo_limit": 0}):
+        problems = " ".join(bf._section_types(dict(ok, query=bad)))
+        assert "repo_" in problems, bad
+
+
+def test_the_page_knows_a_repository_from_a_board():
+    bv = bf._view()
+    out = bv.boards_of([{"name": "example-org/docs", "slug": "repo-example-org-docs", "kind": "repo", "org": "example-org",
+                         "number": None, "open": 2, "counts": {"ready": 2}, "mode": "all"},
+                        {"name": "Tool board", "slug": "tool", "org": "example-org", "number": 3, "mode": "mine"}])
+    assert out[0]["kind"] == "repo" and "kind" not in out[1]
+    model = sys.modules.get("bridge_cockpit.model")
+    if model is None:
+        sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+        from bridge_cockpit import model   # noqa: E402
+    parsed = model.parse_boards(out + [{"name": "x", "kind": "<b>"}])
+    assert parsed[0]["kind"] == "repo" and parsed[1]["kind"] == "board" and parsed[2]["kind"] == "board"

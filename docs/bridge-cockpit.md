@@ -2670,7 +2670,15 @@ the rows it counted. Under each board's head in the list stand its facts: whose 
 with its dot, and the cut where the board was read only in part. Which cards a
 board loads (Off, Mine, All) is set in Settings, GitHub boards ("Which boards to
 load" above the rows leads there). With All a teammate's card stands here and in
-the filters, never among the rows of Work. Opening a row reads its
+the filters, never among the rows of Work. A repository the section's query names
+under `repo_issues` ([briefings.md](briefings.md), GitHub work) brings every open
+issue of it, also the ones on no board: its issues stand under the repository's
+name (an issue that is also a card under its board), its head says whose issues
+it shows and how many are open in it, and it switches the same way in the card
+Your repositories of the same settings (Off: not asked, Mine: assigned to you,
+All: every open issue). Its rows filter as every row does: Repository picks the
+repository, Board "no board" keeps what no board holds, Assigned to and Opened by
+the people. Opening a row reads its
 issue or pull request (description, last comments, labels, boards, review and
 checks) and shows its steps as buttons. A row has one start, a split button: its
 lead step on the left, ▾ beside it with the other steps, and **To tab** in the

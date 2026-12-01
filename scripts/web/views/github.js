@@ -6,7 +6,8 @@
 // the ref says it), board and column, people, labels, who opened it and a pull request's draft, review and checks, and the detail of one issue or pull request (briefing.py detail, through /api/github).
 // Everything here reads; a row has one start, its lead step with the other steps under ▾ (row_action, an agent tab)
 // and Close beside it; a board's switch is the person's own choice, made in the settings, which list every board with
-// the mode a new one starts with (github_board, github_board_default).
+// the mode a new one starts with (github_board, github_board_default), and the repositories of `repo_issues` (every
+// open issue of a repository, also off any board) in a card of their own, switched the same way.
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { T } from '../text.js'
 import { Prose } from './prose.js'
@@ -107,8 +108,18 @@ function ModeGroup({ modes, at, label, busy, pick }) {
   </div>`
 }
 
-/** Settings, area "GitHub boards": every board of every GitHub section, a hidden one too, each with its switch,
- *  and the mode a board takes until it is switched (a new board on the registry, say) */
+/** One switch per board or repository of the settings, each with Off, Mine and All */
+function SwitchList({ rows, cls, label, busy, c }) {
+  return html`<ul class=${`board-set ${cls}`}>${rows.map(b => html`<li key=${b.slug} class=${`board-set-row${b.mode === 'off' ? ' is-off' : ''}`}>
+    <span class="board-set-name">${b.name}</span>
+    <${ModeGroup} modes=${['off', 'mine', 'all']} at=${b.mode} label=${label(b.name)} busy=${busy}
+      pick=${m => c.act('github_board', { section: b.section, slug: b.slug, mode: m })} />
+  </li>`)}</ul>`
+}
+
+/** Settings, area "GitHub boards": every board of every GitHub section, a hidden one too, each with its switch, the
+ *  repositories of `repo_issues` in a card of their own (switched the same way: every open issue, yours, or none),
+ *  and the mode a board or repository takes until it is switched (a new board on the registry, say) */
 export function BoardSettings({ s, c }) {
   const t = T()
   const busy = !!(s.ui.busy.github_board || s.ui.busy.github_board_default)
@@ -117,13 +128,14 @@ export function BoardSettings({ s, c }) {
     .filter(b => b.slug && !seen.has(b.slug) && seen.add(b.slug)).map(b => ({ ...b, section: sec.id })))
   if (!rows.length) return html`<${Card} title=${t.gh.settingsTitle}><p class="muted small">${t.gh.noBoards}</p><//>`
   const fresh = rows.find(b => b.default)?.default ?? 'profile'
-  return html`<${Card} title=${t.gh.settingsTitle} intro=${t.gh.settingsIntro}>
-      <ul class="board-set">${rows.map(b => html`<li key=${b.slug} class=${`board-set-row${b.mode === 'off' ? ' is-off' : ''}`}>
-        <span class="board-set-name">${b.name}</span>
-        <${ModeGroup} modes=${['off', 'mine', 'all']} at=${b.mode} label=${t.gh.modeLabel(b.name)} busy=${busy}
-          pick=${m => c.act('github_board', { section: b.section, slug: b.slug, mode: m })} />
-      </li>`)}</ul>
-    <//>
+  const boards = rows.filter(b => b.kind !== 'repo')
+  const repos = rows.filter(b => b.kind === 'repo')
+  return html`${boards.length ? html`<${Card} title=${t.gh.settingsTitle} intro=${t.gh.settingsIntro}>
+      <${SwitchList} rows=${boards} cls="board-set-boards" label=${t.gh.modeLabel} busy=${busy} c=${c} />
+    <//>` : null}
+    ${repos.length ? html`<${Card} title=${t.gh.reposTitle} intro=${t.gh.reposIntro}>
+      <${SwitchList} rows=${repos} cls="board-set-repos" label=${t.gh.repoModeLabel} busy=${busy} c=${c} />
+    <//>` : null}
     <${Card} title=${t.gh.defaultTitle} intro=${t.gh.defaultIntro}>
       <div class="board-set-default">
         <${ModeGroup} modes=${['profile', 'off', 'mine', 'all']} at=${fresh} label=${t.gh.defaultTitle} busy=${busy}
@@ -376,9 +388,12 @@ function BoardFacts({ b }) {
   const t = T()
   const states = BOARD_STATES.filter(k => b.counts?.[k])
   const open = b.open ?? states.reduce((n, k) => n + b.counts[k], 0)
+  // a repository of repo_issues: whose issues, how many are open in it (its issues on a board stand under the board)
+  const repo = b.kind === 'repo'
+  const mode = (repo ? t.gh.repoMode : t.gh.boardMode)[b.mode]
   return html`<p class="ghb-legend ghl-facts muted small">
-    ${t.gh.boardMode[b.mode] ? html`<span>${t.gh.boardMode[b.mode]}</span>` : null}
-    <span>${t.gh.boardOpen(open)}</span>
+    ${mode ? html`<span>${mode}</span>` : null}
+    <span>${repo ? t.gh.repoOpen(open) : t.gh.boardOpen(open)}</span>
     ${states.map(k => html`<span key=${k}><span class=${`ghb-dot tk-${STATE_TOKEN[k]}`}></span>${b.counts[k]} ${t.gh.state[k]}</span>`)}
     ${b.capped ? html`<span>${t.gh.capped(b.capped)}</span>` : null}
   </p>`

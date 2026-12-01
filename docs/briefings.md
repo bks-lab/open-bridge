@@ -116,7 +116,7 @@ against recorded answers (`scripts/tests/fixtures/briefing/<provider>/`).
 |---|---|---|
 | `github` | `gh search` (gh's own login) | `assignee` (default `@me`), `owners`, `repos`, `kinds` (issues, prs), `state`, `labels`, `review_requested`, `authored` (true: your own open PRs, with their age), `others_prs` (N: colleagues' open, non-draft PRs in `owners`/`repos` updated in the last N days, bots and your own left out), `limit` |
 | `github-board` | one lean GraphQL query per board (`gh project item-list` only when it cannot answer), boards from `github_projects:` in the ecosystem files, state maps and the board's fields from `workflow/projects/` (the same code as `scripts/tracker-sync.py`; see below). GitHub filters before the limit (`filter`, default `is:open`): gh lists the oldest cards first, so without it a board with more cards than `limit` lost its newest, open ones. Draft cards are rows too (type `draft`, no number, no link, never their text), so with every card shown the counts and the rows agree. With `summary: true` on the section, also one line per board with its open cards per state, counted before `assigned_to_me` and the other filters, with the section's `state_map` applied; a status no map knows (Parked, Canceled) is not open work, and a board that filled `limit` says so | `boards`, `assigned_to_me`, `states`, `include_done`, `filter` (the board's filter syntax; `""` for every card), `limit` |
-| `github-work` | both of the above, merged: one row per issue or pull request (see GitHub work) | every `github` key, plus `boards` (the others start switched off), `cards` (`mine`, default, or `all` open cards), `filter`, `board_limit`, `links` (false: do not ask which pull requests close an issue), `done_days` (N, default 7: also count your issues closed and pull requests merged in the last N days; 0 asks none) |
+| `github-work` | both of the above, merged: one row per issue or pull request (see GitHub work) | every `github` key, plus `boards` (the others start switched off), `cards` (`mine`, default, or `all` open cards), `filter`, `board_limit`, `links` (false: do not ask which pull requests close an issue), `done_days` (N, default 7: also count your issues closed and pull requests merged in the last N days; 0 asks none), `repo_issues` (`[owner/repo, ...]`: every open issue of these repositories, also off any board, see GitHub work), `repo_limit` (issues per repository, default 200) |
 | `gitlab` | `glab issue list` | `repos` (required), `assignee`, `state`, `labels`, `limit` |
 | `ado` | `az boards query` (WIQL) | `wiql`, `organization`, `project`, `limit` |
 | `jira` | REST API | `jql` (default: assigned to you, not done), `fields`, `limit` |
@@ -560,6 +560,19 @@ filters only, never a row of the briefing's buckets, so the work view keeps to y
       states: [ready]            # optional: normalized states
       match: "^feat"             # optional: a pattern on the title
       prompt: "/board-pilot {id} on {board_slug}"
+```
+
+A repository nobody keeps a board for, or the issues of a repository that never reached its board, come with
+`repo_issues`: every open issue of each repository named, under the repository's name. Each repository switches like
+a board (Off, Mine, All in the cockpit's Settings, GitHub boards, card Your repositories; slug `repo-<owner>-<name>`,
+kept in `.bridge/github-boards.json` beside the boards' switches) and starts as a board does: the person's default for
+new boards, else `cards` of the query. All lists every open issue, a teammate's one as `others` (the page and its
+filters only, never Work); Mine only the issues assigned to you; Off asks nothing. An issue that is also a card stays
+under its board. One `gh issue list` per repository switched on runs beside the search and the boards, four at a time;
+a repository that cannot be read (renamed, no access) costs its own rows only:
+
+```yaml
+  query: {owners: [example-org], cards: all, repo_issues: [example-org/docs, example-org/site]}
 ```
 
 `{id}` `{title}` `{url}` `{type}` `{state}` `{status}` `{board}` `{board_slug}`

@@ -2858,7 +2858,9 @@ def boards_of(summary: list) -> list:
                     "open": b.get("open") if isinstance(b.get("open"), int) else None,
                     "counts": {k: int(counts[k]) for k in BOARD_STATES if isinstance(counts.get(k), int)},
                     "capped": b.get("capped") if isinstance(b.get("capped"), int) else None,
-                    **({"mode": b["mode"]} if b.get("mode") in BOARD_MODES else {})})
+                    **({"mode": b["mode"]} if b.get("mode") in BOARD_MODES else {}),
+                    # a repository of `repo_issues`: switched like a board, its issues under its name
+                    **({"kind": "repo"} if b.get("kind") == "repo" else {})})
     return out
 
 
