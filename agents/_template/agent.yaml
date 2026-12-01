@@ -9,7 +9,9 @@
 name: "<Display name>"
 description: >
   <One or two sentences: what this agent is for and what it can do.>
-version: "1.0.0"
+# version: leave it out. The card then carries the release this code ships in
+# (nearest v<semver> tag, else 0.0.0+g<sha>). Set it only when a release tool
+# stamps it for you; a hand-kept number goes stale.
 
 provider:
   organization: "<You or your org>"
