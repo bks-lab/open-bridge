@@ -437,6 +437,12 @@ everything else waits, and the person's `approve --text` releases an edited
 version. That bridge is the script `scripts/inbox-approve.py`, written separately
 from this model.
 
+
+A peer that exists only to test this path (an acceptance run, a nightly broker test) can be named in
+`inbox.auto_release_peers` (fnmatch patterns). Its held answer is released at once, no item is filed,
+and `work/inbox/_auto-released.jsonl` records each release. The name matched is the peer the runtime
+authenticated; list only peers that carry no real question.
+
 ## Upgrading
 
 From the release that brought the arts (2026-10). Nothing to migrate: no item,
