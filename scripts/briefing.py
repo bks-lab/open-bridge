@@ -62,6 +62,7 @@ DEFAULT_TIMEOUT = 30
 
 SECTION_KINDS = ("inbox", "advise", "workplace", "tasks", "activity", "commits", "calendar", "tracker", "command")
 TRACKERS = ("github", "github-board", "github-work", "gitlab", "ado", "jira", "linear")
+REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+\Z")    # query.repo_issues: owner/repo
 GITHUB_TRACKERS = ("github", "github-board", "github-work")
 CALENDARS = ("auto", "icalbuddy", "ics", "command")
 STATES = ("new", "ready", "in_progress", "review", "done", "blocked", "removed")
@@ -645,6 +646,12 @@ def _section_types(s: dict) -> list:
         out.append("commits: days must be 1 or more")
     if "repos" in s and not _is_str_list(s["repos"]):
         out.append("repos must be a list of names or paths")
+    query = s.get("query") if isinstance(s.get("query"), dict) else {}
+    if "repo_issues" in query and not (_is_str_list(query["repo_issues"]) and
+                                       all(REPO_NAME.match(r) for r in query["repo_issues"])):
+        out.append("query.repo_issues must be a list of owner/repo")
+    if "repo_limit" in query and not _is_positive_int(query["repo_limit"]):
+        out.append("query.repo_limit must be a positive integer")
     if "author" in s and not (isinstance(s["author"], str) or _is_str_list(s["author"])):
         out.append("author must be text or a list of text (`me` = this repository's git user.email)")
     for key in ("all_branches", "summary", "report_ok", "streams"):
@@ -2362,7 +2369,7 @@ def render(result: dict) -> str:
             out.append(f"  {untracked} assigned issue{'s' if untracked != 1 else ''} without a task")
         for b in [b for b in s.get("summary") or [] if b.get("open")]:
             counts = " · ".join(f"{n} {st.replace('_', ' ')}" for st, n in b["counts"].items() if n)
-            out.append(f"  #{b.get('number')} {b['name']}: {counts or 'empty'}")
+            out.append(f"  {_view().board_name(b)}: {counts or 'empty'}")
     notes = list(result.get("housekeeping") or [])
     if result.get("owed"):
         notes.append(f"not in this profile, still yours to run: {', '.join(result['owed'])} (briefing.py owed)")
