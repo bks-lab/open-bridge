@@ -390,6 +390,8 @@ chat session). The policy is read from `bridge-config.yaml` by every `Inbox`, so
 cockpit and the watchers show the same list without passing it along; changing it changes the list
 at once, also for items filed before. `inbox.py list --hidden` shows what is held back: carriers,
 capped items, and what the policy logged in the last seven days. `render` names the count.
+`inbox.py add` warns on stderr when it only logged the item, so a session that filed under a
+source nobody admitted learns it at once.
 
 ## Two machines, one inbox
 

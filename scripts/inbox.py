@@ -1458,11 +1458,15 @@ def main(argv=None) -> int:
                 # a filer runs unattended: an unknown area is warned about and left out, never a lost item
                 _warn(f"{exc}; filed without an area")
                 args.area = None
-            print(box.add(source=args.source, kind=args.kind, summary=args.summary, task=args.task,
-                          gate=args.gate, urgency=args.urgency, detail=args.detail, key=args.key, due=args.due,
-                          action=_json_arg(args.action_json), closes_when=_json_arg(args.closes_when_json),
-                          closer=args.closer, area=args.area, waits_for=_json_arg(args.waits_for_json),
-                          actions=args.actions, expires_at=args.expires_at), flush=True)
+            new_id = box.add(source=args.source, kind=args.kind, summary=args.summary, task=args.task,
+                             gate=args.gate, urgency=args.urgency, detail=args.detail, key=args.key, due=args.due,
+                             action=_json_arg(args.action_json), closes_when=_json_arg(args.closes_when_json),
+                             closer=args.closer, area=args.area, waits_for=_json_arg(args.waits_for_json),
+                             actions=args.actions, expires_at=args.expires_at)
+            print(new_id, flush=True)
+            if not box.admission(args.source)[0] and box.get(new_id).state == "done":
+                # a filer that meant the person (a session with a made-up source) learns it at once
+                _warn(f"source {args.source!r} is not admitted (inbox.admit): logged only, not on the list")
             if box.last_new and not args.task and not args.area and _settings(args.root).get("place_on_add") is True:
                 _place_later(args.root, box.last_new)
         elif args.cmd == "list" and args.hidden:

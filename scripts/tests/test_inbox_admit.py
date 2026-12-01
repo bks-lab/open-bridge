@@ -211,3 +211,10 @@ def test_cli_list_hidden_prints_what_is_held_back(tmp_path, capsys):
     assert inbox.main(["--root", str(tmp_path), "list", "--hidden"]) == 0
     out = capsys.readouterr().out
     assert "logged" in out and "Nightly green" in out
+
+
+def test_cli_add_warns_when_an_item_is_only_logged(tmp_path, capsys):
+    (tmp_path / "bridge-config.yaml").write_text("inbox:\n  admit: [claude]\n", encoding="utf-8")
+    assert inbox.main(["--root", str(tmp_path), "add", "--from", "made-up-source", "--kind", "question",
+                       "--summary", "Ask the landlord about the key"]) == 0
+    assert "not admitted" in capsys.readouterr().err
