@@ -1192,6 +1192,11 @@ class TheTraceIsReadBackOrTheEvidenceIsDecoration(ReconcileBase):
         runner = RecordingRunner()
         runner.add("launchctl list", FakeCompleted(stdout="uid=4242\n"))
         runner.add("print-disabled", completed_from("launchctl-print-disabled.txt"))
+        # The trace reader's own step, routed before the stamp's "cat": the
+        # output reader walks *.trace too, so a call naming ".trace" proves
+        # nothing; only the line coming back in obs.traces does.
+        runner.add('.trace; do [ -f "$f" ]', FakeCompleted(
+            stdout="==== calendar-export.trace\n" + self.trace_line("calendar-export", rc=1) + "\n"))
         runner.add("cat", FakeCompleted(stdout=stamp_json()))
         root = make_repo(self.tmpdir())
         cfg = config.load_config(root)
@@ -1200,8 +1205,8 @@ class TheTraceIsReadBackOrTheEvidenceIsDecoration(ReconcileBase):
             hasattr(obs, "traces"),
             "the observation has nowhere to put what the guard script wrote")
         self.assertIn(
-            ".trace", runner.joined_calls,
-            "the guard script writes one line per run and nothing asks for it")
+            "calendar-export", obs.traces or {},
+            "the guard script writes one line per run and nothing reads it back")
 
     # -- a run that failed -------------------------------------------------
     def test_the_newest_line_deciding_it_failed_is_reported(self):
