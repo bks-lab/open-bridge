@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -194,7 +194,9 @@ const store = createStore({
   history: [],
   jev: { enabled: false, ready: false, reason: 'off' },
   workers: { status: 'idle', data: null, error: null },
-  usage: { status: 'idle', data: null, error: null, days: 7 },   // days: the range the overview page asked for (7, 30, 90)
+  usage: { status: 'idle', data: null, error: null, days: 7 },
+  // the A2A traffic tab (views/a2a.js): GET /api/a2a/traffic for hours and peer, and one exchange when opened
+  a2a: { status: 'idle', data: null, error: null, hours: 48, peer: '', exchange: null, log: null },   // days: the range the overview page asked for (7, 30, 90)
   costs: { status: 'idle', data: null, error: null },   // the cloud costs per account (cloud-costs.py, read by bridge-resources.py costs)
   noise: { status: 'idle', data: null, error: null },   // the loud inbox sources and the mute rules (inbox.py stats)
   jevOrder: {},   // per page with `jev:`: { order, error, running }
@@ -209,6 +211,7 @@ const store = createStore({
   views: null,         // the pages and sections switched off on this machine (state.views); null: an older server
   guide: null,         // the decision guide of waiting tabs (state.guide); null: an older server, the guide stays hidden
   features: null,      // the feature switches beside the config and the presets (state.features); null: an older server
+  terminal: null,      // the terminal drivers, this machine's choice, the one in effect (state.terminal); null: an older server
   tour: null,          // the first-run tour (state.tour): { enabled, done }; null: an older server, it never starts by itself
   work: null,          // the work tab as the config sets it (state.work): { view, focus_to_files }; null: an older server, as before
   rooms: null,         // the chat as cmux (state.rooms: layout, root, control, Bridges); null: an older server, the classic chat
@@ -217,7 +220,9 @@ const store = createStore({
   layout: 'wide',
   ui: {
     // a new visit opens on the start page, a reload stays where it was; the project chip chosen there is kept
-    page: reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
+    // a deep link into the A2A traffic tab (?sel=in:<id>, ?view=log) opens that tab (views/a2a.js reads the rest)
+    page: params.get('sel') || ['overview', 'log', 'health'].includes(params.get('view')) ? A2A_TRAFFIC_PAGE
+      : reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
     // the area Work, Chat and Sessions show (logic.js areaScope), Work's star filter, the news on the start page
     // one area filter: the project chosen on the start page before it was one carries over
     area: load('bridge-cockpit.area', '') || load('bridge-cockpit.homeProject', '') || null, pinnedOnly: load('bridge-cockpit.pinnedOnly', '0') === '1',
@@ -421,6 +426,7 @@ function applyState(payload) {
     ticker: payload.ticker ?? s.ticker,
     guide: payload.guide ?? s.guide,
     features: payload.features ?? s.features,
+    terminal: payload.terminal ?? s.terminal,
     workspaces: payload.workspaces ?? s.workspaces,
     views: payload.views ?? s.views,
     tour: payload.tour ?? s.tour,
@@ -600,6 +606,14 @@ const handlers = {
   describe(ev) {
     if (typeof ev?.key === 'string') store.set(s => ({ ...s, describe: { ...s.describe, [ev.key]: ev } }))
   },
+  // the A2A journal changed through the cockpit (a follow up read a task again): the tab reads it again
+  a2a() {
+    const a2a = store.get().a2a
+    if (!a2a?.data) return
+    ctl.loadA2A({ hours: a2a.hours, peer: a2a.peer })
+    if (a2a.exchange?.id) ctl.openA2AExchange(a2a.exchange.id, a2a.exchange.direction ?? '')
+    if (a2a.log?.filters) ctl.loadA2ALog(a2a.log.filters)
+  },
   agents(a) {
     const before = store.get().agents?.convs ?? []
     store.set(s => ({ ...s, agents: a }))
@@ -661,6 +675,10 @@ const handlers = {
   // a feature switch or a preset changed, here, in another browser or by a reset (state.features, features.py)
   features(f) {
     if (f && typeof f === 'object') store.set(s => ({ ...s, features: f }))
+  },
+  // this machine's terminal driver changed, here or in another browser (state.terminal, workplace.py driver)
+  terminal(t) {
+    if (t && typeof t === 'object') store.set(s => ({ ...s, terminal: t }))
   },
   // the decision guide changed: a reading started or ended, a tab left, the switches changed here or elsewhere
   guide(g) {
@@ -1873,6 +1891,39 @@ const ctl = {
       ctl.walkFrom(walkRefs((store.get().tabs?.tabs ?? []).filter(t => inProject(t, area))))
     }
   },
+  // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter
+  // no longer asked for is dropped
+  loadA2A: async ({ hours = 48, peer = '' } = {}) => {
+    store.set(s => ({ ...s, a2a: { ...s.a2a, hours, peer, status: s.a2a.data ? 'ok' : 'loading' } }))
+    const res = await api.get(`/api/a2a/traffic?${new URLSearchParams({ hours: String(hours), peer })}`)
+    if (store.get().a2a.hours !== hours || store.get().a2a.peer !== peer) return
+    store.set(s => ({ ...s, a2a: res.ok ? { ...s.a2a, status: 'ok', data: res.data, error: null }
+      : { ...s.a2a, status: 'error', error: res.error?.message ?? null } }))
+  },
+  // one exchange as its chain (a2a_journal.py show), by task or message id
+  // direction: an inbound and an outbound exchange may share a task id (a Bridge asking an agent of its own)
+  openA2AExchange: async (id, direction = '') => {
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: { status: 'loading', id, direction, data: null, error: null } } }))
+    const res = await api.get(`/api/a2a/exchange?${new URLSearchParams({ id, ...(direction ? { direction } : {}) })}`)
+    const now = store.get().a2a.exchange
+    if (now?.id !== id || now?.direction !== direction) return
+    store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: res.ok ? { status: 'ok', id, direction, data: res.data.exchange, error: null }
+      : { status: 'error', id, direction, data: null, error: res.error?.message ?? null } } }))
+  },
+  // the Log view: every event newest first (a2a_journal.py log); an answer for filters no longer asked for is dropped
+  loadA2ALog: async (filters = {}) => {
+    const f = { hours: 48, peer: '', direction: '', event: '', q: '', ...filters }
+    const key = JSON.stringify(f)
+    store.set(s => ({ ...s, a2a: { ...s.a2a, log: { ...(s.a2a.log ?? {}), status: s.a2a.log?.data ? 'ok' : 'loading', filters: f, key } } }))
+    const params = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]))
+    const res = await api.get(`/api/a2a/log?${new URLSearchParams(params)}`)
+    if (store.get().a2a.log?.key !== key) return
+    store.set(s => ({ ...s, a2a: { ...s.a2a, log: res.ok ? { status: 'ok', data: res.data.log, error: null, filters: f, key }
+      : { ...s.a2a.log, status: 'error', error: res.error?.message ?? null } } }))
+  },
+  // the A2A traffic tab's Follow up: a2a.py get for an outbound task (verb a2a_follow_up); the `a2a` event reloads the tab
+  a2aFollowUp: (peer, task) => act('a2a_follow_up', { peer, task }),
+  closeA2AExchange: () => store.set(s => ({ ...s, a2a: { ...s.a2a, exchange: null } })),
   // days: 7, 30 or 90; without it the range asked for last
   loadUsage: async days => {
     const n = [7, 30, 90].includes(days) ? days : store.get().usage.days ?? 7
@@ -1984,6 +2035,12 @@ const ctl = {
   workspaceDelete: async key => workspacesAnswer(await act('workspace_delete', { key })),
   // the area On this machine of the settings page: a page or a section on or off here, kept beside the config
   viewSwitch: async (kind, id, on) => viewsAnswer(await act('view_switch', { kind, id, on })),
+  // Settings, On this machine, Terminal: a driver, none, or config to give the config back (verb terminal_choose)
+  terminalChoose: async driver => {
+    const r = await act('terminal_choose', { driver })
+    if (r?.terminal) store.set(s => ({ ...s, terminal: r.terminal }))
+    return r
+  },
   // the decision guide: a reading returns at once and ends with a guide event; the switches save at once
   // what a waiting tab's pane in the chat shows: the reading, both, or the terminal; kept in this browser
   guideRead: async ref => guideAnswer(await act('guide_read', { tab_ref: ref })),

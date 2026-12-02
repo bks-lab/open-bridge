@@ -94,7 +94,11 @@ def test_the_cockpit_gives_the_tabs_number_to_the_tab_never_a_second_row():
 def test_asking_tabs_are_the_unbound_ones_in_a_dialog():
     class Wp:
         @staticmethod
-        def driver_from(spec):
+        def effective_spec(root, cfg):        # the driver in effect: this machine's choice over the config
+            return cfg.get("driver")
+
+        @staticmethod
+        def current_driver(root, cfg):
             return object()
 
         @staticmethod

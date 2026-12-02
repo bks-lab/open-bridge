@@ -2615,6 +2615,23 @@ test('github page (6c G1): the section reads its kept filter, a new choice goes 
   assert.match(none.text(), new RegExp(en.filterNone))
 })
 
+test('github page: a section with rows past the first load fetches the rest by itself, so its filters see every row', async () => {
+  const { PageSection } = views.pages
+  const base = cockpitState(NOW)
+  const page = base.model.pages.find(p => p.id === 'trackers')
+  const section = { ...ghSection(base), more: 229 }
+  const c = recorder()
+  mount(html`<${PageSection} page=${page} section=${section} s=${base} c=${c} />`)
+  await waitFor(() => c.calls.some(x => x[0] === 'loadMore'), { what: 'the rest asked for' })
+  assert.deepEqual(c.calls.filter(x => x[0] === 'loadMore'), [['loadMore', 'trackers', section.id]])
+  // loaded already, or nothing left: no second call
+  const done = recorder()
+  mount(html`<${PageSection} page=${page} section=${section} s=${{ ...base, more: { [`trackers/${section.id}`]: { items: section.items } } }} c=${done} />`)
+  mount(html`<${PageSection} page=${page} section=${{ ...section, more: 0 }} s=${base} c=${done} />`)
+  await rounds()
+  assert.deepEqual(done.calls.filter(x => x[0] === 'loadMore'), [])
+})
+
 test('github boards: the settings list every board, the hidden ones too, and the default for new boards', () => {
   const s = cockpitState(NOW)
   const c = recorder()
@@ -2635,6 +2652,53 @@ test('github boards: without a GitHub section the settings say where boards come
   s.model = { ...s.model, pages: [] }
   const el = mount(html`<${BoardSettings} s=${s} c=${recorder()} />`)
   assert.match(el.text(), new RegExp(en.gh.noBoards.slice(0, 20)))
+})
+
+test('github repositories (repo_issues): their own card in the settings, switched as a board is', () => {
+  const s = cockpitState(NOW)
+  const c = recorder()
+  const section = ghSection(s)
+  section.boards = [...section.boards, { name: 'example/tools', slug: 'repo-example-tools', kind: 'repo', open: 6, mode: 'all', counts: { ready: 5, blocked: 1 } },
+    { name: 'example/gone', slug: 'repo-example-gone', kind: 'repo', open: null, mode: 'off', counts: {} }]
+  const el = mount(html`<${BoardSettings} s=${s} c=${c} />`)
+  assert.deepEqual(el.$$('.board-set-boards .board-set-name').map(x => x.text()), ['Demo board', 'Docs board', 'Old roadmap'], 'the boards keep their card')
+  assert.deepEqual(el.$$('.board-set-repos .board-set-name').map(x => x.text()), ['example/tools', 'example/gone'])
+  assert.match(el.text(), new RegExp(en.gh.reposTitle))
+  const gone = el.$$('.board-set-repos .board-set-row')[1]
+  assert.match(gone.getAttribute('class'), /is-off/)
+  gone.$$('button').find(b => b.text() === en.gh.mode.all).click()
+  assert.deepEqual(c.calls.at(-1), ['act', 'github_board', { section: section.id, slug: 'repo-example-gone', mode: 'all' }])
+})
+
+test('github repositories (repo_issues): only repositories, no board: the settings show their card alone', () => {
+  const s = cockpitState(NOW)
+  const section = ghSection(s)
+  section.boards = [{ name: 'example/tools', slug: 'repo-example-tools', kind: 'repo', open: 6, mode: 'all', counts: {} }]
+  const el = mount(html`<${BoardSettings} s=${s} c=${recorder()} />`)
+  assert.deepEqual(el.$$('.board-set-repos .board-set-name').map(x => x.text()), ['example/tools'])
+  assert.equal(el.$$('.board-set-boards').length, 0)
+  assert.ok(!el.text().includes(en.gh.noBoards.slice(0, 20)))
+})
+
+test('github list (repo_issues): the head of a repository says whose issues and how many are open in it', () => {
+  const { GitHubList } = views.github
+  const s = cockpitState(NOW)
+  const base = ghSection(s)
+  const section = { ...base, boards: [...base.boards, { name: 'example/tools', slug: 'repo-example-tools', kind: 'repo', open: 6, mode: 'all', counts: { ready: 5, blocked: 1 } }] }
+  const el = mount(html`<${GitHubList} items=${section.items} page="trackers" section=${section} s=${s} c=${recorder()} byKey=${new Map()} />`)
+  const facts = el.$$('.ghl-group').find(g => g.$('.ghl-head-name').text() === 'example/tools').$('.ghl-facts').text()
+  for (const part of [en.gh.repoMode.all, en.gh.repoOpen(6), `1 ${en.gh.state.blocked}`]) assert.ok(facts.includes(part), `${part} in ${facts}`)
+  assert.ok(!facts.includes(en.gh.boardOpen(6)))
+})
+
+test('github list (repo_issues): on Mine the head counts your issues, not those of the repository', () => {
+  const { GitHubList } = views.github
+  const s = cockpitState(NOW)
+  const base = ghSection(s)
+  const section = { ...base, boards: [...base.boards, { name: 'example/tools', slug: 'repo-example--tools', kind: 'repo', open: 2, mode: 'mine', mine_only: true, counts: { ready: 2 } }] }
+  const el = mount(html`<${GitHubList} items=${section.items} page="trackers" section=${section} s=${s} c=${recorder()} byKey=${new Map()} />`)
+  const facts = el.$$('.ghl-group').find(g => g.$('.ghl-head-name').text() === 'example/tools').$('.ghl-facts').text()
+  assert.ok(facts.includes(en.gh.repoMineOpen(2)) && !facts.includes(en.gh.repoOpen(2)), facts)
 })
 
 // ---------------------------------------------------------------- cockpit.focus_to_files: the focus leads on into the files

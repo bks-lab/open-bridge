@@ -31,7 +31,7 @@ from . import organize as og
 from . import themes as thm
 from .card_fields import validate_brief
 from .config import TARGETS
-from .agents import CONV_RE as AGENT_CONV_RE, MODES as AGENT_MODES, PEER_RE as AGENT_PEER_RE
+from .agents import CONV_RE as AGENT_CONV_RE, MODES as AGENT_MODES, PEER_RE as AGENT_PEER_RE, TASK_RE as A2A_TASK_RE
 from .quick import CONV_RE
 from .runner import acting, acting_as
 from .relay import RELAY_ID_RE
@@ -62,11 +62,14 @@ RECORD_PATH_RE = re.compile(r"^work/(?:(?:tasks|streams)|done/[0-9]{4}-[0-9]{2}|
 
 # The argument types of SPEC. Most are one pattern or one list of words with the message a refusal names;
 # the rest have a check of their own. validate() raises LookupError for a kind that is in none of them.
+# a terminal driver's name as workplace.py drivers lists it (a skill folder), or none, or config
+DRIVER_CHOICE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
 PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "conv": (CONV_RE, "not a conversation id"),
     "tab_ref": (TAB_REF_RE, "not a tab ref"),
     "ws_ref": (WS_REF_RE, "not a workspace ref"),
     "peer": (AGENT_PEER_RE, "not a peer id"),
+    "a2a_task": (A2A_TASK_RE, "not a task id"),
     "agent_conv": (AGENT_CONV_RE, "not a conversation id"),
     "slug": (SLUG_RE, "not a task slug"),
     "session_id": (SESSION_ID_RE, "not a session id"),
@@ -86,6 +89,7 @@ PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "click_page": (CLICK_PAGE_RE, "not a page id"),
     "click_name": (CLICK_NAME_RE, "not an area or view name"),
     "preset_id": (ft.PRESET_ID_RE, "not a preset id"),
+    "driver_choice": (DRIVER_CHOICE_RE, "not a driver name"),
 }
 _LAUNCH_MODELS = ("auto", *mr.MODELS)
 _LAUNCH_EFFORTS = ("auto", "standard", *mr.EFFORTS)

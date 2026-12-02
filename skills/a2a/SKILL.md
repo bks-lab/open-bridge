@@ -29,6 +29,7 @@ Read the referenced file ONLY when the branch below sends you there.
 | `peers` | list `infra/a2a-peers/*.yaml` |
 | `card <peer\|url>` | fetch the card, report endpoint, version, dialect, https, skills, schemes |
 | `ask <peer> "<question>" [--context ID] [--wait S] [--json]` | send one question in the peer's dialect; `--wait` polls a held task (a peer waiting for its owner's approval) |
+| `journal list\|show\|health [--hours N] [--peer ID] [--json]` | what went in and out over A2A, from this Bridge's journal (Overview, one exchange, health per peer and day); see references/journal.md |
 | `get <peer> <task_id> [--json]` | read a held task again (approved meanwhile?) without sending anything new |
 | `request <peer> "<what>" [--subject S] [--wait S] [--json]` | ask the peer's OWNER to do something; the owner (or a rule the owner set) decides, the model never sees it. Needs `owner_request` on the card |
 | `rules <peer> [--json]` | the owner's rules for you and your request history at that peer (`owner_policy`) |
@@ -60,6 +61,8 @@ What does the user want?
 │                                           references/public-agent.md
 ├── Offer an agent to known Bridges only  → `new-agent <name> --trust peer --peer ...`,
 │                                           then references/peer-agent.md
+├── "What did we send, what came back?"  → `a2a.sh journal list --hours 48`, then
+│                                           references/journal.md
 ├── Wire details, 1.0 vs 0.3, errors      → references/protocol.md
 ├── Something behaves oddly               → references/traps.md
 └── Identity, delegation, where it goes   → references/security-model.md
@@ -70,7 +73,8 @@ What does the user want?
 | File | Holds |
 |---|---|
 | `scripts/a2a.py` | the engine |
+| `scripts/a2a_journal.py` | the A2A journal: writes events, `list`, `show`, `health`, `prune` (docs/a2a-journal.md) |
 | `assets/peer-*.tmpl`, `assets/share-README.md` | what `new-agent --trust peer` writes |
 | `assets/probe-prompts.yaml` | generic boundary prompts; an overlay ships its own set |
-| `tests/test_a2a.py` | hermetic tests, `bash skills/a2a/run-tests.sh` |
+| `tests/test_a2a.py`, `tests/test_a2a_journal.py` | hermetic tests, `bash skills/a2a/run-tests.sh` |
 | `../../infra/a2a-peers/_template.yaml`, `_schema.yaml` | one peer |

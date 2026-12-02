@@ -177,6 +177,16 @@ def s_caps(w: World) -> None:
     w.app.driver_caps(fresh=True)
 
 
+def s_terminal(w: World) -> None:
+    listed = {"drivers": [{"name": "cmux", "skill": "cmux"}], "configured": "none", "chosen": None,
+              "effective": "none", "warnings": []}
+    w.runner.handlers["workplace.drivers"] = lambda argv: tbc.ok(listed)
+    w.runner.handlers["workplace.driver"] = lambda argv: tbc.ok(listed)
+    w.app.terminal_state(fresh=True)
+    w.act("terminal_choose", driver="cmux")
+    w.act("terminal_choose", driver="config")
+
+
 def s_start(w: World) -> None:
     w.act("do_it", keys=[f"inbox:{YES_ID}", "task:other-task"], target="tab")
     w.act("start_agent", keys=[f"inbox:{tbc.YES2_ID}"])
@@ -457,6 +467,7 @@ SCENARIOS = {
     "passes": Scenario(s_passes, {"briefing.collect", "workplace.tasks", "workplace.teams", "workplace.status",
                                   "inbox.list", "inbox.close"}),
     "caps": Scenario(s_caps, {"workplace.caps"}),
+    "terminal": Scenario(s_terminal, {"workplace.drivers", "workplace.driver"}),
     "start": Scenario(s_start, {"inbox.approve", "workplace.launch", "task.note", "inbox.note"}),
     "run_now": Scenario(s_run_now, {"inbox.run"}),
     "launch_model": Scenario(s_launch_model, {"workplace.launch"}, config=EFFORT_CFG),

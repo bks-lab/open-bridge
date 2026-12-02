@@ -131,6 +131,12 @@ work:
   #   max_age_days: 7        # a cached verdict with unchanged evidence is reused this long
   #   stale_days: 21         # no activity this long and no blocker: the model may say stale
   #   skip_sections: []      # briefing section ids whose tracker rows the triage leaves out (tasks and inbox items stay), e.g. [applications]
+  #   triage_rules: docs/user/sorting-rules.md   # your own sorting rules (Markdown, relative to the Bridge root) the triage applies; unset: none
+  #   apply:                 # `triage.py apply`: the last triage's verdicts take effect; unset or empty: nothing changes
+  #     inbox: [close, waiting]          # close with the reason; defer with whom and a day (a week when none)
+  #     task: [close, waiting, stale]    # task.py close; task.py wait; status backlog with "Parked: <reason>"
+  #     tracker: [close]                 # never a tracker write: an inbox proposal you answer (GitHub: to review)
+  #     # never touched: gate only-you, a hard rule's item, anything outbound, anything changed after the run
   # The models come from `models:` below: mechanical/routine first, directed/analysis for the unclear ones.
 
 # ─── Inbox ────────────────────────────────────────────────────────────
@@ -149,9 +155,9 @@ work:
 # from one place. The driver is the terminal tool's side; `none` plans only.
 # Model: docs/workplace.md
 # workplace:
-#   driver: none             # or {command: ["python3", "path/to/driver.py"]}
-#   # cmux users (optional skill, skills/cmux):
-#   # driver: {command: ["python3", "${root}/skills/cmux/scripts/cmux_driver.py"]}
+#   driver: none             # or a driver skill's name (cmux, tmux), or {command: ["python3", "path/to/driver.py"]}
+#                            # one machine may choose its own: cockpit Settings, On this machine, Terminal
+#   drivers: {}              # optional: {<name>: {env: {VAR: value}}}, the variables a named driver runs with
 #   control: {name: Control} # the workspace whose session steers the others (the cockpit finds the control session there)
 #   workspaces:              # optional per entry: description (read by the router), aliases (other titles),
 #                            # repos (owner/repo globs: an issue without an area takes this workspace's)
@@ -187,7 +193,7 @@ work:
 #   enabled: false         # bridge-cockpit.py refuses to start until this is true
 #   port: 8797             # http://127.0.0.1:<port>/ (8790 to 8799 are partly taken by other Bridge services, see the doc)
 #   local_name: my-bridge  # optional: also http://my-bridge.localhost:<port>/ (one DNS label)
-#   open_in: auto          # auto = a cmux browser tab when inside cmux, else the default browser | cmux | system | none (print the link)
+#   open_in: auto          # auto = a browser tab through the terminal driver, else cmux inside cmux, else the default browser | terminal | cmux | system | none (print the link)
 #   relay: false           # true: the control session takes questions from the page as prompts (needs mods/cockpit-relay)
 #   person_name: ""        # how the chat and Jev name you; empty: "the user"
 #   profile: ""            # briefing profile for the briefing tab; empty = briefing.default
@@ -303,6 +309,19 @@ work:
 #     clicks: true           # write down which control is used from which place, never what about (.bridge/cockpit/usage.jsonl,
 #                            # counted by scripts/cockpit-usage.py); false = off
 
+
+# ─── A2A journal: the record of A2A traffic this Bridge keeps ─────────
+# One event per line under .bridge/a2a-journal/ (local, gitignored), keyed by the A2A
+# ids, written before a send (skills/a2a) and on receipt (agents/_runtime). No wording
+# below level content. The cockpit tab A2A traffic draws it. Model: docs/a2a-journal.md
+# a2a:
+#   journal:
+#     level: states          # off | states | steps | content (what this Bridge records; builds up)
+#     share: none            # none | states | steps (what a peer may get back later; never content)
+#     keep_days: {states: 90, steps: 30, content: 7}   # per level, or one number for all
+#     peers: {}              # per peer id: {level: ..., share: ...}
+#     # dir: .bridge/a2a-journal
+#     # session_env: [A2A_SESSION_ID, BRIDGE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CLAUDE_SESSION_ID, CODEX_SESSION_ID]
 
 # ─── Orchestrator ─────────────────────────────────────────────────────
 orchestrator:

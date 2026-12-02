@@ -358,8 +358,8 @@ $defs:
         type: boolean
         description: |
           true  → task stays local; no external system gets touched.
-                  github/wiki/ado blocks MUST be empty or absent.
-          false → at least one of github/wiki/ado MUST have content.
+                  github/wiki/ado/jira/gitlab/linear blocks MUST be empty or absent.
+          false → at least one of github/wiki/ado/jira/gitlab/linear MUST have content.
 
       github:
         type: object
@@ -405,6 +405,35 @@ $defs:
           work_items:
             type: array
             items: {type: integer, minimum: 1}
+
+      # Jira, GitLab and Linear: the issues a task tracks, in the ids their briefing adapters write in a row
+      # (scripts/lib/briefing_providers/), so the triage folds such a row into the task (scripts/triage.py).
+      jira:
+        type: object
+        additionalProperties: false
+        properties:
+          issues:
+            type: array
+            items: {type: string, pattern: "^[A-Z][A-Z0-9_]*-[0-9]+$"}
+            description: "Issue keys, e.g. [ACME-123]"
+
+      gitlab:
+        type: object
+        additionalProperties: false
+        properties:
+          issues:
+            type: array
+            items: {type: string, pattern: "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+#[0-9]+$"}
+            description: "Issues as group/project#iid, e.g. [\"example-org/app#12\"]"
+
+      linear:
+        type: object
+        additionalProperties: false
+        properties:
+          issues:
+            type: array
+            items: {type: string, pattern: "^[A-Za-z][A-Za-z0-9]*-[0-9]+$"}
+            description: "Issue identifiers, e.g. [ENG-42]"
 
       evidence_paths:
         type: array

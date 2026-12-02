@@ -98,7 +98,7 @@ only the cockpit shows (resources, token use) and its pages, while
 | `tasks` | `work/tasks/*/STATUS.md`, with `streams: true` `work/streams/*/STATUS.md` too | `status` (default doing, review), `contexts`, `streams`, `max` |
 | `activity` | `work/log.md` rows of the last days | `days` (default 7), `max` |
 | `commits` | commits per repository per day as a sparkline (`▁▃█▂`), busiest first, by local committer date (the date `--since` filters on, so a rebase or another time zone lands on the right day). Repositories without commits in the window are left out; one that cannot be read is named under housekeeping; reaching the time limit fails the section instead of hiding repositories | `days` (1 or more, default 7), `repos` (registered names or paths; default: every clone the ecosystem files register, plus this Bridge; a clone is `local_path`, else `local_root` + the repository name from `github:`, and a file without `local_root` uses the one in `ecosystem.yaml`; `${var}` from bridge-config `identity:`), `author` (`me` = each repository's git user.email), `all_branches` (every local branch) |
-| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `event_steps` and `prepare` (see Calendar steps) |
+| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `calendar_fallback_hours` (see Calendar access), `event_steps` and `prepare` (see Calendar steps) |
 | `tracker` | work items from an external system | `provider`, `query`, `account_ref`, `state_map`, `max`, `to_inbox` |
 | `command` | any program printing a JSON list of items | `argv`, `max`, `to_inbox` |
 
@@ -116,7 +116,7 @@ against recorded answers (`scripts/tests/fixtures/briefing/<provider>/`).
 |---|---|---|
 | `github` | `gh search` (gh's own login) | `assignee` (default `@me`), `owners`, `repos`, `kinds` (issues, prs), `state`, `labels`, `review_requested`, `authored` (true: your own open PRs, with their age), `others_prs` (N: colleagues' open, non-draft PRs in `owners`/`repos` updated in the last N days, bots and your own left out), `limit` |
 | `github-board` | one lean GraphQL query per board (`gh project item-list` only when it cannot answer), boards from `github_projects:` in the ecosystem files, state maps and the board's fields from `workflow/projects/` (the same code as `scripts/tracker-sync.py`; see below). GitHub filters before the limit (`filter`, default `is:open`): gh lists the oldest cards first, so without it a board with more cards than `limit` lost its newest, open ones. Draft cards are rows too (type `draft`, no number, no link, never their text), so with every card shown the counts and the rows agree. With `summary: true` on the section, also one line per board with its open cards per state, counted before `assigned_to_me` and the other filters, with the section's `state_map` applied; a status no map knows (Parked, Canceled) is not open work, and a board that filled `limit` says so | `boards`, `assigned_to_me`, `states`, `include_done`, `filter` (the board's filter syntax; `""` for every card), `limit` |
-| `github-work` | both of the above, merged: one row per issue or pull request (see GitHub work) | every `github` key, plus `boards` (the others start switched off), `cards` (`mine`, default, or `all` open cards), `filter`, `board_limit`, `links` (false: do not ask which pull requests close an issue), `done_days` (N, default 7: also count your issues closed and pull requests merged in the last N days; 0 asks none) |
+| `github-work` | both of the above, merged: one row per issue or pull request (see GitHub work) | every `github` key, plus `boards` (the others start switched off), `cards` (`mine`, default, or `all` open cards), `filter`, `board_limit`, `links` (false: do not ask which pull requests close an issue), `done_days` (N, default 7: also count your issues closed and pull requests merged in the last N days; 0 asks none), `repo_issues` (`[owner/repo, ...]`: every open issue of these repositories, also off any board, see GitHub work), `repo_limit` (issues per repository, default 200) |
 | `gitlab` | `glab issue list` | `repos` (required), `assignee`, `state`, `labels`, `limit` |
 | `ado` | `az boards query` (WIQL) | `wiql`, `organization`, `project`, `limit` |
 | `jira` | REST API | `jql` (default: assigned to you, not done), `fields`, `limit` |
@@ -401,6 +401,28 @@ calendar they come from (`-sc`) and matches the names; `ics` matches the file's
 `"calendar"`. An event that is in an info calendar and in an ordinary one counts
 as ordinary.
 
+**Calendar access.** icalBuddy answers `No calendars.` to a process that has no
+Calendar access, or only write-only access (a terminal hosted by a helper program
+that macOS treats as its own app). That reads like an empty account, so the
+section says what is missing instead, in the conversation language: Calendar
+access is missing for the calling app, allow full access under System Settings >
+Privacy & Security > Calendars. The section's `reason` carries that text and
+`detail` the raw icalBuddy line. Other permission-shaped answers (access denied,
+not authorized) read the same.
+
+Meanwhile another process on the same machine may have read the calendar, the
+cockpit as a service with access for one. Every live icalbuddy answer is kept per
+profile and section in `.bridge/briefing-cache/calendar-last/` (the
+`.last.json` snapshots keep only ids and fingerprints, no rows). When the live
+call lacks access, the section shows the newest such answer of **any** profile on
+this machine if it is for the same source (same `exclude_calendars` and
+`info_calendars`, at least as many `days`), was taken today and is younger than
+`calendar_fallback_hours` (default 6, `0` turns it off). Those rows are marked as
+the earlier fetch (`stale` with `permission: true`, `as_of`, and a `note` that
+shows the time and the permission message), so nobody takes them for live. An
+older or missing answer, or a different source, leaves the error above. A profile
+only ever writes its own file.
+
 **What an event carries.** Each calendar row names its `calendar`, and where the
 source has them its `location`, its `attendees` and a meeting link as `url`
 (Teams, Zoom, Google Meet, Webex, Whereby, Jitsi), found in the event's URL,
@@ -538,6 +560,19 @@ filters only, never a row of the briefing's buckets, so the work view keeps to y
       states: [ready]            # optional: normalized states
       match: "^feat"             # optional: a pattern on the title
       prompt: "/board-pilot {id} on {board_slug}"
+```
+
+A repository nobody keeps a board for, or the issues of a repository that never reached its board, come with
+`repo_issues`: every open issue of each repository named, under the repository's name. Each repository switches like
+a board (Off, Mine, All in the cockpit's Settings, GitHub boards, card Your repositories; slug `repo-<owner>--<name>`,
+kept in `.bridge/github-boards.json` beside the boards' switches) and starts as a board does: the person's default for
+new boards, else `cards` of the query. All lists every open issue, a teammate's one as `others` (the page and its
+filters only, never Work); Mine only the issues assigned to you (the head then counts yours, not the repository's); Off asks nothing. An issue that is also a card stays
+under its board. One `gh issue list` per repository switched on runs beside the search and the boards, one after another (more at once beside the boards' four trips GitHub's secondary rate limit);
+a repository that cannot be read (renamed, no access) costs its own rows only:
+
+```yaml
+  query: {owners: [example-org], cards: all, repo_issues: [example-org/docs, example-org/site]}
 ```
 
 `{id}` `{title}` `{url}` `{type}` `{state}` `{status}` `{board}` `{board_slug}`

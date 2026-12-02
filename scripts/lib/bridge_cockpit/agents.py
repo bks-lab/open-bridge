@@ -428,6 +428,29 @@ class Agents:
             self.app.log_error(f"agents: not archived: {exc!r}")
             return False
 
+    def follow_up(self, peer: str, task: str, wait: bool = False) -> None:
+        """Read an outbound task again (``a2a.py get``) for the A2A traffic tab's "Nachfassen": the
+        journal records what it finds (a new state or poll_failed), then the page reads the tab again
+        (event ``a2a``). Nothing is sent to the peer but the GetTask."""
+        peers = self.peers()
+        if peer not in peers:
+            raise KeyError("no such peer")
+        if not TASK_RE.match(task):
+            raise ValueError("not a task id")
+        argv = self.argv_for(peers.get(peer), "get", "--json", peer, task)
+
+        def run() -> None:
+            try:
+                self.app.run(argv, ASK_TIMEOUT)
+            except Exception:  # noqa: BLE001, the journal holds what happened; the page reads it again
+                pass
+            self.app.broadcast("a2a", {"peer": peer, "task": task})
+
+        if wait:
+            run()
+        else:
+            threading.Thread(target=run, name="bridge-cockpit-a2a-follow-up", daemon=True).start()
+
     def _spawn(self, conv: str, argv: list[str], polling: bool = False) -> None:
         threading.Thread(target=self._run, args=(conv, argv, polling), name="bridge-cockpit-a2a", daemon=True).start()
         self.app.broadcast("agents", self.state())

@@ -280,6 +280,7 @@ _SCOPE_MAP = {**_BASE_SCOPE_MAP, **_instance_scope_aliases()}
 # is an irreversible push into a public MIT repo.
 SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/bin/gh",
+    "scripts/bridge-attach.py",
     "scripts/categorize-commits.py",
     "scripts/check-all.py",
     "scripts/check-commands-doc.py",
@@ -446,6 +447,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_tmux_driver.py",
     "scripts/tests/test_task.py",
     "scripts/tests/test_task_review.py",
+    "scripts/tests/test_task_ask_model.py",
     # Registered 2026-08-28: both are generic guards with no instance name in
     # them, both are RUN by validate.yml, and that workflow promotes. A core CI
     # job calling a file classified `user` is the same defect the `_tests`
@@ -453,6 +455,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/check-generated-output.py",
     "scripts/tests/test_generated_output_escapes.py",
     "scripts/tests/test_inbox.py",
+    "scripts/tests/test_inbox_admit.py",
     "scripts/tests/test_work_sync.py",
     "scripts/tests/test_inbox_approve.py",
     "scripts/tests/test_inbox_area.py",
@@ -500,6 +503,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_briefing_collision_once.py",
     "scripts/tests/bridge_cockpit_704_followup.test.mjs",
     "scripts/tests/test_briefing_dates.py",
+    "scripts/tests/test_briefing_calendar_access.py",
     "scripts/tests/fixtures/briefing/ado/query.json",
     "scripts/tests/fixtures/briefing/calendar/icalbuddy.txt",
     "scripts/tests/fixtures/briefing/calendar/sample.ics",
@@ -652,7 +656,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge_cockpit/tab_history.py",          # a tab's whole conversation, searchable: /api/tab-history
     "scripts/tests/test_bridge_cockpit_tab_history.py",
     "scripts/tests/test_bridge_cockpit_workspaces.py",    # a workspace's rules, what a child inherits, archive and delete
-    "scripts/tests/test_bridge_cockpit_views.py",         # Settings, On this machine: the file, the verb, the collect flags
+    "scripts/tests/test_bridge_cockpit_views.py",
+    "scripts/tests/test_bridge_cockpit_terminal.py",      # Settings, On this machine, Terminal: the driver of this machine         # Settings, On this machine: the file, the verb, the collect flags
     "scripts/lib/bridge_cockpit/features.py",             # Settings, Features: switches beside the config, presets
     "scripts/lib/bridge_cockpit/codestamp.py",            # the code the server runs against the code on disk
     "scripts/tests/test_bridge_cockpit_features.py",      # the catalogue, the overrides, presets, the verbs, the restart
@@ -685,6 +690,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_themes.py",
     "scripts/lib/bridge_cockpit/prio.py",                 # Prio's read-in rows and its second ranker, Haiku
     "scripts/tests/test_bridge_cockpit_prio.py",
+    "scripts/lib/bridge_cockpit/a2a_traffic.py",          # the A2A traffic tab: the journal query of skills/a2a
     "scripts/lib/bridge_cockpit/activity.py",             # Work through: the Activity of a point, its documents, attach
     "scripts/tests/test_bridge_cockpit_activity.py",
     "scripts/lib/bridge_cockpit/checkin.py",              # Work through: the Bridge looks before a check-in
@@ -696,6 +702,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_task_brief.py",
     "scripts/tests/test_card_fields.py",
     "scripts/tests/test_workplace_brief.py",
+    "scripts/tests/test_workplace_drivers.py",            # workplace.py: drivers by name, the choice per machine, browser
     "scripts/tests/test_validate_status_brief.py",
     "scripts/lib/bridge_cockpit/card.py",                 # one card for every item: card_of and its adapters
     "scripts/tests/test_bridge_cockpit_card.py",
@@ -703,6 +710,12 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_origin_flow.py",
     "scripts/triage.py",
     "scripts/tests/test_triage.py",
+    "scripts/tests/test_triage_apply.py",                 # triage.py apply: the verdicts take effect under a policy
+    "scripts/tests/test_triage_eval.py",                  # the triage's evaluation set, end to end
+    "scripts/tests/fixtures/triage/eval.yaml",
+    "scripts/tests/test_tracker_evidence.py",
+    "scripts/tests/test_status_schema_sync.py",           # the sync block names every tracker the triage folds
+    "scripts/tests/bridge_cockpit_triage_apply.test.mjs", # the Apply control of the triage strip             # each tracker adapter's lookup, provider neutral
     "scripts/work-find.py",                               # the search over work/ (files view, chat sessions)
     "scripts/lib/work_find.py",
     "scripts/tests/test_bridge_cockpit_find.py",
@@ -733,6 +746,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_cockpit_costs_contract.py",
     "scripts/lib/bridge_cockpit/server.py",
     "scripts/tests/test_bridge_cockpit.py",
+    "scripts/tests/test_bridge_attach.py",
     "scripts/tests/test_bridge_cockpit_core.py",
     "scripts/tests/test_bridge_cockpit_jev.py",
     "scripts/web/index.html",
@@ -746,6 +760,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/api.js",
     "scripts/web/components.js",
     "scripts/web/views/agents.js",
+    "scripts/web/views/a2a.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",
@@ -811,6 +826,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-flow.js",               # the Work through page's texts, taken in by text.js
     "scripts/web/text-chat.js",               # the chat's area switch texts, taken in by text.js
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
+    "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
     "scripts/web/tokens.css",
@@ -819,6 +835,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/files.css",                  # the files view's rules, loaded right after style.css
     "scripts/web/flow.css",                   # the Work through page's rules, loaded right after files.css
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
+    "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
     "scripts/web/favicon.ico",                # the cockpit's icon, for tabs, bookmarks and favourites
     "scripts/web/apple-touch-icon.png",
@@ -838,9 +855,11 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/cockpit_render.mjs",
     "scripts/tests/bridge_cockpit_aria.test.mjs",
     "scripts/tests/bridge_cockpit_draft_cards.test.mjs",
+    "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
+    "scripts/tests/bridge_cockpit_terminal.test.mjs",
     "scripts/tests/bridge_cockpit_features.test.mjs",     # Settings, Features: grouping, requires, presets, the area
     "scripts/tests/bridge_cockpit_boot.test.mjs",         # the boot guard of the page (web/boot.js)
     "scripts/tests/bridge_cockpit_taskboard.test.mjs",
@@ -875,6 +894,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge-python.sh",
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
+    "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which

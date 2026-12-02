@@ -48,6 +48,11 @@ not-yet-real holding state:
   `status_mapping` block in `workflow/projects/<slug>.yaml` (see § Related),
   not hardcoded.
 - If `sync.ado.work_items` is non-empty: same for ADO.
+- `sync.jira.issues`, `sync.gitlab.issues` and `sync.linear.issues` name the
+  issues a task tracks in those trackers (ids as their briefing adapters write
+  them: `ACME-123`, `group/project#12`, `ENG-42`). The triage folds their rows
+  into the task; there is no write path for them here, so a status change is a
+  note to the person, never a write.
 - Never auto-push — every external write needs explicit confirmation.
 
 ### 3. Task close

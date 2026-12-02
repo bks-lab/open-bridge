@@ -4,7 +4,9 @@
 Every open task and inbox item gets one line of what it is about, whether it can go and who does it
 (the AI, the person, or the AI prepares and the person confirms). A run asks the small model only for
 items whose evidence changed, so it is cheap; it takes up to a few minutes and runs on a thread of its
-own. Once a day it runs by itself; "re-sort" on the page starts one (POST /api/triage/run). What the
+own. Once a day it runs by itself; "re-sort" on the page starts one (POST /api/triage/run). POST
+/api/triage/apply runs `triage.py apply` (with `dry_run` only lists): the last run's verdicts take effect under the
+person's `work.review.apply`, which is empty by default, so it changes nothing until they name a policy. What the
 page shows comes from the last run that triage.py keeps in .bridge/triage.json (key `last`), read again
 only when the file changed. The page gets it as the `triage` event and in the state payload.
 """
@@ -20,6 +22,7 @@ from typing import Any
 CACHE = Path(".bridge") / "triage.json"
 SCRIPT = "scripts/triage.py"
 TIMEOUT = 330
+APPLY_TIMEOUT = 120
 DAILY_SEC = 24 * 3600
 CHECK_EVERY_SEC = 15 * 60
 ITEM_FIELDS = ("kind", "title", "gist", "topic", "verdict", "reason", "doer", "effort", "why", "verdict_from", "model")
@@ -102,7 +105,9 @@ class Triage:
         out["last"] = {"at": last.get("at"), "count": len(items), "cost_ct": _cents(last.get("cost_usd")),
                        "cost_known": bool(last.get("cost_known", True)), "calls": last.get("calls"),
                        "model": str(last.get("model") or "").replace("claude-", "") or None,
-                       "duration_sec": last.get("duration_sec")}
+                       "duration_sec": last.get("duration_sec"),
+                       # items without an answer this run (out of time, a failed call): they keep their older verdict
+                       "unanswered": int(last.get("unanswered") or 0) + int(last.get("failed") or 0)}
         return out
 
     def ranks(self) -> dict:
@@ -207,3 +212,31 @@ class Triage:
         if not started:
             self.audit("click", fresh=fresh, started=False)     # a run is on: this click sent nothing
         handler.send_json(202 if started else 409, {"ok": started, "triage": self.state()})
+
+    def handle_apply(self, handler: Any, body: dict) -> None:
+        """POST /api/triage/apply {dry_run?}: `triage.py apply --json`, its steps handed back. The policy is the
+        config's (work.review.apply), never the page's, so the body takes nothing else."""
+        from .actions import ActionError
+        for name in body:
+            if name != "dry_run":
+                raise ActionError(400, "invalid_argument", "unknown field", str(name)[:40])
+        dry = body.get("dry_run", False)
+        if not isinstance(dry, bool):
+            raise ActionError(400, "invalid_argument", "dry_run must be true or false", "dry_run")
+        app = self.app
+        argv = [sys.executable, app.runner.script(SCRIPT), "--root", str(app.root), "apply", "--json",
+                *(["--dry-run"] if dry else [])]
+        run = app.run(argv, APPLY_TIMEOUT)
+        try:
+            result = json.loads(run.out) if run.ok else None
+        except ValueError:
+            result = None
+        done = sum(1 for x in (result or {}).get("steps") or [] if isinstance(x, dict) and x.get("done"))
+        self.audit("apply", dry_run=dry, ok=isinstance(result, dict), done=done)
+        if not isinstance(result, dict):
+            err = (run.err or "").strip().splitlines()[-1:] or ["no answer"]
+            handler.send_json(502, {"ok": False, "error": {"code": "apply_failed", "message": app.scrub(err[0])[:200]}})
+            return
+        if done and not dry:
+            app.collector.request("both", tasks=True)   # tasks and inbox items changed: the page reads them again
+        handler.send_json(200, {"ok": True, "apply": result})

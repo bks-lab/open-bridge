@@ -62,6 +62,7 @@ DEFAULT_TIMEOUT = 30
 
 SECTION_KINDS = ("inbox", "advise", "workplace", "tasks", "activity", "commits", "calendar", "tracker", "command")
 TRACKERS = ("github", "github-board", "github-work", "gitlab", "ado", "jira", "linear")
+REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+\Z")    # query.repo_issues: owner/repo
 GITHUB_TRACKERS = ("github", "github-board", "github-work")
 CALENDARS = ("auto", "icalbuddy", "ics", "command")
 STATES = ("new", "ready", "in_progress", "review", "done", "blocked", "removed")
@@ -72,7 +73,7 @@ NOT_INHERITED = {"id", "title", "default", "offer_on", "extends", "_path"}
 SECTION_KEYS = {"kind", "id", "title", "max", "to_inbox", "provider", "query", "account_ref", "state_map",
                 "status", "contexts", "days", "path", "argv", "exclude_calendars", "info_calendars", "bucket",
                 "repos", "author", "all_branches", "summary", "report_ok", "covers", "kinds", "skip_kinds",
-                "deferred", "cache_minutes", "step_headings", "actions_argv", "event_steps", "prepare",
+                "deferred", "cache_minutes", "calendar_fallback_hours", "step_headings", "actions_argv", "event_steps", "prepare",
                 "row_steps", "default_steps", "link", "streams"}
 # A profile is committed and often shared: a value under one of these names is
 # a credential, and credentials only ever travel as references (account_ref).
@@ -82,6 +83,14 @@ REF_URI = re.compile(r"^[a-z][a-z0-9+-]*://")
 
 class SourceError(Exception):
     """A section's source could not answer (CLI missing, auth, timeout, bad output)."""
+
+
+class CalendarAccess(SourceError):
+    """icalBuddy refused for want of Calendar access. `detail` keeps its own words."""
+
+    def __init__(self, message: str, detail: str):
+        super().__init__(message)
+        self.detail = detail
 
 
 class Skip(Exception):
@@ -587,6 +596,10 @@ def _section_types(s: dict) -> list:
         out.append("max must be a positive integer")
     if "cache_minutes" in s and not _is_positive_int(s["cache_minutes"]):
         out.append("cache_minutes must be a positive whole number of minutes")
+    if "calendar_fallback_hours" in s and not (isinstance(s["calendar_fallback_hours"], (int, float))
+                                                 and not isinstance(s["calendar_fallback_hours"], bool)
+                                                 and s["calendar_fallback_hours"] >= 0):
+        out.append("calendar_fallback_hours must be a number of hours, 0 or more")
     if "days" in s and not (isinstance(s["days"], int) and not isinstance(s["days"], bool) and s["days"] >= 0):
         out.append("days must be a whole number of days, 0 or more")
     for key in ("contexts", "exclude_calendars", "info_calendars", "argv", "kinds", "skip_kinds"):
@@ -633,6 +646,12 @@ def _section_types(s: dict) -> list:
         out.append("commits: days must be 1 or more")
     if "repos" in s and not _is_str_list(s["repos"]):
         out.append("repos must be a list of names or paths")
+    query = s.get("query") if isinstance(s.get("query"), dict) else {}
+    if "repo_issues" in query and not (_is_str_list(query["repo_issues"]) and
+                                       all(REPO_NAME.match(r) for r in query["repo_issues"])):
+        out.append("query.repo_issues must be a list of owner/repo")
+    if "repo_limit" in query and not _is_positive_int(query["repo_limit"]):
+        out.append("query.repo_limit must be a positive integer")
     if "author" in s and not (isinstance(s["author"], str) or _is_str_list(s["author"])):
         out.append("author must be text or a list of text (`me` = this repository's git user.email)")
     for key in ("all_branches", "summary", "report_ok", "streams"):
@@ -842,7 +861,15 @@ def advise_rows(found: list) -> list:
 def sec_workplace(section: dict, ctx: Context) -> list:
     wp = _load_module("workplace", ROOT / "scripts" / "workplace.py")
     cfg = wp.load_cfg(ctx.root)
-    plan = wp.build_plan(ctx.root, cfg, ctx.now.date(), wp.driver_from(cfg.get("driver")))
+    try:
+        driver = wp.current_driver(ctx.root, cfg)     # this machine's choice over the config, as the cockpit's tabs
+    except ValueError as exc:
+        driver, broken = wp.NoneDriver(), str(exc)
+    else:
+        broken = ""
+    plan = wp.build_plan(ctx.root, cfg, ctx.now.date(), driver)
+    if broken and not plan.get("driver_error"):
+        plan["driver_error"] = broken
     section["_plan"] = plan
     items = []
     if plan.get("driver_error"):
@@ -862,10 +889,10 @@ def asking_tabs(wp, root: Path, cfg: dict) -> list:
     own: rows of Do, so the briefing numbers the points the cockpit shows first in Do (round 4 of the four answers: the
     cockpit's Do held them, the printed one did not). A tab of a task or an item is that row's; a tab that waits at its
     prompt is told apart only by the cockpit, which reads its screen. Nothing without a driver."""
-    if not cfg.get("driver"):
-        return []
     try:
-        rows = wp.status_rows(root, cfg, wp.driver_from(cfg.get("driver"))) or []
+        if wp.effective_spec(root, cfg) in (None, "none"):
+            return []
+        rows = wp.status_rows(root, cfg, wp.current_driver(root, cfg)) or []
     except Exception:       # a briefing never fails for its tabs
         return []
     return [{"id": f"tab:{t['ref']}", "title": str(t.get("name") or t["ref"]), "state": "asks", "tab_ref": str(t["ref"]),
@@ -1217,6 +1244,8 @@ ICAL_SECTION = "@@calendar@@"
 MEETING_HOST = re.compile(r"(?:^|\.)(?:teams\.microsoft\.com|teams\.live\.com|zoom\.us|meet\.google\.com|"
                           r"webex\.com|whereby\.com|meet\.jit\.si)$")
 LINK = re.compile(r"https://[^\s<>\"'()]+")
+CALENDAR_ACCESS = re.compile(r"no calendars|access\b.*\b(denied|not granted|restricted)|not authori[sz]ed|"
+                             r"not permitted|permission|privacy", re.I)
 BIDI = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # direction marks a calendar app leaves in names
 
 
@@ -1231,7 +1260,17 @@ def _icalbuddy(section: dict, ctx: Context) -> list:
             "-df", "%Y-%m-%d", "-tf", "%H:%M"]
     if section.get("exclude_calendars"):
         argv += ["-ec", ",".join(str(c) for c in section["exclude_calendars"])]
-    return _icalbuddy_events(ctx.run(argv + [f"eventsToday+{days}"], timeout=ctx.timeout))
+    try:
+        return _icalbuddy_events(ctx.run(argv + [f"eventsToday+{days}"], timeout=ctx.timeout))
+    except CalendarAccess:
+        raise
+    except SourceError as exc:
+        # "No calendars." is what a process with no (or write-only) Calendar access is told: it reads like an
+        # empty account, so the section says what is missing instead
+        if CALENDAR_ACCESS.search(str(exc)):
+            words = _view().labels_for(conversation_language(ctx.cfg))
+            raise CalendarAccess(words["calendar_no_access"], str(exc)) from None
+        raise
 
 
 def _icalbuddy_events(out: str) -> list:
@@ -1803,6 +1842,69 @@ def _keep(root: Path, profile: dict, section: dict, ctx: Context, items: list) -
         pass   # without a cache the next run asks again
 
 
+CALENDAR_LAST = CACHE / "calendar-last"   # one file per profile and section: its last live calendar answer
+CALENDAR_FALLBACK_HOURS = 6
+
+
+def _calendar_source(section: dict) -> dict | None:
+    """What makes two calendar sections the same source (None: not one a fallback may serve)."""
+    provider = section.get("provider", "auto")
+    if provider == "auto":
+        provider = "icalbuddy"
+    if provider != "icalbuddy":
+        return None
+    return {"provider": provider, "exclude": sorted(str(c) for c in section.get("exclude_calendars") or []),
+            "info": sorted(str(c) for c in section.get("info_calendars") or [])}
+
+
+def _calendar_file(root: Path, profile: dict, section: dict) -> Path:
+    return root / CALENDAR_LAST / f"{profile.get('id') or 'profile'}--{section_id(section)}.json"
+
+
+def _keep_calendar(root: Path, profile: dict, section: dict, ctx: Context, items: list) -> None:
+    """Keep a live calendar answer under this profile's own name; no other profile's file is touched."""
+    source = _calendar_source(section)
+    if source is None:
+        return
+    path = _calendar_file(root, profile, section)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"at": ctx.now.isoformat(timespec="seconds"), "source": source,
+                                   "days": int(section.get("days", 1)), "items": items},
+                                  ensure_ascii=False, default=str), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _calendar_fallback(root: Path, section: dict, ctx: Context):
+    """The newest live calendar answer of any profile on this machine for the same source, if it is younger
+    than `calendar_fallback_hours` (default 6, 0 turns it off) and from today: (items, taken at)."""
+    hours = section.get("calendar_fallback_hours", CALENDAR_FALLBACK_HOURS)
+    source, days = _calendar_source(section), int(section.get("days", 1))
+    if source is None or not hours:
+        return None
+    best = None
+    for path in sorted((root / CALENDAR_LAST).glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            at = dt.datetime.fromisoformat(data["at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if data.get("source") != source or not isinstance(data.get("items"), list) or \
+                not isinstance(data.get("days"), int) or data["days"] < days or at.date() != ctx.now.date() or \
+                not dt.timedelta(0) <= ctx.now - at <= dt.timedelta(hours=hours):
+            continue
+        if best is None or at > best[1]:
+            best = (data["items"], at)
+    if best is None:
+        return None
+    last = (ctx.now.date() + dt.timedelta(days=days)).isoformat()
+    items = [i for i in best[0] if isinstance(i, dict) and str(i.get("start") or "")[:10] <= last]
+    return items, best[1].isoformat(timespec="seconds")
+
+
 def collect(root: Path, profile: dict, ctx: Context, previous: dict | None = None, skip=(),
             style: str | None = None, only=()) -> dict:
     """Run every section. `skip` names kinds left out (the briefing's --quick and
@@ -1856,6 +1958,8 @@ def collect(root: Path, profile: dict, ctx: Context, previous: dict | None = Non
                     raise SourceError(f"GitHub rate limit, not asked until {blocked:%H:%M}")
                 items = KINDS[s.get("kind")](s, ctx)
                 _keep(root, profile, s, ctx, items)
+                if s.get("kind") == "calendar":
+                    _keep_calendar(root, profile, s, ctx, items)
         except Skip as exc:
             entry.update(status="skipped", reason=str(exc), **({"left_out": True} if isinstance(exc, LeftOut) else {}))
             items = []
@@ -1867,6 +1971,17 @@ def collect(root: Path, profile: dict, ctx: Context, previous: dict | None = Non
                 if until is None and LIMIT_WORDS.search(reason):
                     until = block_github(root, ctx, reason)
             old = _stale(root, profile, s, ctx)
+            if isinstance(exc, CalendarAccess):
+                entry["detail"] = ctx.redact(exc.detail)
+                earlier = _calendar_fallback(root, s, ctx) if s.get("kind") == "calendar" else None
+                if earlier is not None:
+                    # the rows of an earlier fetch, said to be so, with the missing access still in view
+                    items, entry["cached_at"] = earlier
+                    taken = dt.datetime.fromisoformat(earlier[1]).strftime("%H:%M")
+                    words = _view().labels_for(conversation_language(ctx.cfg))
+                    entry["stale"] = {"reason": reason, "permission": True, "as_of": taken,
+                                      "note": f"{reason} {words['calendar_stale'].format(time=taken)}"}
+                    return sid, entry, items
             if old is not None:
                 # the last good answer, said to be old: the page keeps its rows, nothing is closed from it
                 items, entry["cached_at"] = old
@@ -2254,7 +2369,7 @@ def render(result: dict) -> str:
             out.append(f"  {untracked} assigned issue{'s' if untracked != 1 else ''} without a task")
         for b in [b for b in s.get("summary") or [] if b.get("open")]:
             counts = " · ".join(f"{n} {st.replace('_', ' ')}" for st, n in b["counts"].items() if n)
-            out.append(f"  #{b.get('number')} {b['name']}: {counts or 'empty'}")
+            out.append(f"  {_view().board_name(b)}: {counts or 'empty'}")
     notes = list(result.get("housekeeping") or [])
     if result.get("owed"):
         notes.append(f"not in this profile, still yours to run: {', '.join(result['owed'])} (briefing.py owed)")

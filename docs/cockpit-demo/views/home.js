@@ -17,7 +17,7 @@ import { TabCard } from './tabs.js'
 import { DayPages, DayView, TabClose } from './detail.js'
 import { PageBadge } from './header.js'
 import {
-  AGENTS_PAGE, ASK_MAX, CHAT_PAGE, CHECK_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, ASK_MAX, CHAT_PAGE, CHECK_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle,
   pageOrder, workViewNow,
 } from './nav.js'
 import { HomeFocusView } from './focus.js'
@@ -32,7 +32,7 @@ import { TickerBand, TickerStatusList } from './ticker.js'
 export function pageTitleOf(s, id) {
   const t = T()
   const fixed = { briefing: briefingTitle(s), [SESSIONS_PAGE]: t.sessionsTab, [WORKERS_PAGE]: t.workersTab, [CHAT_PAGE]: t.chatTab,
-    [AGENTS_PAGE]: t.agentsTab, [CHECK_PAGE]: t.reviewTab, [JEV_PAGE]: 'Jev', [SETTINGS_PAGE]: t.settings.title, '@files': t.filesTab }
+    [AGENTS_PAGE]: t.agentsTab, [A2A_TRAFFIC_PAGE]: t.a2a.tab, [CHECK_PAGE]: t.reviewTab, [JEV_PAGE]: 'Jev', [SETTINGS_PAGE]: t.settings.title, '@files': t.filesTab }
   return fixed[id] ?? (s.model?.pages ?? []).find(p => p.id === id)?.title ?? id
 }
 

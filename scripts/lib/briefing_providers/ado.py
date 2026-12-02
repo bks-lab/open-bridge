@@ -81,3 +81,29 @@ def collect(section: dict, ctx) -> list:
     # The default WIQL selects @Me; a custom one says nothing about ownership.
     return [normalize(raw, organization=query.get("organization"), project=query.get("project"),
                       mine=not custom) for raw in data[:limit]]
+
+
+def lookup(refs: list, section: dict, ctx) -> dict:
+    """State and description of the work items given (`#<id>`), through the same `az boards query` as collect: one
+    WIQL `[System.Id] IN (...)` for all of them, with the section's organization and project."""
+    import re
+    from . import found
+    ids = [int(m.group(1)) for r in refs if (m := re.fullmatch(r"#?(\d+)", str(r)))]
+    if not ids:
+        return {}
+    query = dict(section.get("query") or {})
+    wiql = ("SELECT [System.Id], [System.Title], [System.State], [System.Description] FROM WorkItems "
+            f"WHERE [System.Id] IN ({', '.join(str(i) for i in ids)})")
+    argv = ["az", "boards", "query", "--wiql", wiql, "--output", "json"]
+    if query.get("organization"):
+        argv += ["--org", str(query["organization"])]
+    if query.get("project"):
+        argv += ["--project", str(query["project"])]
+    data = load_json(ctx.run(argv, timeout=ctx.timeout), "az boards query")
+    out = {}
+    for raw in data if isinstance(data, list) else []:
+        f = raw.get("fields") or {}
+        state = f.get("System.State")
+        text = re.sub(r"<[^>]+>", " ", str(f.get("System.Description") or ""))
+        out[f"#{raw.get('id')}"] = found(state, STATES.get(str(state).lower()) in ("done", "removed"), text)
+    return out

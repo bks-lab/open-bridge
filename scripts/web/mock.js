@@ -1271,6 +1271,8 @@ export function buildState(now = Date.now(), opts = {}) {
       { key: 'Home', area: 'Home', id: null, title: 'Home', parent: null, children: [], archived: false, level: null, style: null, mail: null, persona: null, on: true, held_by: null, active: true, active_held_by: null, fixed: false },
     ] },
     // Settings, On this machine (views.py): the profile's pages as the collect lists them, nothing switched off
+    terminal: { drivers: [{ name: 'cmux', skill: 'cmux' }, { name: 'tmux', skill: 'tmux' }], configured: 'cmux', chosen: null,
+      effective: 'cmux', warnings: [], error: null },
     views: { rev: 0, pages_off: [], sections_off: [], catalog: pages.filter(p => p.group !== 'settings').map(p => ({ id: p.id, title: p.title,
       group: p.group ?? 'main', under: p.under ?? null, sections: (p.sections ?? []).map(x => ({ id: x.id, title: x.title, kind: x.kind ?? '' })) })) },
     // the first-run tour: ended in the demo unless ?tour=1 asks for a first visit
@@ -1702,6 +1704,104 @@ function usageView(now, n = 7) {
     hosts: [{ host: 'my-laptop', ok: true, error: null, at: new Date(now - 4 * MIN).toISOString(), local: true },
       { host: 'my-server', ok: true, error: null, at: new Date(now - 9 * MIN).toISOString(), local: false },
       { host: 'my-workstation', ok: false, error: 'ssh: connect timed out', at: null, local: false }] }
+}
+
+// the A2A traffic tab (GET /api/a2a/traffic, /api/a2a/exchange): an invented journal of two peers, the shape
+// skills/a2a/scripts/a2a_journal.py list, health and show print. One send broke on the way (written before send),
+// one answer waits for the owner here, one question to a peer is still being worked on
+function a2aRows(now) {
+  const at = min => new Date(now - min * MIN).toISOString()
+  const row = over => ({ kind: 'question', subject: null, error: null, message_id: null, context_id: null, trace_id: null,
+    agent: null, reason: null, session: null, recorded_level: 'states', events: 2, tokens: null, question: null, count: null, ...over })
+  const tone = r => (r.state === 'completed' ? 'done' : r.state === 'send_failed' ? 'failed' : r.state === 'awaiting_approval' ? 'me' : 'working')
+  return [
+    row({ id: 'tsk-demo-0005', direction: 'in', peer: 'peer-b', state: 'awaiting_approval', waiting_on: 'me', task_id: 'tsk-demo-0005',
+      opened: at(12), last_change: at(11), tabs: ['inbound', 'open'], agent: 'my-agent', recorded_level: 'steps', tokens: 2300 }),
+    row({ id: 'tsk-demo-0004', direction: 'in', peer: 'peer-c', state: 'completed', waiting_on: 'none', task_id: 'tsk-demo-0004',
+      opened: at(40), last_change: at(39), tabs: ['inbound'], agent: 'my-agent', recorded_level: 'steps', tokens: 4100 }),
+    row({ id: 'msg-demo-55c1', direction: 'out', peer: 'peer-c', state: 'send_failed', waiting_on: 'me', error: 'ssl_eof',
+      message_id: 'msg-demo-55c1', task_id: null, opened: at(65), last_change: at(65), tabs: ['outbound', 'open'], reason: 'issue#000' }),
+    row({ id: 'tsk-demo-0007', direction: 'out', peer: 'peer-b', state: 'working', waiting_on: 'machine', message_id: 'msg-demo-7f3a',
+      task_id: 'tsk-demo-0007', context_id: 'ctx-demo-21', trace_id: '0af7651916cd43dd8448eb211c80demo', opened: at(90), last_change: at(88),
+      tabs: ['outbound', 'open'], reason: 'task demo-task' }),
+  ].map(r => ({ ...r, short_id: r.id.length > 14 ? r.id.split('-').slice(0, 2).join('-') : r.id, tone: tone(r) }))
+}
+
+function a2aTraffic(now, peer) {
+  const rows = a2aRows(now).filter(r => !peer || r.peer === peer)
+  const count = tab => rows.filter(r => r.tabs.includes(tab)).length
+  const day = new Date(now).toISOString().slice(0, 10)
+  const health = ['peer-b', 'peer-c'].filter(p => !peer || p === peer).map(p => {
+    const mine = rows.filter(r => r.peer === p)
+    return { peer: p, day, out: mine.filter(r => r.direction === 'out').length, in: mine.filter(r => r.direction === 'in').length,
+      completed: mine.filter(r => r.state === 'completed').length, errors: mine.filter(r => r.state === 'send_failed').length,
+      open: mine.filter(r => r.waiting_on !== 'none').length, tokens: mine.reduce((n, r) => n + (r.tokens ?? 0), 0),
+      median_accept_ms: p === 'peer-b' ? 410 : null, median_turn_ms: 38200, recorded_levels: ['states', 'steps'],
+      level_now: 'steps', share_now: 'none' }
+  })
+  return {
+    overview: { generated: new Date(now).toISOString(), hours: 48, peer: peer || null, level: 'steps', share: 'none',
+      counts: { inbound: count('inbound'), outbound: count('outbound'), open: count('open'), info_only: 0 }, rows },
+    health: { generated: new Date(now).toISOString(), hours: 48, peer: peer || null, level: 'steps', share: 'none', rows: health,
+      peers: Object.fromEntries(['peer-b', 'peer-c'].map(p => [p, { peer: p, level_now: 'steps', share_now: 'none' }])) },
+    // what waits on me, the tiles and the Health cards, as a2a_journal.py needs, kpis and health_cards give them; the
+    // demo has no backend for any action, so every button says why it is disabled
+    needs: a2aRows(now).filter(r => r.waiting_on === 'me').map(r => ({ key: `${r.direction}:${r.id}`, direction: r.direction, id: r.id,
+      short_id: r.short_id, peer: r.peer, agent: r.agent, state: r.state, tone: r.tone, error: r.error, task_id: r.task_id,
+      action: r.state === 'awaiting_approval' ? 'approve' : 'resend', what: r.state, polls: 0, twin: null, rank: r.state === 'awaiting_approval' ? 0 : 1,
+      since: r.last_change, can: { ok: false, why: 'no_backend' } })),
+    kpis: { open: { n: count('open'), inbound: rows.filter(r => r.tabs.includes('open') && r.direction === 'in').length,
+      outbound: rows.filter(r => r.tabs.includes('open') && r.direction === 'out').length },
+    me: { n: rows.filter(r => r.waiting_on === 'me').length, approvals: rows.filter(r => r.state === 'awaiting_approval').length },
+    errors: { n: 1, send: 1, poll: 0, refused: 0 }, answer: { median_ms: 60000, n: 1 }, tokens_24h: 6400 },
+    health_cards: { days: [6, 5, 4, 3, 2, 1, 0].map(d => new Date(now - d * 86400000).toISOString().slice(0, 10)), max: 2,
+      cards: health.map(h => ({ peer: h.peer, n: h.out + h.in, out: h.out, in: h.in, completed: h.completed, answer_ms: 60000,
+        errors: h.errors, refused: 0, me: h.open, tokens: h.tokens, vol: [0, 0, 0, 0, 0, 0, h.out + h.in], levels: h.recorded_levels,
+        level_now: h.level_now, accept_ms: h.median_accept_ms, turn_ms: h.median_turn_ms,
+        badges: h.errors ? [{ kind: 'errors', n: h.errors, of: h.out + h.in }] : [], loud: h.errors ? 'danger' : null })) },
+    peers: ['peer-b', 'peer-c'], warnings: [],
+  }
+}
+
+// the Log view: every event of the invented journal, newest first, as a2a_journal.py log prints it
+function a2aLog(now, params) {
+  const rows = a2aRows(now).flatMap(r => (a2aExchange(now, r.id)?.chain ?? []).filter(st => st.ts)
+    .map(st => ({ ...st, direction: r.direction, peer: r.peer, message_id: r.message_id, task_id: r.task_id, trace_id: r.trace_id, xid: r.id })))
+    .sort((a, b) => b.ts.localeCompare(a.ts))
+    .filter(e => ['direction', 'peer', 'event'].every(k => !params.get(k) || e[k] === params.get(k)))
+    .filter(e => !params.get('q') || [e.message_id, e.task_id, e.trace_id].some(v => String(v ?? '').includes(params.get('q'))))
+  return { total: rows.length, rows, event_types: ['prepared', 'accepted', 'send_failed', 'state', 'received', 'turn_started',
+    'turn_finished', 'approval_requested', 'approval_decided'], peers: ['peer-b', 'peer-c'] }
+}
+
+function a2aExchange(now, id) {
+  const r = a2aRows(now).find(x => [x.id, x.task_id, x.message_id].includes(id))
+  if (!r) return null
+  const opened = Date.parse(r.opened)
+  const step = (event, sec, over = {}) => ({ event, ts: new Date(opened + sec * 1000).toISOString(), at_ms: sec * 1000, level: 'states', ...over })
+  const chain = r.direction === 'out'
+    ? [step('prepared', 0, { where: 'me' }), ...(r.task_id ? [step('accepted', 0.4, { where: 'peer', state: 'submitted' }),
+      step('state', 120, { where: 'peer', state: r.state })] : [step('send_failed', 0.2, { where: 'me', error: r.error })]),
+      { event: 'gap', what: 'peer_steps', recorded: false, why: "the peer's steps come back only through its share level, not built yet" }]
+    : [step('received', 0, { where: 'me' }), step('turn_started', 1, { where: 'me', level: 'steps', turn: 1, model: 'sonnet' }),
+      step('turn_finished', 39, { where: 'me', level: 'steps', turn: 1, outcome: 'ok', model: 'sonnet', duration_ms: 38200, tokens: r.tokens }),
+      ...(r.state === 'completed' ? [step('state', 40, { where: 'me', state: 'completed' })] : [step('approval_requested', 40, { where: 'me' })])]
+  chain.forEach((st, i) => {
+    if (st.ts) st.delta_ms = i ? st.at_ms - (chain[i - 1].at_ms ?? 0) : 0
+    st.sev = st.event === 'gap' ? 'nr' : st.event === 'send_failed' ? 'err' : st.event === 'approval_requested' ? 'wait'
+      : st.state === 'completed' ? 'ok' : 'info'
+  })
+  if (r.waiting_on !== 'none') chain.push({ event: 'wait', waiting_on: r.waiting_on, since: r.last_change, running_ms: now - Date.parse(r.last_change) })
+  const recorded = chain.filter(st => st.ts)
+  return { row: r, chain, steps: r.direction === 'in' ? 'recorded' : 'not_recorded', tokens: r.tokens, waiting_on: r.waiting_on,
+    generated: new Date(now).toISOString(), total_ms: recorded.length ? recorded[recorded.length - 1].at_ms : 0,
+    content_status: 'not_recorded', content_level: r.recorded_level, content: [], also: [],
+    trace: { t0: r.opened, end_ms: r.waiting_on !== 'none' ? now - Date.parse(r.opened) : (recorded.length ? recorded[recorded.length - 1].at_ms : 0),
+      open: r.waiting_on !== 'none', direction: r.direction, agent: r.agent, peer: r.peer,
+      notes: r.direction === 'in' ? { broker: { code: 'direct_inbound' }, peer: { code: 'own_journal', peer: r.peer } } : { broker: { code: 'direct' } },
+      marks: recorded.map(st => ({ lane: st.where === 'peer' ? 'peer' : 'me', kind: 'dot', a: st.at_ms, sev: st.sev, i: chain.indexOf(st) })) },
+    raw: { events: recorded.map(st => JSON.stringify({ v: 1, ts: st.ts, level: st.level, event: st.event, direction: r.direction, peer: r.peer,
+      message_id: r.message_id, task_id: r.task_id, trace_id: r.trace_id, state: st.state ?? null })), content: [] } }
 }
 
 // the cloud costs (bridge-resources.py costs -> costs-view.json): invented accounts, 35 days up to today; one over
@@ -2453,7 +2553,9 @@ export function createMockTransport(opts = {}) {
         return ok({ ok: true, csrf: 'mock', language: opts.lang || 'en', version: '0.1.0', config_warnings: [],
           config: { port: 8797, relay: true, tabs_seconds: 10, full_minutes: 10, voice: false, target: 'area', control: 'Control', profile: 'morning',
             // the areas an inbox item can be given (workplace.workspaces), as the rows of the demo name them
-            areas: ['Demo', 'Docs', 'Ops'] } })
+            areas: ['Demo', 'Docs', 'Ops'],
+            // the A2A traffic tab behind More, with the invented journal of a2aTraffic
+            a2a_traffic: true } })
       }
       if (url.pathname === '/api/state') return ok(state)
       if (url.pathname === '/api/inbox') return ok(inboxDetail(url.searchParams.get('id'), state))
@@ -2558,6 +2660,13 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/history') return ok({ ok: true, entries: history })
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
+      // the A2A traffic tab: an invented journal (a2aTraffic), the shape skills/a2a/scripts/a2a_journal.py prints
+      if (url.pathname === '/api/a2a/traffic') return ok({ ok: true, ...a2aTraffic(now(), url.searchParams.get('peer') || '') })
+      if (url.pathname === '/api/a2a/log') return ok({ ok: true, log: a2aLog(now(), url.searchParams) })
+      if (url.pathname === '/api/a2a/exchange') {
+        const found = a2aExchange(now(), url.searchParams.get('id') || '')
+        return found ? ok({ ok: true, exchange: found }) : fail(404, 'not_found', 'no such exchange in the journal')
+      }
       if (url.pathname === '/api/ticker') return ok({ ok: true, ticker: state.ticker })
       if (url.pathname === '/api/usage') {
         const n = Number(url.searchParams.get('days'))
@@ -2662,6 +2771,11 @@ export function createMockTransport(opts = {}) {
         emit('triage', state.triage)
         wait(() => { state.triage = opts.empty ? { ...state.triage, running: null } : triageState(now()); emit('triage', state.triage) }, 3000)
         return { status: 202, ok: true, data: { ok: true, triage: state.triage }, error: null }
+      }
+      if (path === '/api/triage/apply') {
+        // the demo has no policy (work.review.apply unset): apply lists nothing and changes nothing
+        return ok({ ok: true, apply: { policy: {}, at: state.triage?.last?.at ?? null, dry_run: !!body?.dry_run,
+          steps: [], proposals: [] } })
       }
       // Jev off refuses what would call Jev; the kept order and a read-in with Haiku work without it (jev.py _asks_jev)
       const ranker = body?.ranker ?? 'jev'

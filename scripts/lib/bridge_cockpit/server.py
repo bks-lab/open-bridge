@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import VERSION
+from . import a2a_traffic
 from . import activity as act
 from . import card as cd
 from . import details
@@ -105,6 +106,9 @@ STATIC_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,200}\Z")
 # query switches the page reads itself (scripts/web/app.js, mock.js); the token exchange keeps them
 VIEW_PARAMS = ("mock", "lang", "offline", "empty", "auth")
 VIEW_VALUE_RE = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
+# the A2A traffic tab's deep links (views/a2a.js): ?view= one of its views, ?sel= an exchange as direction:id
+A2A_LINK_RES = {"view": re.compile(r"^(?:overview|log|health)\Z"),
+                "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".ico": "image/x-icon"}
@@ -143,6 +147,9 @@ def cost_ledger():
     return sys.modules[name]
 CAPS_TTL_S = 300
 CAPS_RETRY_S = 15      # a failed read is tried again this soon, the last good answer standing meanwhile
+TERMINAL_TTL_S = 60    # the drivers and this machine's choice (workplace.py drivers): a choice made in a terminal shows soon
+TERMINAL_TIMEOUT_S = 15
+TERMINAL_NONE = {"drivers": [], "configured": None, "chosen": None, "effective": None, "warnings": [], "error": None}
 CAPS_TIMEOUT = 20
 WORK_SYNC_TIMEOUT_S = 180
 TAB_REF_RE = re.compile(r"^[A-Za-z0-9%][A-Za-z0-9:%_.@/-]{0,63}\Z")   # the terminal driver's name for a tab
@@ -252,6 +259,8 @@ class App:
         self._caps_lock = threading.Lock()
         self._caps: tuple[float, list[str], bool] | None = None    # (when, verbs, read ok)
         self._caps_flight: threading.Event | None = None
+        self._terminal: tuple[float, dict] | None = None            # (when, workplace.py drivers), see terminal_state
+        self._terminal_lock = threading.Lock()
         self._colors: tuple[tuple, bytes, str] | None = None     # (design file stamp, css, tag)
         self._colors_lock = threading.Lock()
         self._screen_lock = threading.Lock()
@@ -603,6 +612,33 @@ class App:
             self._screens[ref] = (self.clock(), text, digest)
             return text, digest, ""
 
+    def terminal_state(self, fresh: bool = False) -> dict:
+        """The terminal drivers this Bridge has, the configured one, this machine's choice and the one in effect
+        (workplace.py drivers): the area On this machine offers the choice. Read at most every TERMINAL_TTL_S, at once
+        after a choice; a read that fails is an error, never an empty list"""
+        if self.cfg.served:
+            return dict(TERMINAL_NONE)
+        with self._terminal_lock:
+            hit = self._terminal
+            if not fresh and hit is not None and time.monotonic() - hit[0] < TERMINAL_TTL_S:
+                return hit[1]
+            try:
+                run = self.run(self.workplace("drivers", "--json"), TERMINAL_TIMEOUT_S)
+                data = json.loads(run.out) if run.ok else None
+                error = None if run.ok else self.scrub((run.err or run.out or "").strip())[-300:] or "workplace.py drivers failed"
+            except (RunnerRefused, ValueError) as exc:
+                data, error = None, str(exc)
+            if isinstance(data, dict) and isinstance(data.get("drivers"), list):
+                state = {"drivers": [{"name": str(d.get("name")), "skill": str(d.get("skill") or d.get("name"))}
+                                     for d in data["drivers"] if isinstance(d, dict) and d.get("name")],
+                         "configured": data.get("configured"), "chosen": data.get("chosen"),
+                         "effective": data.get("effective"),
+                         "warnings": [str(w) for w in data.get("warnings") or []][:5], "error": None}
+            else:
+                state = {**TERMINAL_NONE, "error": error or "workplace.py drivers gave no answer"}
+            self._terminal = (time.monotonic(), state)
+            return state
+
     def names_tabs(self) -> bool:
         """Whether a terminal driver lists the tabs, so the control session can be told apart by its tab
         (cmux, tmux); without one only a single session heartbeating counts."""
@@ -626,6 +662,8 @@ class App:
                 "model": self.collector.model, "tabs": self.tabs_state(), "loading": self.collector.loading_state(),
                 "notes": list(self.notes), "relay": self.relay_state(), "cmux": self.cmux_state(),
                 "driver": {"caps": self.driver_caps()}, "home": self.store.home(),
+                # Settings, On this machine, Terminal: the drivers, this machine's choice, the one in effect
+                "terminal": self.terminal_state(),
                 "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
                 # Prio's second ranker: whether Haiku can read in, its runs left today, the fallback (prio.py)
                 "prio": prio.state(self),
@@ -1350,6 +1388,7 @@ class Handler(BaseHTTPRequestHandler):
             if owner or person:
                 # keep the page's own switches (mock mode, language) so `url` plus &mock=1 still works
                 keep = [(k, query[k][0]) for k in VIEW_PARAMS if query.get(k) and VIEW_VALUE_RE.match(query[k][0])]
+                keep += [(k, query[k][0]) for k, rx in A2A_LINK_RES.items() if query.get(k) and rx.match(query[k][0])]
                 location = "/" + (f"?{urllib.parse.urlencode(keep)}" if keep else "")
                 self.send_bytes(303, b"", "text/plain; charset=utf-8", extra={
                     "Location": location, "Set-Cookie": app.session_cookie(person)})
@@ -1425,7 +1464,9 @@ class Handler(BaseHTTPRequestHandler):
                                             "control": cfg.control, "profile": cfg.profile,
                                             "areas": list(cfg.areas),
                                             "area_aliases": dict(getattr(cfg, "area_aliases", ())),
-                                            "area_tags": {k: list(v) for k, v in getattr(cfg, "area_tags", ())}, "clicks": bool(getattr(cfg, "usage_clicks", True))}})
+                                            "area_tags": {k: list(v) for k, v in getattr(cfg, "area_tags", ())}, "clicks": bool(getattr(cfg, "usage_clicks", True)),
+                                            # the A2A traffic tab stands behind More where there is traffic to show
+                                            "a2a_traffic": a2a_traffic.available(app.root)}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":
@@ -1452,6 +1493,38 @@ class Handler(BaseHTTPRequestHandler):
             # fresh=1 is the page's "check again": every card is fetched, also one inside its CARD_TTL
             app.agents.refresh_cards(force=one("fresh") == "1")
             self.send_json(200, {"ok": True, **app.agents.state()})
+        elif path == "/api/a2a/traffic":
+            # the A2A traffic tab: the Overview and Health of this Bridge's A2A journal, exactly what
+            # `skills/a2a/scripts/a2a_journal.py list --json` and `health --json` print; read only (a2a_traffic.py)
+            try:
+                # scrubbed like every detail read from disk: what a caller put in a field stays out of the page
+                data = app.scrub_tree(a2a_traffic.traffic(app.root, one("hours"), one("peer"),
+                                                          declared=lambda p: p in app.agents.peers()))
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            self.send_json(200, {"ok": True, **data})
+        elif path == "/api/a2a/log":
+            # the Log view of the A2A traffic tab: every event newest first (`a2a_journal.py log --json`)
+            try:
+                data = app.scrub_tree(a2a_traffic.log(app.root, one("hours"), one("peer"), one("direction"),
+                                                      one("event"), one("q"), one("events")))
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            self.send_json(200, {"ok": True, "log": data})
+        elif path == "/api/a2a/exchange":
+            # one exchange as its chain (`a2a_journal.py show <id> --json`), by task id or message id
+            try:
+                found = a2a_traffic.exchange(app.root, one("id"), one("direction"))
+                found = app.scrub_tree(found) if found else None
+            except a2a_traffic.TrafficError as error:
+                self.send_error_json("invalid_argument", str(error), error.field, status=400)
+                return
+            if found is None:
+                self.send_error_json("not_found", "no such exchange in the journal")
+            else:
+                self.send_json(200, {"ok": True, "exchange": found})
         elif path == "/api/workers":
             # the full worker view the Resources section keeps (scripts/bridge-resources.py workers), read only
             # a Bridge without one (no workers declared) is no error: view null, and the page shows no Worker tab
@@ -1976,6 +2049,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, app.actions.execute("flow_attach", body))
             elif path == "/api/triage/run":
                 app.triage.handle_post(self, body)
+            elif path == "/api/triage/apply":
+                app.triage.handle_apply(self, body)
             elif path.startswith("/api/jev/") and jev is None:
                 self.send_json(404, {"ok": False, "error": {"code": "jev_off", "message": "Jev is not installed here"}})
             elif path.startswith("/api/jev/"):

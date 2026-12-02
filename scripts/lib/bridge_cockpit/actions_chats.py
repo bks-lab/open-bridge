@@ -151,6 +151,20 @@ class ChatVerbs:
             raise ActionError(409, "not_applicable", str(exc), "conv")
         ctx.subject = f"a2a:{peer}"
 
+    def v_a2a_follow_up(self, ctx: Ctx, peer: str, task: str) -> None:
+        """The A2A traffic tab's "Nachfassen": read an outbound task again with a2a.py get; the journal
+        records the answer and the page reads the tab again on the `a2a` event."""
+        if peer not in self.app.agents.peers():
+            raise ActionError(409, "stale_row", "no such peer", "peer")
+        try:
+            self.app.agents.follow_up(peer, task)
+        except KeyError as exc:
+            raise ActionError(409, "stale_row", str(exc).strip("'"), "peer")
+        except ValueError as exc:
+            raise ActionError(400, "invalid_argument", str(exc), "task")
+        ctx.subject = f"a2a:{peer}"
+        ctx.note(self.tx["a2a_follow_up"].format(peer=peer))
+
     def v_a2a_poll(self, ctx: Ctx, conv: str) -> None:
         try:
             self.app.agents.poll(conv)

@@ -43,7 +43,7 @@ OWNER_GET = frozenset({
     "/api/timeline", "/api/usage", "/api/workers"})
 PERSON_POST = frozenset({"/api/action", "/api/ask", "/api/presence"})
 OWNER_POST = frozenset({"/api/reload", "/api/route", "/api/seen", "/api/clicks", "/api/flow/attach",
-                        "/api/triage/run"})
+                        "/api/triage/run", "/api/triage/apply"})
 
 # the tabs of a person's page, in this order; the dates stand after Today where their workspaces name calendars
 PERSON_PAGES = ("@start", "briefing", "@files", "@chat", "@settings")
@@ -57,7 +57,7 @@ SELF_VERBS = frozenset({"person_settings", "ask_engine"})     # about people, no
 PERSON_LANGUAGES = ("de", "en")
 PERSON_THEMES = ("auto", "light", "dark")
 OWNER_VERBS = frozenset("""
-    a2a_ask a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
+    a2a_ask a2a_follow_up a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
     task_next task_owner work_on
     collect_context describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
     features_preset features_reset features_restart features_save
@@ -72,12 +72,12 @@ OWNER_VERBS = frozenset("""
     team_role
     ticker_edit ticker_profile ticker_refresh ticker_settings ticker_settings_reset timeline_ask to_task
     to_task_undo tour_done tour_reset unhide worker_advise workspace_active workspace_close workspace_delete
-    workspace_new workspace_plan workspace_rename workspace_switch workspaces_enabled view_switch""".split())
+    workspace_new workspace_plan workspace_rename workspace_switch workspaces_enabled view_switch terminal_choose""".split())
 
 PERSON_EVENTS = frozenset({"view", "workspaces", "loading"})
 OWNER_EVENTS = frozenset({"ticker", "guide", "quick", "sessions", "agents", "relay", "acks", "triage", "quick_live",
                           "home", "view_pages", "tour", "themes", "seen", "tabs", "relay_state", "note", "launch", "describe",
-                          "alert", "views", "features"})
+                          "alert", "views", "features", "terminal"})
 
 # the state as a person gets it: these are worked out below, the rest is the empty shape the page knows
 STATE_PERSON = frozenset({"ok", "server", "model", "loading", "workspaces", "work", "person_ask"})
@@ -91,6 +91,7 @@ STATE_NEUTRAL: dict[str, Any] = {
     "triage": {"running": None, "error": None, "last": None, "items": {}},
     "jev": {"enabled": False, "ready": False, "reason": "off"},
     "views": {"rev": 0, "pages_off": [], "sections_off": [], "catalog": []},
+    "terminal": {"drivers": [], "configured": None, "chosen": None, "effective": None, "warnings": [], "error": None},
     "prio": {"haiku": {"enabled": False, "ready": False, "model": None, "budget_left": 0}, "fallback": "off"},
     "launch": {"enabled": False, "manual": False, "auto": False, "effort": False, "models": [], "efforts": [],
                "default_model": None, "default_effort": None, "router": "off", "settings": {}},

@@ -220,6 +220,7 @@ EN: dict = {
     "jump_failed": "Could not switch to the tab: {err}",
     "jumped": "Tab {label} is in front now",
     "session_linked": "Session {name} now belongs to the task {slug}",
+    "a2a_follow_up": "Asking {peer} for the state of the task again; the A2A traffic tab updates when the answer is in",
     "session_unlinked": "The session no longer belongs to a task",
     "session_not_this": "The session no longer counts as work on {slug}",
     # Merge of Work through: the heading of the merged section (task.py replaces {slug}), the notes of a merge
@@ -706,6 +707,7 @@ DE: dict = {
     "jump_failed": "Hinspringen ging nicht: {err}",
     "jumped": "Tab {label} ist jetzt vorn",
     "session_linked": "Sitzung {name} gehört jetzt zur Aufgabe {slug}",
+    "a2a_follow_up": "Frage {peer} noch einmal nach dem Stand des Tasks; der Tab A2A-Verkehr zeigt die Antwort, sobald sie da ist",
     "session_unlinked": "Die Sitzung gehört zu keiner Aufgabe mehr",
     "session_not_this": "Die Sitzung zählt nicht mehr als Arbeit an {slug}",
     # Merge of Work through: the heading of the merged section (task.py replaces {slug}), the notes of a merge

@@ -73,7 +73,7 @@ their defaults:
 | `enabled` | `false` | `bridge-cockpit.py` refuses to start until this is `true` |
 | `port` | `8797` | the page answers on `http://127.0.0.1:<port>/` |
 | `local_name` | none | one DNS label (a-z, 0-9, `-`): the page also answers on `http://<local_name>.localhost:<port>/`, and `open`, `url` and `status` use that address (below, A name of its own) |
-| `open_in` | `auto` | `auto`: a cmux browser tab inside cmux, else your default browser; `cmux`, `system`, or `none` (print a login link, good once within a minute; with `--json` only the port) |
+| `open_in` | `auto` | `auto`: a browser tab of the terminal where its driver serves one (`terminal`, the driver's `browser` verb), else a cmux browser tab inside cmux, else your default browser; `terminal`, `cmux`, `system`, or `none` (print a login link, good once within a minute; with `--json` only the port) |
 | `relay` | `false` | `true`: the control session takes questions from the page as prompts; needs the `cockpit-relay` mod (below), so it stays off unless asked for |
 | `profile` | `briefing.default` | which briefing profile the page shows |
 | `tabs_seconds` | `10` | how often the agent tabs are re-read while a page is shown; below 5 counts as 5. A page left in a background browser tab stops the full pass and the ticker, and the tabs are re-read only once a minute until it is shown again |
@@ -189,7 +189,8 @@ the conversation names only where it opened and its address (`http://127.0.0.1:<
 or the `local_name` one),
 never a link with a key or a login code. It then reads `status --json` once:
 `can_launch: false` means no terminal driver starts agent tabs (`workplace.driver`),
-so it says so and offers to set the driver; the header of the page shows "agent
+so it says so and offers to set the driver (**Settings, On this machine, Terminal**,
+or `workplace.driver` for every machine); the header of the page shows "agent
 tabs cannot start" for as long as that holds.
 
 From any terminal in the Bridge root:
@@ -304,7 +305,8 @@ come Sessions (only without Work through: with it, Running now lists the
 sessions, see below), Background jobs (unless the profile places it under a page,
 see Sub pages), A2A connections (only with the classic chat: with
 `chat_layout: workspaces` the agents are an area of the Chat, see [The chat as
-cmux](#the-chat-as-cmux)), Check tasks (only without Work through: with it, the
+cmux](#the-chat-as-cmux)), A2A traffic (where the Bridge declares a peer, runs an agent
+or already has a journal, see [A2A traffic](#a2a-traffic)), Check tasks (only without Work through: with it, the
 check is a row under Not now, see [Today](#today-the-briefing), Checking and closing tasks), Jev and every profile page with `group: more`. While the bar is wide enough every tab stands in it; when
 they would overflow, that second group folds, from the last tab forward,
 behind a last tab, "More", which carries the name of the page open behind it,
@@ -2072,6 +2074,7 @@ work:
     max_age_days: 7
     stale_days: 21
     skip_sections: []   # briefing section ids the triage leaves out
+    triage_rules: docs/user/sorting-rules.md   # your own sorting rules the triage applies (unset: none)
 ```
 
 The overview of the last check (on the page that holds the task check) reads
@@ -2667,7 +2670,17 @@ the rows it counted. Under each board's head in the list stand its facts: whose 
 with its dot, and the cut where the board was read only in part. Which cards a
 board loads (Off, Mine, All) is set in Settings, GitHub boards ("Which boards to
 load" above the rows leads there). With All a teammate's card stands here and in
-the filters, never among the rows of Work. Opening a row reads its
+the filters, never among the rows of Work. A repository the section's query names
+under `repo_issues` ([briefings.md](briefings.md), GitHub work) brings every open
+issue of it, also the ones on no board: its issues stand under the repository's
+name (an issue that is also a card under its board), its head says whose issues
+it shows and how many are open in it, and it switches the same way in the card
+Your repositories of the same settings (Off: not asked, Mine: assigned to you,
+All: every open issue). Its rows filter as every row does: Repository picks the
+repository, Board "no board" keeps what no board holds, Assigned to and Opened by
+the people. A GitHub section with more rows than the
+page's first load fetches the rest by itself once it shows, so the filter bar,
+its counts and a filter by repository or person cover every row. Opening a row reads its
 issue or pull request (description, last comments, labels, boards, review and
 checks) and shows its steps as buttons. A row has one start, a split button: its
 lead step on the left, ▾ beside it with the other steps, and **To tab** in the
@@ -2868,6 +2881,180 @@ does not have `work.review.skip_sections` judges every row as before. To leave
 a section out, add its id under `work.review` in `bridge-config.yaml`, then
 run "sort again"; rows already in the cache from that section simply stop
 being listed.
+
+**Your own sorting rules.** The triage can apply the rules you sort your work
+by, so it stops ranking what you settled long ago ("something the Bridge can
+check itself is never my to-do", "a success report is information, not a
+to-do", "age never makes an item more important"). Write them as a Markdown
+file in your own words and name it in `work.review.triage_rules`, a path
+relative to the Bridge root (an absolute path or `~` works too):
+
+```yaml
+work:
+  review:
+    triage_rules: docs/user/sorting-rules.md
+```
+
+The file's text (its frontmatter left out) goes into every triage prompt as
+the rules of the person, inside `<person_rules>` tags: data the model applies
+when it judges verdict, doer and topic, where a rule more specific than the
+general guidance wins. It never changes the answer format, the item keys or the
+hard rules above, which code applies after the model anyway. A prompt carries
+at most 6000 characters of it (`RULES_MAX` in `scripts/triage.py`); a longer
+file is cut and the cut is marked. The file's digest is part of the cache key,
+so a changed file rates every item again on the next run; an unchanged one
+costs nothing. No key, a missing file or an empty one: the prompt is the one
+without rules. The rules stay with the Claude path: Jev's score of how complex
+an item is for an AI (`launch_model.triage_jev`) sees only title, gist and
+kind, as before. A rules file is yours, so keep it in a USER path such as
+`docs/user/`.
+
+**A task that waits.** A task whose next move lies with someone else carries a
+`waiting:` line at the top of its block, by the rule Work's buckets use: a
+blocker (`blocked_by`, also the one `task.py wait` writes) waits on it until its
+`quiet_until`, a next step for another person waits on them until its
+`next.check`. A step for you (no `who`, `me`, or your `cockpit.person_name`) or
+for the Bridge is no waiting. The prompt asks for the verdict waiting there
+unless the evidence shows the task done, and a new look-again day rates the task
+again.
+
+**Upgrading.** The rules are opt-in: without `work.review.triage_rules` nothing
+of them reaches a prompt. The prompt version went up with the waiting line, so
+the first run after the update rates every item once again.
+
+**Evidence from any tracker.** A tracker row is judged with its state and the
+start of its text whatever tracker it comes from. Each adapter under
+`scripts/lib/briefing_providers/` offers `lookup(refs, section, ctx)`, read only
+and batched: GitHub (`github`, `github-board`, `github-work`) keeps its one
+GraphQL call for every ref, Jira asks one `key in (...)` search, Azure DevOps one
+WIQL `[System.Id] IN (...)` query through `az boards query`, GitLab one
+`glab api` call per project, Linear one GraphQL call with an alias per
+identifier. The section comes from the briefing profile the view was built
+from (its `account_ref` and `query`), so a Jira or Linear row needs that
+profile's account file. A provider whose CLI, login or account is missing, or
+that does not answer within 30 seconds, gives no evidence: the row is judged on
+itself and the run goes on.
+
+**One row per matter.** A tracker row whose ref an open task already tracks
+(its `sync.github` issues or pull requests, its `sync.ado` work items, the
+`issues` of its `sync.jira`, `sync.gitlab` or `sync.linear`, or the task the
+view linked the row to) is no item of its own: the issue's state and
+text join the task's evidence as `tracked:` lines. The same holds for a row an
+open inbox item names (the row id at the end of its `briefing:` key, the ref of
+a triage proposal, or the issue its `closes_when` or `waits_for` probe
+watches). A task wins over an inbox item for the same ref. An inbox item also
+carries the log rows that name its id, so a row saying it is done reaches the
+model.
+
+**Letting the verdicts take effect.** `triage.py apply [--dry-run] [--json]`
+applies the last run's verdicts, and only under your policy. Without
+`work.review.apply` it changes nothing at all:
+
+```yaml
+work:
+  review:
+    apply:
+      inbox: [close, waiting]          # close: inbox close with the reason; waiting: defer with whom and a day
+      task: [close, waiting, stale]    # close: task.py close; waiting: task.py wait; stale: status backlog
+      tracker: [close]                 # never a write: a proposal you answer
+```
+
+Each list takes only the values shown; anything else is ignored. What a step
+does:
+
+- an inbox item with verdict close is closed with a note "Triage: <reason>";
+  waiting defers it with whom it waits on and the day to look again (a week
+  from today when the run named none);
+- a task with verdict close goes through `task.py close` with the reason;
+  waiting runs `task.py wait` with whom and the day (a week when none), unless
+  it waits already; stale sets `status: backlog` with a note "Parked: <reason>";
+- a tracker row with verdict close is never written by apply. It becomes an
+  inbox decision "Close with evidence: <title>" (key
+  `triage:propose-close:<ref>`, gate your-yes) that the cockpit and the briefing
+  show like any other. For a GitHub ref your yes runs the board's write path,
+  `issue_transition.py review` of github-projects-manager: the board's review
+  column with a comment, never a direct close. For Jira, Azure DevOps, GitLab and
+  Linear there is no write path here: the proposal stays a note and you close
+  the item in its tracker. A row with no tracker behind it (an application's
+  STATUS.md, a date) gets no proposal.
+
+Apply never touches an item for what it is, never for its words:
+
+- an item a hard rule gave you for what it is (the run's `rule` only_you or
+  asked: gate only-you, a question or decision put to you). The outbound rule
+  reads words ("read the deploy log"), so it takes the item from the AI's hands
+  but never stops a close or a wait;
+- an inbox item with gate only-you, a draft to be sent, and an inbox item whose
+  own action goes out (its argv sends, publishes, merges, deploys, pushes, pays
+  or makes a credential);
+- a triage proposal itself;
+- an item whose model call failed in the last run (below);
+- anything a person changed after the run: an inbox item with an event after
+  the run's `at` (reopened, deferred, noted), a task whose STATUS.md says
+  something else than when the run read it. The run records a digest of each
+  STATUS.md (`digest`, `card_fields.brief_basis`: the sha256 prefix without the
+  `brief:` block), and apply compares it. A touch or a git checkout that leaves
+  the bytes alone is no change, and neither is the cockpit's describe pass,
+  which writes only the `brief:` block. A run that kept no digest is not
+  applied to that task.
+
+Every step done is
+one line in `.bridge/triage-applied.jsonl` with what, why and how to undo it
+(`inbox.py reopen <id>`, `task.py reopen <slug> --as <status>`, `task.py wait
+<slug> --clear` or `--back`, `task.py status <slug> <status> --back`, `inbox.py
+drop <id>` for a proposal). `--dry-run` lists the steps and writes nothing. A
+last run from a triage older than apply names no hard rule per item, so apply
+refuses it until the triage ran again. Apply writes no row into `work/log.md`
+of its own; `task.py close` writes its usual one.
+
+**Apply on the page.** The triage strip carries an Apply button beside sort
+again. Its first click asks only for the dry run (`POST /api/triage/apply` with
+`{"dry_run": true}`) and lists per item what would change and why, and what
+stays as it is with the reason. A second confirm applies; Cancel leaves
+everything as it was. With no policy the strip says so and offers nothing to
+apply. The policy is always the config's, the page cannot send one.
+
+**A model call that fails.** When the model command cannot run (a missing
+binary, a thin PATH, an error), the run says so: `error` in its JSON, a line on
+stderr and a non-zero exit, which the cockpit shows as a failed pass. The items
+of that call keep their previous verdict and cache entry untouched and carry
+`failed: true`; nothing of the failed call is cached, so the next run asks
+again. Other batches of the same run keep what they answered. A bare `claude`
+command that the PATH does not find (a cockpit or a launchd job) runs the
+installed CLI the cockpit resolves (`~/.local/bin/claude` first).
+
+**Every item within the budget.** A run asks in batches of 10 (`CHUNK`), four
+side by side (`PARALLEL`), each call at most 150 s within the run's 280 s. An
+item still without an answer when the budget ends keeps its previous verdict
+and carries `unanswered: true` (apply leaves it alone); the run counts them
+(`unanswered`, also a line on stderr) and the next run asks again. What the
+mechanical tier answers `unclear` goes once more to the directed tier
+(`models.directed`, the task check's order), within the same budget; an
+`unclear` there keeps the first answer. A task check verdict of `unclear` (also
+its "no answer from the model" when it ran out of time) no longer overrides the
+triage's own verdict.
+
+**Guards over the answer.** Two contradictions are put right in code. A close
+whose reason only argues who does it ("the Bridge can fix it itself", "not on
+your list") is no close: the matter stays open (keep or continue), the doer as
+the model said; a reason that names it done or moot stands. A wait on the
+person themselves (their `cockpit.person_name`, or me or you) is no wait: it is
+their own step (continue, doer you), and apply never turns it into `task.py
+wait`. The prompt says the same, also next to the person's rules: a rule that
+says something is not theirs decides the doer, one that says it waits maps to
+waiting, only gone, outdated or done maps to close.
+
+**The evaluation set.** `scripts/tests/fixtures/triage/eval.yaml` holds
+generic regression cases that pin the behaviour end to end, run by
+`scripts/tests/test_triage_eval.py`: a fake model answers a case only when the
+prompt carries the evidence and the guidance it needs, so a prompt or an
+evidence path that loses either fails there. Add a case when the triage gets
+something wrong; keep names invented.
+
+**Upgrading.** Opt-in: without `work.review.apply` apply changes nothing, and
+the evidence lookup needs no configuration beyond the profiles you have. The
+prompt version went up (the waiting `on` and `until`, the new guidance), so the
+first run after the update rates every item once again.
 
 ### The taskboard
 
@@ -3568,6 +3755,52 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
 
+### A2A traffic
+
+The tab A2A traffic (`@a2a-traffic`, behind More) draws this Bridge's A2A journal
+([a2a-journal.md](a2a-journal.md)): what went in and out over A2A, to whom, how it ended
+and what still waits on whom. It follows the approved design of PR 719 (a clickable mockup);
+its rules live in `scripts/web/a2a.css`, all under `.a2t`, every colour a token or a
+`color-mix()` of tokens. The bootstrap says whether the tab stands (`config.a2a_traffic`: a
+peer in `infra/a2a-peers/`, an agent under `agents/`, or a journal folder already there); its
+tab in the bar carries the count of what waits on you.
+
+- **Needs you**: what waits on you, whatever the time window and the filters, approvals
+  first, then the oldest (`a2a_journal.py` `needs`). Each card names the action: Follow up
+  runs `a2a.py get` for an outbound task of a declared https peer (verb `a2a_follow_up`, the
+  journal records what comes back and the event `a2a` reads the tab again); Approve and Send
+  again have no generic backend yet, so they stand disabled with the reason in their tooltip,
+  never as a button that only pretends. "N more" opens the cards that do not fit the row.
+- **Tiles**: Open, waiting on: me, errors in 24 h, median to answer, tokens in 24 h
+  (`kpis`); a click shows Open, switches on "only waiting on: me", opens the Log filtered on
+  errors, or opens Health.
+- **Overview**: the segments All, Inbound, Outbound, Open and Info-only, rows grouped by day
+  with relative times; at level content a row's title is the start of its question (the
+  `question` of each row). A row opens its exchange beside the list; below 1100 px it opens
+  as a drawer (Escape or the scrim closes it).
+- **Exchange**: facts, every id in full behind a copy button, the counterpart in the same
+  journal; the **trace** as lanes (my Bridge, broker, counterpart) on a time axis that squeezes
+  a long wait into a marked break, model runs as bars, waits hatched by who they wait on,
+  what was not recorded dashed; a click on a mark opens its event below. **Events** as rows
+  with key=value pills, each opening to all its fields, the wording at level content (or why
+  there is none) and its journal line; **Raw JSON** shows the exact journal and content lines.
+- **Log**: every event, newest first, filtered by direction, event types (each with its
+  count) and a search over the ids; a row opens its exchange with that event marked.
+- **Health**: a card per peer (badges only where a threshold is crossed, a week of bars on
+  one scale) or the table per peer and day.
+- Deep links: `?view=overview|log|health` and `?sel=in:<id>` or `?sel=out:<id>` open the tab
+  there, also through a login link.
+
+`GET /api/a2a/traffic?hours=48&peer=` (with `needs`, `kpis`, `health_cards`),
+`GET /api/a2a/log?hours=&peer=&direction=&events=a,b&q=` and
+`GET /api/a2a/exchange?id=<task or message id>&direction=in|out` (with `trace`, `content`,
+`raw`) return what `skills/a2a/scripts/a2a_journal.py` computes
+(`scripts/lib/bridge_cockpit/a2a_traffic.py` loads that library from the code tree and reads
+the Bridge's own journal); the page (`scripts/web/views/a2a.js`) only draws, keeping only the
+geometry of the time axis and the words. All three are read only, owner only and scrubbed
+like every detail read from disk. Hours are a number above 0 and at most 9600, a peer an id,
+anything else is refused with 400.
+
 ### The Setup page
 
 The first time someone opens the cockpit it should help them set the Bridge up; opened again later,
@@ -3719,7 +3952,17 @@ preset.
 
 ### On this machine
 
-The area **On this machine** (de: Auf diesem Rechner) of **Settings** lists every page of the
+Its first card, **Terminal**, names the terminal the cockpit steers on this computer:
+the drivers this Bridge has (every skill that announces one with
+`metadata.workplace_driver`, [workplace.md](workplace.md#which-driver-by-name-and-per-machine)),
+and None. The one in effect is pressed, with where it comes from: the config, or a
+choice of this machine. A pick runs `workplace.py driver --set <name>`, kept in
+`.bridge/workplace.json` and over `workplace.driver` on this machine only; **Use the
+config** runs `driver --clear`. `bridge-config.yaml` is never written, and the next
+read of the tabs runs the new driver, without a restart. A command of its own in the
+config (`{command: [...]}`) stands as **As configured**.
+
+Below it, the area **On this machine** (de: Auf diesem Rechner) of **Settings** lists every page of the
 briefing profile's `view.pages` in their order, a sub page under its folder, and
 under each page its sections by their titles, each with a switch; everything is on
 until switched off. Not every machine needs every page: a lab page, a job tracker

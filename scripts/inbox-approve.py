@@ -15,6 +15,10 @@ only-you, urgency now: an answer leaving to someone else is the owner's call;
 actions approve and reject, expires_at when timeout_sec runs out),
 and waits until a person decided on that item.
 
+A peer named in ``inbox.auto_release_peers`` (bridge-config.yaml, fnmatch patterns) exists only to test
+this path: its answer is released at once, no item is filed, and a line in
+work/inbox/_auto-released.jsonl records it.
+
 A request with ``ask_id`` files its item under the key ``agent-approval:<ask_id>``.
 The runtime sends the same ``ask_id`` again when it restarted while the owner
 thought; that ask waits on the item already there (one notice, not two) and
@@ -39,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import importlib.util
 import json
 import subprocess
@@ -111,6 +116,27 @@ def _clip(text: str, limit: int) -> str:
     return (head or text[:limit]) + "…"
 
 
+#: where an answer released without asking is written down, one JSON line each (the `_` keeps it out of the items)
+AUTO_RELEASED = "_auto-released.jsonl"
+
+
+def _auto_release(inbox, root: Path, peer: str, request: dict) -> bool:
+    """A peer named in `inbox.auto_release_peers` (fnmatch patterns) only tests the approval path, so its
+    answer is released at once without an item; the release is written to work/inbox/_auto-released.jsonl.
+    The peer name is the one the runtime authenticated; list only peers that exist to test."""
+    patterns = inbox._settings(root).get("auto_release_peers")
+    if not isinstance(patterns, list) or not any(
+            isinstance(p, str) and fnmatch.fnmatchcase(peer.casefold(), p.casefold()) for p in patterns):
+        return False
+    row = {"at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "peer": peer,
+           "ask_id": request.get("ask_id"), "question": _clip(str(request.get("question") or ""), 300)}
+    target = root / "work" / "inbox" / AUTO_RELEASED
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return True
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="inbox-approve.py", description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--root", type=Path, default=ROOT)
@@ -134,6 +160,9 @@ def main(argv=None) -> int:
     peer = str(request.get("peer") or "a peer")
 
     inbox = _load_inbox()
+    if _auto_release(inbox, args.root, peer, request):
+        print(json.dumps({"decision": "approve"}))
+        return 0
     box = inbox.Inbox(args.root / "work" / "inbox", actor=args.by)
     # One item per held answer: keyed by ask_id when the runtime sends one, never by
     # task: a second answer in the same task must never meet the first answer's yes.

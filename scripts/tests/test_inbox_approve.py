@@ -217,3 +217,29 @@ def test_a_new_ask_id_in_the_same_task_never_meets_the_old_yes(repo):
     assert finish(first) == {"decision": "approve"}
     assert finish(start(repo, timeout_sec=1.0, ask_id="a-2")) == {"decision": "timeout"}
     assert len(inbox.Inbox(repo / "work" / "inbox", actor="owner").items()) == 2
+
+
+# ---------------------------------------------------------------- test peers (inbox.auto_release_peers)
+# A peer that only exists to test the approval path (an acceptance run, a nightly broker test) needs no
+# person: its held answer is released at once, no item is filed, and a line in _auto-released.jsonl says so.
+
+def _config(repo: Path, peers: list) -> None:
+    (repo / "bridge-config.yaml").write_text(
+        "inbox:\n  auto_release_peers: [" + ", ".join(peers) + "]\n", encoding="utf-8")
+
+
+def test_a_test_peer_is_released_without_an_item(repo):
+    _config(repo, ["test-*"])
+    decided = finish(start(repo, peer="test-a"))
+    assert decided == {"decision": "approve"}
+    assert inbox.Inbox(repo / "work" / "inbox", actor="owner").items() == []
+    lines = (repo / "work" / "inbox" / "_auto-released.jsonl").read_text(encoding="utf-8").splitlines()
+    row = json.loads(lines[-1])
+    assert row["peer"] == "test-a" and row["question"] == REQUEST["question"]
+
+
+def test_any_other_peer_still_waits_for_the_owner(repo):
+    _config(repo, ["test-*"])
+    proc = start(repo, peer="partner-bridge")
+    assert wait_for_item(repo)
+    proc.kill()

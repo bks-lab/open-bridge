@@ -224,6 +224,7 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "ask_via_tab": {"relay_id": ("relay_id", True)},
     "a2a_ask": {"peer": ("peer", True), "text": ("text", True), "conv": ("agent_conv", False), "mode": ("a2a_mode", False)},
     "a2a_poll": {"conv": ("agent_conv", True)},
+    "a2a_follow_up": {"peer": ("peer", True), "task": ("a2a_task", True)},
     "a2a_forget": {"conv": ("agent_conv", True)},
     # last_updated and drop: an undo that leaves no trace, the task's date as it was and the notes of the step gone
     "task_reopen": {"slug": ("slug", True), "as": ("restore_as", False), "note": ("text", False), "last_updated": ("day", False),
@@ -274,6 +275,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "features_preset": {"preset": ("preset_id", True)},
     "features_reset": {},
     "features_restart": {},
+    # Settings, On this machine, Terminal: this machine's terminal driver (workplace.py driver), none, or the config's
+    "terminal_choose": {"driver": ("driver_choice", True)},
     # the Workspaces area of the settings page (workspaces.py): a switch beside the config, the rest through the engine
     "workspace_switch": {"area": ("title", True), "on": ("bool", True)},
     "workspace_active": {"key": ("title", True), "on": ("bool", True)},

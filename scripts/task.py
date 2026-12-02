@@ -1467,11 +1467,14 @@ def _review_cfg(cfg: dict) -> dict:
             return default
     skip = rv.get("skip_sections")
     skip = [skip] if isinstance(skip, str) else skip if isinstance(skip, list) else []
+    rules = rv.get("triage_rules")
     return {"command": rv.get("command") or DEFAULT_REVIEW_COMMAND,
             "max_age_days": number("max_age_days", DEFAULT_MAX_AGE_DAYS),
             "stale_days": number("stale_days", DEFAULT_STALE_DAYS),
             # briefing section ids whose rows the triage leaves out (triage.py); empty = every row is judged
-            "skip_sections": [str(x) for x in skip if x]}
+            "skip_sections": [str(x) for x in skip if x],
+            # the person's own sorting rules, a Markdown file the triage applies (triage.py); none = no rules
+            "triage_rules": (rules.strip() or None) if isinstance(rules, str) else None}
 
 
 def _plain(value):
@@ -1694,10 +1697,21 @@ def _json_array(text: str) -> list:
     return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
 
+def _installed_claude() -> str | None:
+    """The claude CLI where the cockpit finds it (quick.resolve_claude: ~/.local/bin/claude first, then PATH)."""
+    from lib.bridge_cockpit.quick import resolve_claude
+    return resolve_claude()
+
+
 def ask_model(command: str, model: str, prompt: str, run, timeout: int) -> dict:
     """One model call. Claude's JSON envelope gives cost and the models actually used; any other
-    command's plain stdout is read as the answer, cost unknown."""
+    command's plain stdout is read as the answer, cost unknown. A bare `claude` always runs the CLI the cockpit
+    resolves (installed first, then PATH): inside a host app's terminal the PATH starts with that app's wrapper,
+    which can fail for nested calls, and a cockpit or launchd job may have a thin PATH. A path or another program
+    stays as written."""
     argv = [a.replace("{model}", model) for a in shlex.split(command)]
+    if argv and argv[0] == "claude":
+        argv[0] = _installed_claude() or "claude"
     done = run(argv, input=prompt, timeout=timeout)
     text, cost, used = (done.stdout or "") if done.returncode == 0 else "", None, []
     try:
