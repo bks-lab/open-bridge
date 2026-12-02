@@ -36,6 +36,7 @@ trackers/
   github.md        ← working provider: gh CLI
   ado.md           ← example provider: az boards (Azure DevOps)
   gitlab.md        ← provider: glab CLI (GitLab issues)
+  jira.md          ← provider: REST API (Jira Cloud or Data Center)
   linear.md        ← provider: GraphQL API (Linear issues)
 ```
 
