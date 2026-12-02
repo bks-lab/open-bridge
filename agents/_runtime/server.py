@@ -149,6 +149,9 @@ def build_app(cfg: AgentConfig) -> Starlette:
         agent_executor=executor,
         task_store=task_store,
         agent_card=agent_card,
+        # A2A 1.0.1 §3.3.2: a part whose media type no mode of the card names is ContentTypeNotSupportedError
+        # (-32005). Parts without a media type pass, so plain text clients are unaffected.
+        validate_input_modes=True,
     )
 
     async def health_endpoint(_request):
