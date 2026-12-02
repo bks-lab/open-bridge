@@ -1192,6 +1192,11 @@ class TheTraceIsReadBackOrTheEvidenceIsDecoration(ReconcileBase):
         runner = RecordingRunner()
         runner.add("launchctl list", FakeCompleted(stdout="uid=4242\n"))
         runner.add("print-disabled", completed_from("launchctl-print-disabled.txt"))
+        # The trace reader's own step, routed before the stamp's "cat": the
+        # output reader walks *.trace too, so a call naming ".trace" proves
+        # nothing; only the line coming back in obs.traces does.
+        runner.add('.trace; do [ -f "$f" ]', FakeCompleted(
+            stdout="==== calendar-export.trace\n" + self.trace_line("calendar-export", rc=1) + "\n"))
         runner.add("cat", FakeCompleted(stdout=stamp_json()))
         root = make_repo(self.tmpdir())
         cfg = config.load_config(root)
@@ -1200,8 +1205,8 @@ class TheTraceIsReadBackOrTheEvidenceIsDecoration(ReconcileBase):
             hasattr(obs, "traces"),
             "the observation has nowhere to put what the guard script wrote")
         self.assertIn(
-            ".trace", runner.joined_calls,
-            "the guard script writes one line per run and nothing asks for it")
+            "calendar-export", obs.traces or {},
+            "the guard script writes one line per run and nothing reads it back")
 
     # -- a run that failed -------------------------------------------------
     def test_the_newest_line_deciding_it_failed_is_reported(self):
@@ -3402,3 +3407,54 @@ class TheDigestsAreAskedOfTheMachine(MachineGuard):
     def test_a_machine_that_will_not_answer_is_not_an_error(self):
         out, _ = self.ask("", raises=errors.StepFailed("no such host"))
         self.assertEqual(out, {})
+
+
+class TheRunsOwnOutputNamesTheCause(ReconcileBase):
+    """The guard writes the run's output beside its trace. A failure reads it.
+
+    2026-12-01: "run failed (exit 1)" four times, while the run's output held
+    the one line that said why. The notifier never opened it.
+    """
+
+    trace_line = TheTraceIsReadBackOrTheEvidenceIsDecoration.trace_line
+    observed_with = TheTraceIsReadBackOrTheEvidenceIsDecoration.observed_with
+
+    def test_the_output_is_read_off_the_host(self):
+        runner = RecordingRunner()
+        runner.add("launchctl list", FakeCompleted(stdout="uid=4242\n"))
+        runner.add("print-disabled", completed_from("launchctl-print-disabled.txt"))
+        runner.add("tail -n", FakeCompleted(stdout="==== calendar-export.out\nerror: disk full\n"))
+        runner.add("cat", FakeCompleted(stdout=stamp_json()))
+        root = make_repo(self.tmpdir())
+        cfg = config.load_config(root)
+        obs = reconcile.observe_host(self.host(), cfg, timeout_sec=10, runner=runner)
+        self.assertEqual(dict(obs.outputs), {"calendar-export": "error: disk full\n"})
+
+    def test_an_output_that_cannot_be_read_costs_nothing_else(self):
+        runner = RecordingRunner()
+        runner.add("launchctl list", FakeCompleted(stdout="uid=4242\n"))
+        runner.add("print-disabled", completed_from("launchctl-print-disabled.txt"))
+        runner.add("tail -n", raises=OSError("gone"))
+        runner.add("cat", FakeCompleted(stdout=stamp_json()))
+        root = make_repo(self.tmpdir())
+        cfg = config.load_config(root)
+        obs = reconcile.observe_host(self.host(), cfg, timeout_sec=10, runner=runner)
+        self.assertTrue(obs.reachable)
+        self.assertEqual(dict(obs.outputs), {})
+
+    def failures(self, outputs, rc=1):
+        w = self.load("calendar-export")
+        obs = self.observed_with({"calendar-export": self.trace_line("calendar-export", rc=rc,
+                                                                    verdict="failed")})
+        obs = dataclasses.replace(obs, outputs=outputs)
+        findings = reconcile.classify([w], obs, self.inv(), {}, now="2026-08-23T08:01:00Z")
+        return [f for f in findings if f.state is model.WorkloadState.last_run_failed]
+
+    def test_a_failed_run_carries_the_cause_its_output_named(self):
+        got = self.failures({"calendar-export": "starting\nFailed to authenticate: expired\n"
+                                                "FEHLER - Exit Code 1\n"})
+        self.assertEqual([f.cause for f in got], ["Failed to authenticate: expired"])
+
+    def test_without_an_output_the_failure_is_still_reported(self):
+        got = self.failures({})
+        self.assertEqual([f.cause for f in got], [""])
