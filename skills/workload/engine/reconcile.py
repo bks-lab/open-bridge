@@ -83,6 +83,9 @@ class HostObservation:
     #: Without reading it back, a run that failed and a run that never started
     #: are the same silence.
     traces: Mapping[str, str] = field(default_factory=dict)
+    #: The tail of each run's output (`<id>.out`, overwritten per run), keyed
+    #: like `traces`. Read so a failure can say WHY, not only that it failed.
+    outputs: Mapping[str, str] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
     #: Runtimes whose discovery could not be completed. A workload carried by
     #: one of them cannot be judged absent, only unknown.
@@ -219,6 +222,47 @@ def read_traces(h, cfg, *, timeout_sec, runner=None) -> dict:
     return traces
 
 
+#: How much of a run's output is read back. The cause sits at its end.
+OUTPUT_TAIL_LINES = 40
+
+
+def read_outputs(h, cfg, *, timeout_sec, runner=None) -> dict:
+    """The tail of every run output that sits beside a trace, keyed like the traces.
+
+    Read only, one step, missing files are not an error. The guard writes
+    `<state_dir>/<id>.out` per run, overwriting the last one, so it belongs to
+    the run the newest trace line is about.
+    """
+    from engine import stamp as stamp_mod
+
+    directory = stamp_mod.dir_expr(cfg.stamp_dir)
+    script = (
+        f'for f in {directory}/*.trace; do '
+        'o="${f%.trace}.out"; [ -s "$o" ] || continue; '
+        'printf "==== %s\n" "${o##*/}"; '
+        f'tail -n {OUTPUT_TAIL_LINES} "$o"; done 2>/dev/null || true'
+    )
+    step = model.Step(
+        argv=("/bin/sh", "-c", script),
+        purpose="read the end of every run output on the host",
+        expect_rc=(),
+    )
+    out = _run_step(runner, h, step, timeout_sec=timeout_sec)
+    text = getattr(out, "stdout", "") or ""
+    outputs: dict[str, str] = {}
+    current = None
+    for line in text.splitlines():
+        if line.startswith("==== "):
+            current = line[5:].strip()
+            if current.endswith(".out"):
+                current = current[: -len(".out")]
+            outputs[current] = ""
+            continue
+        if current is not None:
+            outputs[current] += line + "\n"
+    return outputs
+
+
 
 #: Both platforms this skill carries, asked in one step, and PARSED HERE.
 #:
@@ -350,6 +394,14 @@ def observe_host(h, cfg, *, timeout_sec: int | None = None, runner=None) -> Host
     except (StepFailed, OSError) as exc:
         notes.append(f"traces: could not be read ({exc})")
 
+    # Never fatal and never a verdict of its own: without the output a failure
+    # is still reported, only without its cause.
+    outputs: Mapping[str, str] = {}
+    try:
+        outputs = read_outputs(h, cfg, timeout_sec=timeout_sec, runner=runner) or {}
+    except (StepTimeout, StepFailed, OSError) as exc:
+        notes.append(f"outputs: could not be read ({exc})")
+
     # Last, and never fatal: a machine that will not say when it came up is
     # still a machine worth reporting on, and the verdicts fall back to what
     # they said before this was read.
@@ -362,7 +414,7 @@ def observe_host(h, cfg, *, timeout_sec: int | None = None, runner=None) -> Host
 
     return HostObservation(host=slug, reachable=True, error=None,
                            live_units=tuple(units), stamps=dict(stamps),
-                           traces=dict(traces), booted_at=booted,
+                           traces=dict(traces), outputs=dict(outputs), booted_at=booted,
                            disabled=dict(off_list),
                            notes=tuple(notes), failed_runtimes=frozenset(failed))
 
@@ -670,6 +722,21 @@ def _with_run_facts(found, text: str):
     try:
         return dataclasses.replace(found, rc=rc, verdict=verdict,
                                    duration_sec=duration, at=stamp)
+    except TypeError:
+        return found
+
+
+def _with_cause(found, output: str):
+    """The finding with the cause its run's output named, or unchanged."""
+    import dataclasses
+
+    from engine import cause as cause_mod
+
+    line = cause_mod.extract(output or "")
+    if not line or not dataclasses.is_dataclass(found):
+        return found
+    try:
+        return dataclasses.replace(found, cause=line)
     except TypeError:
         return found
 
@@ -1098,7 +1165,7 @@ def _restarted_since(w, newest, now, running, text="") -> bool:
 
 
 def _trace_findings(w, text, stamp, now, finding, appointment=None, booted=None,
-                    switched_off=False, running=None):
+                    switched_off=False, running=None, output=""):
     """What the run itself wrote, read back. Empty when nobody asked."""
     from datetime import datetime, timezone
 
@@ -1133,7 +1200,7 @@ def _trace_findings(w, text, stamp, now, finding, appointment=None, booted=None,
             f"trace at {newest[0].isoformat()}",
             "read the unit's log for that run before provisioning anything again",
             source="machine")
-        out.append(_with_run_facts(said, text or ""))
+        out.append(_with_cause(_with_run_facts(said, text or ""), output))
 
     if "missing" not in wants:
         return out
@@ -1372,7 +1439,8 @@ def classify(workloads: Sequence, host_obs: HostObservation,
                     hint=hint, source=source, appointment=appointment_name),
                 appointment=mine_appointment, booted=booted,
                 switched_off=switched_off,
-                running=getattr(unit, "running", None)))
+                running=getattr(unit, "running", None),
+                output=(getattr(host_obs, "outputs", None) or {}).get(key, "")))
 
         # ONCE per declaration, after the units, and deliberately NOT inside the
         # loop above. An outdated declaration is a fact about the FILE, the same

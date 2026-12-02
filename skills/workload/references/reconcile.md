@@ -60,6 +60,21 @@ ever carry it. A gate in front of a state the gate's own vocabulary cannot name
 is a permanent blind spot. `grant_orphaned` is already opt-in through another
 field: it exists only where `placement.privacy_grants` is declared.
 
+**A failed run says why, when its output did.** Besides the traces, reconcile
+reads the last 40 lines of each run's output (`<state_dir>/<id>.out`, which the
+guard overwrites per run) and `engine/cause.py` picks the one line that names
+the cause: the last line with an error word, never an echo of the exit code,
+the exception line of a traceback, timestamps and colours stripped, secrets
+redacted, at most 200 characters. It travels on the finding as `cause`, and
+the message carries it in the title (`title_one_cause`) and on the run's line
+(`line_cause`). A cause common enough to be recognised (an expired Claude
+login, a GitHub login that is refused, an unreachable network) is said in
+plain words from `notify_text.causes`, which an instance can override in its
+own language; any other cause is quoted as the run wrote it. An output that
+cannot be read costs nothing but the cause. A run that writes its errors only
+to a log file of its own leaves the output empty, so a wrapper should send
+its error lines to stderr as well.
+
 `unknown` never wakes anybody, and it counts as neither a hit nor a recovery.
 The reconcile driving this reaches its hosts over ssh, so one closed laptop lid
 produces `unknown` for every run on every host at once.

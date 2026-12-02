@@ -45,6 +45,10 @@ class Finding:
     verdict: str = ""
     duration_sec: int | None = None
     at: str = ""
+    #: The line of the run's own output that says why it failed (engine/cause.py),
+    #: or empty where the output named nothing or could not be read. Raw, as the
+    #: run wrote it (secrets redacted); the notifier decides how to say it.
+    cause: str = ""
 
     @property
     def state_value(self) -> str:

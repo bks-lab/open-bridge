@@ -376,6 +376,9 @@ RECOVERED_PREFIX = "recovered: "
 #: the message said so.
 TEXT_DEFAULTS = {
     "title_one": "{title}: {problem}",
+    #: One run whose output named why it failed (engine/cause.py).
+    "title_one_cause": "{title}: {problem}. Cause: {cause}",
+    "line_cause": "\n  cause: {cause}",
     "title_many_failed": "{n} runs failed",
     "title_many": "{n} runs need attention",
     "line": "{name}: {problem}{when}{after}",
@@ -397,6 +400,14 @@ TEXT_DEFAULTS = {
     #: Repair sentence per problem key (see `problems`), used when the
     #: declaration has no `reconcile.hint`. Empty: the finding's own sentence.
     "todos": {},
+    #: Plain words for a cause common enough to be recognised (engine/cause.py
+    #: KNOWN). A cause not listed here is quoted as the run wrote it.
+    "causes": {
+        "claude_login": "the Claude login on this machine has expired, "
+                        "sign in again (claude auth login)",
+        "github_auth": "the GitHub login is not accepted, sign in again (gh auth login)",
+        "network": "the network or the remote host could not be reached",
+    },
     "problems": {
         "timed_out": "run cut off, time limit exceeded",
         "killed": "run killed",
@@ -421,9 +432,10 @@ def texts(cfg) -> dict:
     merged = dict(TEXT_DEFAULTS)
     merged["problems"] = dict(TEXT_DEFAULTS["problems"])
     merged["todos"] = dict(TEXT_DEFAULTS["todos"])
+    merged["causes"] = dict(TEXT_DEFAULTS["causes"])
     if isinstance(raw, Mapping):
         for key, value in raw.items():
-            if key in ("problems", "todos") and isinstance(value, Mapping):
+            if key in ("problems", "todos", "causes") and isinstance(value, Mapping):
                 merged[key].update({str(k): str(v) for k, v in value.items()})
             elif value is not None:
                 merged[str(key)] = value
@@ -451,6 +463,16 @@ def problem(finding, text) -> str:
     phrase = phrases.get(key) or phrases.get("other", "{state}")
     state = getattr(getattr(finding, "state", None), "value", "") or "unknown"
     return phrase.format(rc=getattr(finding, "rc", None), state=state)
+
+
+def cause_words(finding, text) -> str:
+    """How the cause the run's output named is said: plain words if known, else as written."""
+    from engine import cause as cause_mod
+
+    line = str(getattr(finding, "cause", "") or "")
+    if not line:
+        return ""
+    return (text.get("causes") or {}).get(cause_mod.known(line)) or line
 
 
 def moment(stamp: str, tz: str, text) -> str:
@@ -497,7 +519,10 @@ def _has_run_facts(finding) -> bool:
 
 def said_of(finding, text) -> str:
     """What the line says about the trouble, kept for the all-clear."""
-    return problem(finding, text) if _has_run_facts(finding) else str(finding.detail)
+    if not _has_run_facts(finding):
+        return str(finding.detail)
+    said = cause_words(finding, text)
+    return f"{problem(finding, text)} ({said})" if said else problem(finding, text)
 
 
 def compose(entries, *, capped: bool = False, text=None):
@@ -533,8 +558,9 @@ def _compose(entries, *, capped: bool = False, text=None):
     first = entries[0]
     finding, workload, _bucket = first
     if len(entries) == 1:
-        what = text["title_one"].format(title=_name_of(finding, workload),
-                                        problem=problem(finding, text))
+        said = cause_words(finding, text)
+        what = text["title_one_cause" if said else "title_one"].format(
+            title=_name_of(finding, workload), problem=problem(finding, text), cause=said)
     else:
         all_failed = all(getattr(getattr(f, "state", None), "value", "") == "last_run_failed"
                          for f, _w, _b in entries)
@@ -557,6 +583,9 @@ def _compose(entries, *, capped: bool = False, text=None):
                 after=text["after"].format(minutes=minutes) if minutes >= 1 else "")
         else:
             line = text["line_plain"].format(name=name, detail=one.detail)
+        said = cause_words(one, text)
+        if said:
+            line += text["line_cause"].format(cause=said)
         if not shared:
             line += text["line_todo"].format(todo=own_todo)
         lines.append(line)

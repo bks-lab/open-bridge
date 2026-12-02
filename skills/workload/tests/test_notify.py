@@ -1058,3 +1058,58 @@ class AFailedRunMayWaitForTheNextOne(DispatchBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheCauseTravelsWithTheFailure(MachineGuard):
+    """A failed run whose output named a cause says it, in the title and the line.
+
+    2026-12-01: four runs in a row ended "run failed (exit 1)" because the CLI
+    they call had lost its login. The output said so in one line; the message
+    sent the reader off to find that line.
+    """
+
+    LOGIN = ("Failed to authenticate: this login reached its time limit and cannot be "
+             "renewed. Run `claude auth login` to sign in again")
+
+    def compose(self, *entries, text=None):
+        return notify.compose(list(entries), text=notify.texts(
+            SimpleNamespace(notify_text=text)))
+
+    def with_cause(self, line, **kw):
+        kw.setdefault("appointment", "")
+        kw.setdefault("rc", 1)
+        kw.setdefault("verdict", "failed")
+        return dataclasses.replace(failed(**kw), cause=line)
+
+    def test_a_known_cause_is_said_in_plain_words_in_the_title(self):
+        what, _where, _todo, detail = self.compose((self.with_cause(self.LOGIN), wl(), "failure"))
+        said = notify.TEXT_DEFAULTS["causes"]["claude_login"]
+        self.assertEqual(what, f"tool self update: run failed (exit 1). Cause: {said}")
+        self.assertIn(said, detail)
+
+    def test_the_words_for_a_known_cause_are_configurable(self):
+        what, *_ = self.compose((self.with_cause(self.LOGIN), wl(), "failure"),
+                                text={"causes": {"claude_login": "Claude-Anmeldung abgelaufen"},
+                                      "title_one_cause": "{title}: {problem}, Ursache: {cause}"})
+        self.assertEqual(what, "tool self update: run failed (exit 1), Ursache: Claude-Anmeldung abgelaufen")
+
+    def test_an_unknown_cause_is_quoted_as_the_run_wrote_it(self):
+        what, _where, _todo, detail = self.compose(
+            (self.with_cause("KeyError: 'token_url'"), wl(), "failure"))
+        self.assertEqual(what, "tool self update: run failed (exit 1). Cause: KeyError: 'token_url'")
+        self.assertIn("KeyError: 'token_url'", detail)
+
+    def test_without_a_cause_the_title_stays_as_it_was(self):
+        what, *_ = self.compose((self.with_cause(""), wl(), "failure"))
+        self.assertEqual(what, "tool self update: run failed (exit 1)")
+
+    def test_several_runs_each_carry_their_own_cause_on_their_line(self):
+        _what, _where, _todo, detail = self.compose(
+            (self.with_cause(self.LOGIN, wid="a"), wl("a", "Run A"), "failure"),
+            (self.with_cause("KeyError: 'x'", wid="b"), wl("b", "Run B"), "failure"))
+        self.assertIn(notify.TEXT_DEFAULTS["causes"]["claude_login"], detail)
+        self.assertIn("KeyError: 'x'", detail)
+
+    def test_the_all_clear_remembers_the_cause(self):
+        said = notify.said_of(self.with_cause("KeyError: 'x'"), notify.texts(None))
+        self.assertIn("KeyError: 'x'", said)
