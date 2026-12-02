@@ -10,6 +10,7 @@ import base64
 import datetime as dt
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -267,6 +268,55 @@ def test_jira_custom_jql_and_account_id(tmp_path):
     assert items["ACME-105"]["assigned_to_me"] is False
 
 
+def _jira_issue(key: str, status: str, category: str, assignee: dict | None = None) -> dict:
+    return {"key": key, "fields": {"summary": key, "status": {"name": status, "statusCategory": {"key": category}},
+                                   "issuetype": {"name": "Task"}, "assignee": assignee,
+                                   "updated": "2026-10-03T09:00:00.000+0000"}}
+
+
+def test_jira_done_category_wins_over_the_status_name_and_lookup_agrees(tmp_path):
+    """A status Jira files under done is finished work, whatever its name says. Linear, GitLab and GitHub
+    already let done win, and jira.lookup reads done from the category alone: collect must agree."""
+    root = make_root(tmp_path, {"jira-example": JIRA_ACCOUNT})
+    answer = {"issues": [_jira_issue("ACME-1", "Tested", "done"), _jira_issue("ACME-2", "Review complete", "done"),
+                         _jira_issue("ACME-3", "Blocked", "done")]}
+    section = {**JIRA_SECTION, "query": {"jql": "project = ACME"}}
+    items = by_id(run_section(root, section, http=FakeHttp(answer), secret=fake_secret(JIRA_REF)))
+    ctx = bf.Context(root, now=NOW, http=FakeHttp(answer), secret=fake_secret(JIRA_REF))
+    evidence = bf._providers().evidence("jira", ["ACME-1", "ACME-2", "ACME-3"], section, ctx)
+    for key in ("ACME-1", "ACME-2", "ACME-3"):
+        assert (items[key]["state"], items[key]["category"]) == ("done", "done"), key
+        assert evidence[key]["done"] is True, key
+
+
+def test_jira_test_marker_is_a_word_not_any_substring():
+    jira = bf._providers().get("jira")
+
+    def state(status: str) -> tuple:
+        row = jira.normalize(_jira_issue("ACME-1", status, "indeterminate"), base_url="https://x", mine=False)
+        return row["state"], row["category"]
+
+    for status in ("Awaiting attestation", "Latest build pending", "Contested"):
+        assert state(status) == ("in_progress", "open"), status
+    for status in ("In Test", "Testing", "Ready for testing", "QA Testing", "In QA", "QA"):
+        assert state(status) == ("review", "qa"), status
+
+
+def test_jira_account_id_matches_a_data_center_user_by_username():
+    """Data Center user objects carry name (the username) and key, no accountId: accountId is Cloud only."""
+    jira = bf._providers().get("jira")
+    raw = _jira_issue("OPS-7", "In Progress", "indeterminate",
+                      assignee={"name": "alice", "key": "JIRAUSER10100", "displayName": "Alice Example"})
+
+    def mine(account_id: str) -> bool:
+        return jira.normalize(raw, base_url="https://jira.example.com", mine=False, account_id=account_id)["assigned_to_me"]
+
+    assert mine("alice") is True
+    assert mine("bob") is False
+    cloud = _jira_issue("ACME-9", "In Progress", "indeterminate", assignee={"accountId": "acc-alice"})
+    assert jira.normalize(cloud, base_url="https://x", mine=False, account_id="acc-alice")["assigned_to_me"] is True
+
+
 def test_jira_bearer_and_api_v2(tmp_path):
     account = {"base_url": "https://jira.example.com", "token_ref": JIRA_REF, "auth": "bearer", "api_version": 2}
     root = make_root(tmp_path, {"jira-example": account})
@@ -316,6 +366,22 @@ def test_jira_unresolvable_secret_is_error_section(tmp_path):
     sec = run_section(root, JIRA_SECTION, http=FakeHttp(fixture("jira", "search.json")),
                       secret=fake_secret("keychain://other/ref"))
     assert sec["status"] == "error"
+
+
+def test_every_account_ref_on_a_tracker_page_resolves_when_copied(tmp_path):
+    """account_ref is a path from the Bridge root, not a bare id: an example a reader copies must find its file."""
+    refs = []
+    for page in sorted((ROOT / "trackers").glob("*.md")):
+        for m in re.finditer(r"^\s*#?\s*account_ref:\s*(\S+)", page.read_text(encoding="utf-8"), re.M):
+            if "<" not in m.group(1):                     # README's identity/accounts/<id>.yaml placeholder
+                refs.append((page.name, m.group(1)))
+    assert {name for name, _ in refs} >= {"jira.md", "linear.md"}
+    for n, (name, ref) in enumerate(refs):
+        root = make_root(tmp_path / str(n), {Path(ref).stem: {"base_url": "https://x", "token_ref": JIRA_REF}})
+        try:
+            bf.Context(root, now=NOW).account({"account_ref": ref})
+        except bf.SourceError as err:
+            pytest.fail(f"{name}: account_ref {ref} does not resolve ({err})")
 
 
 # ---------------------------------------------------------------- linear

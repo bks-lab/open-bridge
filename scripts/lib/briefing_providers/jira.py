@@ -13,7 +13,8 @@ account file (section.account_ref, identity/accounts/<id>.yaml):
   email        account email, required for Cloud basic auth
   auth         "bearer" for a Data Center personal access token (default: basic)
   api_version  3 (default, POST /rest/api/3/search/jql) or 2 (GET /rest/api/2/search)
-  account_id   your accountId, used to flag assigned_to_me for custom JQL
+  account_id   your accountId (Cloud) or username (Data Center, whose users carry no accountId),
+               used to flag assigned_to_me for custom JQL
 
 The token is passed to the HTTP call only; it appears in no result and no error.
 """
@@ -37,13 +38,15 @@ def _state(status: dict) -> tuple:
     low = name.lower()
     cat = (status.get("statusCategory") or {}).get("key")
     state = CATEGORY.get(cat, "new")
+    if state == "done":
+        return "done", "done"          # Jira's own category wins, as in lookup and the other adapters
     if "block" in low:
         return "blocked", "open"
     if "review" in low:
         return "review", "qa"
-    if "test" in low or "qa" in low.split() or low.startswith("qa"):
-        return "review", "qa"
-    return state, "done" if state == "done" else "open"
+    if re.search(r"\btest", low) or "qa" in low.split() or low.startswith("qa"):
+        return "review", "qa"          # a word starting with test: "Testing", not "attestation"
+    return state, "open"
 
 
 def normalize(raw: dict, *, base_url: str, mine: bool, account_id: str | None = None) -> dict:
@@ -51,8 +54,9 @@ def normalize(raw: dict, *, base_url: str, mine: bool, account_id: str | None = 
     status = f.get("status") or {}
     state, category = _state(status)
     who = f.get("assignee") or {}
-    if account_id and who.get("accountId"):
-        mine = mine or who["accountId"] == account_id
+    user = who.get("accountId") or who.get("name")   # accountId on Cloud, the username on Data Center
+    if account_id and user:
+        mine = mine or user == account_id
     key = raw.get("key")
     prio = f.get("priority")
     return {
