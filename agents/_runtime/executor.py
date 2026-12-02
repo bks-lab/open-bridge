@@ -298,19 +298,11 @@ class ClaudeAgentExecutor(AgentExecutor):
             )
             return
 
-        if len(user_text) > self._max_input_chars and request_kind == "request":
-            # A request nobody decided must not look completed to a waiting caller.
+        if len(user_text) > self._max_input_chars:
+            # The agent will not do it (A2A 1.0 §4.1.3: REJECTED), for a question as for a request: neither may
+            # look answered to a waiting caller. The hint is the status message, which every client shows.
             refused("too_long")
             await updater.reject(
-                message=updater.new_agent_message([new_text_part(
-                    self._msg["too_long"].format(n=len(user_text), max=self._max_input_chars)
-                )])
-            )
-            return
-
-        if len(user_text) > self._max_input_chars:
-            refused("too_long")
-            await updater.complete(
                 message=updater.new_agent_message([new_text_part(
                     self._msg["too_long"].format(n=len(user_text), max=self._max_input_chars)
                 )])

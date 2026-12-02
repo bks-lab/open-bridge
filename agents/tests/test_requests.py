@@ -376,6 +376,15 @@ def test_a_too_long_request_is_rejected_not_completed(make_client, tmp_path):
     assert _FakeApprover.requests == []
 
 
+def test_a_too_long_question_is_rejected_with_the_hint(make_client, tmp_path):
+    """A2A 1.0 §4.1.3: REJECTED is the agent deciding not to perform the task. An oversized question is not
+    answered, so it must not end COMPLETED; the hint stays the status message (testbridges matrix S2)."""
+    cfg = dataclasses.replace(_cfg(tmp_path), max_input_chars=20)
+    task = _run(make_client(cfg), text="x" * 50, kind=None)
+    assert task["status"]["state"] == "TASK_STATE_REJECTED"
+    assert "50 characters, max 20" in _text(task)
+
+
 def test_one_peer_cannot_flood_the_owner(make_client, tmp_path, monkeypatch):
     import _runtime.owner_requests as orq
     monkeypatch.setattr(orq, "MAX_OPEN_PER_PEER", 2)
