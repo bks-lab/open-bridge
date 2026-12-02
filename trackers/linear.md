@@ -30,7 +30,7 @@ sections:
     id: linear
     title: "Linear"
     provider: linear
-    account_ref: linear-example     # identity/accounts/linear-example.yaml
+    account_ref: identity/accounts/linear-example.yaml   # a path from the Bridge root
     query:
       team: ENG                     # optional: one team key, not a list
       limit: 50                     # default 50
