@@ -36,6 +36,15 @@ REQUEST_SKILLS = (
 )
 
 
+# A2A 1.0.1 §4.4.1: input and output modes are media types. "text" was this runtime's old shorthand; a config
+# that still says it advertises text/plain, the type the SDK's input-mode check compares against.
+TEXT = "text/plain"
+
+
+def media_types(modes) -> list[str]:
+    return [TEXT if m == "text" else m for m in modes]
+
+
 def build_agent_card(cfg: AgentConfig) -> AgentCard:
     skills = [
         AgentSkill(
@@ -43,8 +52,8 @@ def build_agent_card(cfg: AgentConfig) -> AgentCard:
             name=s.get("name", s["id"]),
             description=s.get("description", "").strip(),
             tags=s.get("tags", []),
-            input_modes=s.get("input_modes", ["text"]),
-            output_modes=s.get("output_modes", ["text"]),
+            input_modes=media_types(s.get("input_modes", [TEXT])),
+            output_modes=media_types(s.get("output_modes", [TEXT])),
             examples=s.get("examples", []),
         )
         for s in cfg.skills
@@ -54,7 +63,7 @@ def build_agent_card(cfg: AgentConfig) -> AgentCard:
         for sid, name, desc in REQUEST_SKILLS:
             if sid not in declared:
                 skills.append(AgentSkill(id=sid, name=name, description=desc, tags=["peer"],
-                                         input_modes=["text"], output_modes=["text"]))
+                                         input_modes=[TEXT], output_modes=[TEXT]))
 
     provider = None
     if cfg.provider:
@@ -87,7 +96,8 @@ def build_agent_card(cfg: AgentConfig) -> AgentCard:
         icon_url=cfg.icon_url,
         supported_interfaces=[
             AgentInterface(
-                url=f"{cfg.public_url}/",
+                # One trailing slash, also when public_url already ends with one (behind a broker).
+                url=f"{cfg.public_url.rstrip('/')}/",
                 protocol_binding=TransportProtocol.JSONRPC,
                 # Say which A2A version this interface speaks. Not optional in practice:
                 # with it absent the SDK's v0_3-compat layer serves the whole card in the
@@ -100,8 +110,8 @@ def build_agent_card(cfg: AgentConfig) -> AgentCard:
             )
         ],
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),
-        default_input_modes=["text"],
-        default_output_modes=["text"],
+        default_input_modes=[TEXT],
+        default_output_modes=[TEXT],
         skills=skills,
         security_schemes=security_schemes,
         security_requirements=security_requirements,

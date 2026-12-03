@@ -19,6 +19,8 @@ agent served 0.3 to the world. A peer reads the bytes; so do we.
 """
 from __future__ import annotations
 
+import dataclasses
+
 from a2a.utils import TransportProtocol
 from a2a.utils.constants import PROTOCOL_VERSION_CURRENT
 from starlette.testclient import TestClient
@@ -46,8 +48,9 @@ def test_card_has_all_v1_required_fields():
     card = build_agent_card(_cfg())
     assert card.name and card.description and card.version
     assert card.capabilities.streaming is True
-    assert card.default_input_modes == ["text"]
-    assert card.default_output_modes == ["text"]
+    # A2A 1.0.1 §4.4.1: input and output modes are media types (the spec's examples say "text/plain").
+    assert card.default_input_modes == ["text/plain"]
+    assert card.default_output_modes == ["text/plain"]
     # a2a-sdk 1.x cards are protobuf: skills is a repeated field, not a py list.
     assert len(card.skills) >= 1
 
@@ -130,3 +133,21 @@ def test_served_card_text_carries_no_yaml_folding_whitespace():
     assert card["description"] == card["description"].strip()
     for skill in card.get("skills", []):
         assert skill["description"] == skill["description"].strip()
+
+
+def test_every_mode_on_the_card_is_a_media_type():
+    """A skill configured with the old bare "text" still advertises text/plain."""
+    cfg = _cfg()
+    cfg = dataclasses.replace(cfg, skills=[{"id": "s", "input_modes": ["text"], "output_modes": ["text", "application/json"]}])
+    card = build_agent_card(cfg)
+    modes = list(card.default_input_modes) + list(card.default_output_modes)
+    for skill in card.skills:
+        modes += list(skill.input_modes) + list(skill.output_modes)
+    assert all("/" in m for m in modes), modes
+    assert list(card.skills[0].output_modes) == ["text/plain", "application/json"]
+
+
+def test_interface_url_has_one_trailing_slash_when_public_url_ends_with_one():
+    """public_url "https://broker/agents/x/" must not become ".../x//" on the card."""
+    cfg = dataclasses.replace(_cfg(), public_url="https://broker.example/agents/x/")
+    assert build_agent_card(cfg).supported_interfaces[0].url == "https://broker.example/agents/x/"

@@ -183,3 +183,16 @@ def test_genuine_internal_error_is_not_reported_as_a_version_error():
 
     assert _restore_a2a_error_code(payload) is False
     assert payload["error"]["code"] == -32603
+
+
+def test_a_part_with_a_media_type_outside_the_card_is_content_type_not_supported():
+    """A2A 1.0.1 §3.3.2 (TCK CORE-SEND-003): the card says text/plain, so another media type is -32005."""
+    client = TestClient(build_app(_memory_cfg()))
+    message = {"messageId": "m-1", "role": "ROLE_USER",
+               "parts": [{"raw": "dGNr", "mediaType": "application/x-unsupported-tck-type"}]}
+    response = client.post(
+        DEFAULT_RPC_URL,
+        json={"jsonrpc": "2.0", "id": "1", "method": "SendMessage", "params": {"message": message}},
+        headers={"A2A-Version": "1.0"},
+    )
+    assert response.json()["error"]["code"] == -32005
