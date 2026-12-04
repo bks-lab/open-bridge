@@ -29,6 +29,7 @@ import time
 import pytest
 
 from _runtime.runner import (
+    _SCOPED_WRITE_TOOLS,
     _DISALLOWED_TOOLS,
     _PRIVATE_DISALLOWED_TOOLS,
     SubprocessClaudeRunner,
@@ -448,20 +449,20 @@ def test_default_trust_is_public_argv_identical_to_explicit_public():
 def test_public_trust_argv_matches_pre_trust_shape():
     cmd = _runner(trust="public")._build_cmd("hi", stream=False)
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
-    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS
+    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS + "," + _SCOPED_WRITE_TOOLS
     assert "--resume" not in cmd
 
 
 def test_unknown_trust_value_falls_back_to_public_argv():
     cmd = _runner(trust="pivate")._build_cmd("hi", stream=False)  # typo, not "private"
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
-    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS
+    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS + "," + _SCOPED_WRITE_TOOLS
 
 
 def test_blank_trust_value_falls_back_to_public_argv():
     cmd = _runner(trust="")._build_cmd("hi", stream=False)
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
-    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS
+    assert cmd[cmd.index("--disallowedTools") + 1] == _DISALLOWED_TOOLS + "," + _SCOPED_WRITE_TOOLS
 
 
 def test_private_trust_widens_setting_sources():
