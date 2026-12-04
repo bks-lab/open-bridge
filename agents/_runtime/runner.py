@@ -196,6 +196,9 @@ class SubprocessClaudeRunner:
         # Fail-closed independently of config.py's own normalization: anything
         # other than the literal string "private" is treated as public here too.
         self._trust = "private" if trust == "private" else "public"
+        # A peer shares the public argv shape, except that its unscoped turn keeps
+        # acceptEdits until the owner decides otherwise (see _build_cmd).
+        self._peer = trust == "peer"
         self._timeout_message = timeout_message
         self._empty_message = empty_message
         self._spawn_error_message = spawn_error_message
@@ -215,8 +218,9 @@ class SubprocessClaudeRunner:
         """Assemble the ``claude -p`` argv shared by ``__call__`` and ``stream``.
 
         ``stream`` toggles NDJSON streaming (``stream-json`` + ``--verbose``) vs a
-        single buffered JSON document. ``acceptEdits`` stops interactive prompts so
-        the subprocess never hangs.
+        single buffered JSON document. ``acceptEdits`` (private, unscoped peer) and
+        ``default`` (public, scoped) both stop interactive prompts so the subprocess
+        never hangs.
 
         ``trust`` (set at construction) selects the argv shape: ``public`` (the
         default, and every argv below unless noted) loads ONLY project settings
@@ -254,10 +258,13 @@ class SubprocessClaudeRunner:
         sources = "" if scope is not None else ("user,project" if private else "project")
         denied = _PRIVATE_DISALLOWED_TOOLS if private else _DISALLOWED_TOOLS
         mode = "acceptEdits"
-        if scope is not None:
-            # Read-only for real: acceptEdits would accept writes inside the cwd, which
-            # is the peer's own folder, and a planted index.md would steer its later
-            # turns. ``default`` denies anything not allowed in -p.
+        # Read-only for real, for a scoped (per-peer) turn and for every public turn
+        # (any trust that is neither private nor peer falls back to public): acceptEdits
+        # would accept writes inside the cwd, which is the peer's own folder or the
+        # public grounding dir, and a planted file would steer later answers to everyone
+        # (UC-33). ``default`` denies anything not allowed in -p, so a public agent keeps
+        # exactly its allowed_tools. An unscoped peer turn keeps acceptEdits for now.
+        if scope is not None or (self._trust == "public" and not self._peer):
             denied = denied + "," + _SCOPED_WRITE_TOOLS
             mode = "default"
         cmd += [

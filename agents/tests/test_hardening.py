@@ -8,16 +8,19 @@ argv assembly is exercised.
 """
 from __future__ import annotations
 
-from _runtime.runner import _DISALLOWED_TOOLS, SubprocessClaudeRunner
+from _runtime.runner import _DISALLOWED_TOOLS, _SCOPED_WRITE_TOOLS, SubprocessClaudeRunner
+
+_WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
-def _runner():
+def _runner(**kw):
     return SubprocessClaudeRunner(
         binary="claude",
         model="sonnet",
         system_prompt="PERSONA",
         working_dir="/tmp",
         allowed_tools="Read,Glob,Grep",
+        **kw,
     )
 
 
@@ -41,4 +44,39 @@ def test_build_cmd_hardens_public_endpoint():
     assert "Bash(curl:*)" in deny and "Bash(security:*)" in deny
     # project-only settings — never widen via the host user's ~/.claude
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
+    # read-only for real: acceptEdits would accept writes inside the grounding dir
+    # (the cwd), so a visitor could plant text that steers later answers (UC-33).
+    assert cmd[cmd.index("--permission-mode") + 1] == "default"
+
+
+def test_public_turn_cannot_write():
+    cmd = _runner()._build_cmd("hello", stream=False)
+    denied = cmd[cmd.index("--disallowedTools") + 1].split(",")
+    for tool in _WRITE_TOOLS:
+        assert tool in denied, f"{tool} must be denied for a public agent"
+
+
+def test_public_turn_keeps_its_allowed_tools():
+    tools = "Read(//g/**),Bash(python3 /t/availability.py:*)"
+    cmd = SubprocessClaudeRunner(binary="claude", model="m", system_prompt="p",
+                                 working_dir="/g", allowed_tools=tools)._build_cmd("q", stream=False)
+    assert cmd[cmd.index("--allowedTools") + 1] == tools
+
+
+def test_unknown_trust_is_read_only_like_public():
+    cmd = _runner(trust="pivate")._build_cmd("hello", stream=False)
+    assert cmd[cmd.index("--permission-mode") + 1] == "default"
+
+
+def test_private_trust_keeps_accept_edits():
+    cmd = _runner(trust="private")._build_cmd("hello", stream=False)
+    assert cmd[cmd.index("--permission-mode") + 1] == "acceptEdits"
+    denied = cmd[cmd.index("--disallowedTools") + 1].split(",")
+    assert "Write" not in denied
+
+
+def test_unscoped_peer_turn_is_unchanged_until_decided():
+    # trust: peer without a per-peer folder keeps acceptEdits for now (UC-33,
+    # decision for peers pending); a scoped peer turn is read-only (test_access).
+    cmd = _runner(trust="peer")._build_cmd("hello", stream=False)
     assert cmd[cmd.index("--permission-mode") + 1] == "acceptEdits"
