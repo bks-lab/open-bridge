@@ -196,8 +196,8 @@ class SubprocessClaudeRunner:
         # Fail-closed independently of config.py's own normalization: anything
         # other than the literal string "private" is treated as public here too.
         self._trust = "private" if trust == "private" else "public"
-        # A peer shares the public argv shape, except that its unscoped turn keeps
-        # acceptEdits until the owner decides otherwise (see _build_cmd).
+        # A peer shares the public argv shape, but loads no project settings: its
+        # folder sits inside the instance repo (see _build_cmd).
         self._peer = trust == "peer"
         self._timeout_message = timeout_message
         self._empty_message = empty_message
@@ -218,8 +218,8 @@ class SubprocessClaudeRunner:
         """Assemble the ``claude -p`` argv shared by ``__call__`` and ``stream``.
 
         ``stream`` toggles NDJSON streaming (``stream-json`` + ``--verbose``) vs a
-        single buffered JSON document. ``acceptEdits`` (private, unscoped peer) and
-        ``default`` (public, scoped) both stop interactive prompts so the subprocess
+        single buffered JSON document. ``acceptEdits`` (private) and
+        ``default`` (public, peer, scoped) both stop interactive prompts so the subprocess
         never hangs.
 
         ``trust`` (set at construction) selects the argv shape: ``public`` (the
@@ -251,20 +251,23 @@ class SubprocessClaudeRunner:
             for extra in self._extra_read_dirs:
                 cmd += ["--add-dir", extra]
         private = self._trust == "private"
-        # A scoped (per-peer) turn runs with its cwd inside the instance repo; loading
-        # project settings there would pull in the repo's AGENTS.md chain and its tool
-        # allowlist. It loads nothing (`--setting-sources ""` loads no AGENTS.md
-        # either, verified 2026-10-30, so peer turns stay manual-free).
-        sources = "" if scope is not None else ("user,project" if private else "project")
+        # A peer turn, scoped or not, runs with its cwd inside the instance repo;
+        # loading project settings there would pull in the repo's AGENTS.md chain and
+        # its tool allowlist. It loads nothing (`--setting-sources ""` loads no
+        # AGENTS.md either, verified 2026-10-30, so peer turns stay manual-free).
+        if scope is not None or self._peer:
+            sources = ""
+        else:
+            sources = "user,project" if private else "project"
         denied = _PRIVATE_DISALLOWED_TOOLS if private else _DISALLOWED_TOOLS
         mode = "acceptEdits"
-        # Read-only for real, for a scoped (per-peer) turn and for every public turn
-        # (any trust that is neither private nor peer falls back to public): acceptEdits
-        # would accept writes inside the cwd, which is the peer's own folder or the
-        # public grounding dir, and a planted file would steer later answers to everyone
-        # (UC-33). ``default`` denies anything not allowed in -p, so a public agent keeps
-        # exactly its allowed_tools. An unscoped peer turn keeps acceptEdits for now.
-        if scope is not None or (self._trust == "public" and not self._peer):
+        # Read-only for real, for every turn that is not private (peer, scoped or not,
+        # and public, which is also where any unknown trust falls back): acceptEdits
+        # would accept writes inside the cwd, which is a peer's folder or the public
+        # grounding dir, and a planted file would steer later answers to everyone who
+        # may ask (UC-33). ``default`` denies anything not allowed in -p, so the agent
+        # keeps exactly its allowed_tools.
+        if not private:
             denied = denied + "," + _SCOPED_WRITE_TOOLS
             mode = "default"
         cmd += [

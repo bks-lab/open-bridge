@@ -108,7 +108,10 @@ curl -s localhost:8011/health
 - **Public-endpoint caps** — concurrency, input length; add a per-IP edge
   rate-limit at your CDN.
 - **Honest card** — advertise only capabilities that are real.
-- **Read-only-shell denylist (backstop)** — `acceptEdits` auto-allows shell the
+- **Read-only turns** — every turn that is not `private` runs with
+  `--permission-mode default` and the write tools denied, so nobody who may ask can
+  change the grounding dir; a peer turn also loads no project settings.
+- **Read-only-shell denylist (backstop)** — `acceptEdits` (private) auto-allows shell the
   engine classifies as read-only *independent of* `allowed_tools`, so the runtime
   also denies the known file-read/exfil/recon binaries. It is a backstop, never the
   control — the real read-confinement is the cwd above plus an OS sandbox.

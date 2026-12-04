@@ -75,8 +75,23 @@ def test_private_trust_keeps_accept_edits():
     assert "Write" not in denied
 
 
-def test_unscoped_peer_turn_is_unchanged_until_decided():
-    # trust: peer without a per-peer folder keeps acceptEdits for now (UC-33,
-    # decision for peers pending); a scoped peer turn is read-only (test_access).
+def test_unscoped_peer_turn_cannot_write():
+    # trust: peer without a per-peer folder is read-only like a scoped peer turn
+    # (UC-33): its cwd is the shared folder every allowed peer reads from.
     cmd = _runner(trust="peer")._build_cmd("hello", stream=False)
-    assert cmd[cmd.index("--permission-mode") + 1] == "acceptEdits"
+    assert cmd[cmd.index("--permission-mode") + 1] == "default"
+    denied = cmd[cmd.index("--disallowedTools") + 1].split(",")
+    for tool in _WRITE_TOOLS:
+        assert tool in denied
+
+
+def test_unscoped_peer_turn_loads_no_project_settings():
+    # The peer's folder sits inside the instance repo; project settings would pull
+    # in the repo's AGENTS.md chain and its tool allowlist, as for a scoped turn.
+    cmd = _runner(trust="peer")._build_cmd("hello", stream=False)
+    assert cmd[cmd.index("--setting-sources") + 1] == ""
+
+
+def test_public_turn_still_loads_project_settings():
+    cmd = _runner(trust="public")._build_cmd("hello", stream=False)
+    assert cmd[cmd.index("--setting-sources") + 1] == "project"

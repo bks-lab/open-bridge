@@ -217,7 +217,9 @@ The default is `Read,Glob,Grep`; an intake CLI is added explicitly, e.g.
 
 ### The read-only-shell denylist (backstop)
 
-There is a structural gap in the permission layer. The runner launches with
+A public or peer agent runs with `--permission-mode default` and the write tools
+(`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) denied, so a visitor cannot plant a file
+in the grounding dir that would steer later answers. A `private` agent keeps
 `--permission-mode acceptEdits` so a headless `-p` agent never hangs on an interactive
 prompt — but `acceptEdits` **auto-allows any shell command the engine classifies as
 read-only, independent of `allowed_tools`**. A prompt-injected visitor could otherwise
