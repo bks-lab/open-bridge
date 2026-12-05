@@ -64,6 +64,7 @@ CHECKS: list[tuple[str, list[str]]] = [
     ("check-inline-scripts.py", ["scripts/check-inline-scripts.py"]),
     ("check-kernel.py", ["scripts/check-kernel.py"]),
     ("check-object-grammar.py", ["scripts/check-object-grammar.py"]),
+    ("check-powershell-encoding.py", ["scripts/check-powershell-encoding.py"]),
     ("check-reachability.py", ["scripts/check-reachability.py"]),
     ("check-reachability.py --surface subagent", ["scripts/check-reachability.py", "--surface", "subagent"]),
     ("check-secret-grammar.py", ["scripts/check-secret-grammar.py"]),
