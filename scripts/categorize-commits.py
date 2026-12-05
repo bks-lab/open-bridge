@@ -897,6 +897,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
     "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
+    "scripts/tests/test_a2a_brokers_schema.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which
