@@ -59,19 +59,34 @@ TASK_FRAME = {
 }
 
 
+def source_prefix(argv: list[str], sources: frozenset | tuple) -> int | None:
+    """How many items after the interpreter belong to a source: its script and the arguments it is always
+    called with (a broker's `--broker <name>`); None when argv starts no source. A source is the absolute
+    script path, or (path, args) for one that carries arguments (runner.source_entry)."""
+    for entry in sources:
+        path, args = (entry, ()) if isinstance(entry, str) else (entry[0], tuple(entry[1]))
+        if argv[1] == path and tuple(argv[2:2 + len(args)]) == args:
+            return 1 + len(args)
+    return None
+
+
 def argv_ok(argv: list[str], python: str, script: str, sources: frozenset | tuple = ()) -> bool:
     """The two shapes the runner lets through for a2a.py: ask (optionally in a context) and get; for a
-    script of cockpit.a2a_sources also `peers --json` and `card --json <peer>`."""
+    source (a script of cockpit.a2a_sources, or a broker's client with `--broker <name>` in front) also
+    `peers --json` and `card --json <peer>`."""
     if len(argv) < 4 or argv[0] != python:
         return False
-    rest = argv[2:]
-    if argv[1] in sources:
+    taken = source_prefix(argv, sources)
+    if taken is not None:
+        rest = argv[1 + taken:]
         if rest == ["peers", "--json"]:
             return True
         if rest[:2] == ["card", "--json"]:
             return len(rest) == 3 and bool(PEER_RE.match(rest[2]))
     elif argv[1] != script:
         return False
+    else:
+        rest = argv[2:]
     if rest[:1] == ["get"]:
         return len(rest) == 4 and rest[1] == "--json" and bool(PEER_RE.match(rest[2])) and bool(TASK_RE.match(rest[3]))
     if rest[:4] != ["ask", "--json", "--wait", WAIT]:
@@ -150,7 +165,7 @@ class Agents:
         self.fetch = fetch
         self.lock = threading.Lock()
         self.cards: dict[str, dict] = {}
-        self.source_peers: dict[str, dict] = {}     # id: {source, script, summary, owner}, from cockpit.a2a_sources
+        self.source_peers: dict[str, dict] = {}     # id: {source, script, args, environment, summary, owner}
         self.sources_at = 0.0
         self.refreshing = False
         self.convs: dict[str, dict] = {}
@@ -196,8 +211,8 @@ class Agents:
             with self.lock:
                 old = {k: v for k, v in self.source_peers.items() if v["source"] == src["name"]}
             try:
-                run = self.app.run([self.app.runner.python, self.app.runner.source_script(src["script"]), "peers", "--json"],
-                                   CARD_TIMEOUT * 2)
+                run = self.app.run([self.app.runner.python, self.app.runner.source_script(src["script"]),
+                                    *src.get("args", ()), "peers", "--json"], CARD_TIMEOUT * 2)
                 data = last_json(run.out)
                 listed = data.get("peers") if isinstance(data, dict) else None
                 if not isinstance(listed, list):
@@ -209,7 +224,8 @@ class Agents:
             for p in listed:
                 pid = p.get("id") if isinstance(p, dict) else None
                 if isinstance(pid, str) and PEER_RE.match(pid) and pid not in found:
-                    found[pid] = {"source": src["name"], "script": src["script"],
+                    found[pid] = {"source": src["name"], "script": src["script"], "args": tuple(src.get("args", ())),
+                                  "environment": src.get("environment"),
                                   "summary": str(p.get("summary") or "")[:300], "owner": str(p.get("owner") or "")[:80]}
         with self.lock:
             self.source_peers, self.sources_at = found, time.time()
@@ -273,6 +289,8 @@ class Agents:
                 "needs_token": peer.get("auth") == "bearer" or bool(peer.get("script")),
                 # the source a peer comes from (cockpit.a2a_sources), None for a peer file
                 "via": peer.get("source") if peer.get("script") else None,
+                # a broker's environment (infra/a2a-brokers/: prod, test, dev), so a test answer never reads as real
+                "environment": peer.get("environment") if peer.get("script") else None,
                 "usage": {"allowed": [str(x) for x in usage.get("allowed") or []][:6],
                           "human_gate": str(usage.get("human_gate") or "") or None},
                 "card": cached.get("card") or None, "card_error": cached.get("error"),
@@ -347,7 +365,7 @@ class Agents:
     def argv_for(self, peer: dict | None, *rest: str) -> list[str]:
         """a2a.py for a peer file, the source's script for a source peer."""
         if isinstance(peer, dict) and peer.get("script"):
-            return [self.app.runner.python, self.app.runner.source_script(peer["script"]), *rest]
+            return [self.app.runner.python, self.app.runner.source_script(peer["script"]), *peer.get("args", ()), *rest]
         return [self.app.runner.python, self.app.runner.script(SCRIPT), *rest]
 
     def start(self, peer: str, text: str, mode: str = "question", conv: str | None = None) -> str:

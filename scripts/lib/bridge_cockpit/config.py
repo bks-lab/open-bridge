@@ -178,8 +178,9 @@ class WebConfig:
     # the root (work.meetings.home_dir)
     transcripts: Path | None = None
     meetings: str = wf.MEETINGS_DIR
-    # further sources of A2A peers beside infra/a2a-peers/ (cockpit.a2a_sources, agents.py): ({name, script}, ...),
-    # each script a skill's own that lists its peers, reads their cards and asks them in a fixed JSON contract
+    # further sources of A2A peers beside infra/a2a-peers/ (agents.py): cockpit.a2a_sources ({name, script}, ...) and
+    # each broker of infra/a2a-brokers/ ({name, script, args: ("--broker", name), environment}, ...); each script a
+    # skill's own that lists its peers, reads their cards and asks them in a fixed JSON contract
     a2a_sources: tuple = ()
     # the click origin log (cockpit.usage.clicks, store.append_clicks): which control was used from which place,
     # never what it was about, kept in usage.jsonl for scripts/cockpit-usage.py; on unless switched off
@@ -627,6 +628,66 @@ def a2a_sources_of(value: Any, root: Path | None) -> tuple[tuple, list[str]]:
     return tuple(out), warnings
 
 
+A2A_BROKERS_DIR = Path("infra") / "a2a-brokers"
+A2A_BROKER_ENVS = ("prod", "test", "dev")
+MAX_A2A_BROKERS = 8
+
+
+def a2a_brokers_of(root: Path | None, taken: set | frozenset = frozenset()) -> tuple[tuple, list[str]]:
+    """Every broker of infra/a2a-brokers/ as a source ({name, script, args, environment}, ...) in name order:
+    its `client` called with `--broker <name>` (docs/a2a-brokers.md), and a warning for each file left out: not
+    a mapping, a name that is no slug or not the filename, a client that is not skills/<skill>/scripts/<name>.py
+    or does not exist under `root`, a name a cockpit.a2a_sources entry already uses (`taken`), more than
+    MAX_A2A_BROKERS. The schema (scripts/validate-bridge.py) refuses the same and more in CI; this keeps a
+    broken file from reaching the runner at all."""
+    if root is None:
+        return (), []
+    folder = Path(root) / A2A_BROKERS_DIR
+    if not folder.is_dir():
+        return (), []
+    out, warnings = [], []
+    for path in sorted(folder.glob("*.yaml")):
+        if path.name.startswith("_"):
+            continue
+        at = f"{A2A_BROKERS_DIR.as_posix()}/{path.name}"
+        try:
+            entry = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as exc:
+            warnings.append(f"{at}: not readable ({type(exc).__name__}); ignored")
+            continue
+        if not isinstance(entry, dict):
+            warnings.append(f"{at}: must be a mapping, got {_show(entry)}; ignored")
+            continue
+        name, client = entry.get("name"), entry.get("client")
+        if not isinstance(name, str) or not A2A_SOURCE_NAME_RE.fullmatch(name) or name != path.stem:
+            warnings.append(f"{at}: name {_show(name)} is no short lower-case name or not the filename; ignored")
+            continue
+        if name in taken:
+            warnings.append(f"{at}: cockpit.a2a_sources already has a source {name}; the broker is ignored")
+            continue
+        if not isinstance(client, str) or not A2A_SOURCE_SCRIPT_RE.fullmatch(client):
+            warnings.append(f"{at}: client {_show(client)} is not skills/<skill>/scripts/<name>.py; ignored")
+            continue
+        if not (Path(root) / client).is_file():
+            warnings.append(f"{at}: client {_show(client)} does not exist; ignored")
+            continue
+        if len(out) >= MAX_A2A_BROKERS:
+            warnings.append(f"{at}: more than {MAX_A2A_BROKERS} brokers; ignored")
+            continue
+        env = entry.get("environment")
+        out.append({"name": name, "script": client, "args": ("--broker", name),
+                    "environment": env if env in A2A_BROKER_ENVS else "prod"})
+    return tuple(out), warnings
+
+
+def a2a_peer_sources(value: Any, root: Path | None) -> tuple[tuple, list[str]]:
+    """The sources the agents page asks for peers: cockpit.a2a_sources first, then every broker of
+    infra/a2a-brokers/; the warnings are the brokers' (check_block names the block's own)."""
+    sources = a2a_sources_of(value, root)[0]
+    brokers, warnings = a2a_brokers_of(root, {s["name"] for s in sources})
+    return sources + brokers, warnings
+
+
 def work_views_of(value: Any) -> tuple[tuple, list[str]]:
     """cockpit.work_views as the views kept, in WORK_VIEWS order, and a warning for each word left out or added:
     an unknown word is dropped, files is always kept (added when missing), not a list or nothing left gives all"""
@@ -865,6 +926,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
         return v.strip()[:cap] if isinstance(v, str) and v.strip() else None
 
     work_views = work_views_of(w.get("work_views"))[0]
+    peer_sources, broker_warnings = a2a_peer_sources(w.get("a2a_sources"), root)
     work_view = w["work_view"] if w.get("work_view") in WORK_VIEWS else "due"
     flow = flow_of(w.get("flow"))
     # a view the list leaves out opens Work through where it is kept and on (a Bridge that switched the other views
@@ -885,11 +947,11 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     focus_to_files=w.get("focus_to_files") is True,
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
-                    a2a_sources=a2a_sources_of(w.get("a2a_sources"), root)[0],
+                    a2a_sources=peer_sources,
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,
                     chat_layout=w.get("chat_layout") if w.get("chat_layout") in CHAT_LAYOUTS else "classic",
                     chat_keep_hours=max(0, w["chat_keep_hours"]) if _is_number(w.get("chat_keep_hours")) else 24,
                     usage_clicks=_dict(w.get("usage")).get("clicks") is not False, served_access=served_access, served_ask=served_ask)
-    return replace(cfg, config_warnings=check_block(raw.get("cockpit"), cfg))
+    return replace(cfg, config_warnings=check_block(raw.get("cockpit"), cfg) + tuple(broker_warnings))

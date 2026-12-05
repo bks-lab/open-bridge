@@ -199,7 +199,7 @@ PERSONAL_PATTERNS = [
 # member Bridge keeps the upstream palette; an undeclared one stays `user`.
 _CLUSTER_WRAPPER_RE = re.compile(
     r"^(?:identity/(?:personas|mandants|accounts|contracts|designs)"
-    r"|infra/(?:channels|remotes|secret-stores|a2a-peers)"
+    r"|infra/(?:channels|remotes|secret-stores|a2a-peers|a2a-brokers)"
     r"|workflow/(?:briefings|contexts|projects))/"
     r"(?!_(?:schema|template))"
     r"[^/]+\.(?:yaml|md)$"

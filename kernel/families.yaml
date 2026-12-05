@@ -26,6 +26,9 @@ families:
   guide: [docs/personas.md]
 - path: identity/vehicles/
   read_when: 'a vehicle the user owns or leases: plate, VIN, the persona that bears it'
+- path: infra/a2a-brokers/
+  read_when: a broker or relay that peers are reached through, more than one possible (prod, test); never a raw secret, references only
+  guide: [docs/a2a-brokers.md]
 - path: infra/a2a-peers/
   read_when: 'an A2A agent this Bridge may ask: card, auth, token reference'
   skill: a2a
