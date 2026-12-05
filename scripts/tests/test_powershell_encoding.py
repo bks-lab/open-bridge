@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Contract for scripts/check-powershell-encoding.py."""
 
 from __future__ import annotations
