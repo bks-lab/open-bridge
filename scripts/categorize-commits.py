@@ -974,7 +974,7 @@ VERIFIED_CORE = frozenset({
 # `.gitignore` and `.bridge-origin` are deliberately absent: they are inverted per
 # tier (USER_PATTERNS, test_inverted_root_files_never_ship).
 ROOT_CORE = frozenset({
-    ".gitattributes", ".pre-commit-config.yaml",
+    ".editorconfig", ".gitattributes", ".pre-commit-config.yaml",
     ".yamllint.yml", "ACKNOWLEDGMENTS.md", "AGENTS.md", "AUTHORS", "CHANGELOG.md",
     "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DESIGN.md", "GEMINI.md", "LICENSE",
     "README.md", "ROADMAP.md", "SECURITY.md", "SETUP.md", "SUPPORT.md",
