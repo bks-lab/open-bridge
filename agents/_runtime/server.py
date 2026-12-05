@@ -44,7 +44,7 @@ from .journal import RefusalGate, open_journal, trace_id_from_headers
 from .otlp_logging import current_status as logging_status
 from .otlp_logging import setup_otlp_logging, setup_transcript_logging
 from .otlp_logging import transcript_status
-from .runner import SubprocessClaudeRunner
+from .runner import ScriptedRunner, SubprocessClaudeRunner
 from .task_store import SqliteTaskStore
 
 logger = logging.getLogger(__name__)
@@ -99,7 +99,8 @@ def _with_spec_error_codes(route: Route) -> Route:
 
 def build_app(cfg: AgentConfig) -> Starlette:
     """Wire executor → request handler → routes → Starlette app for ``cfg``."""
-    runner = SubprocessClaudeRunner(
+    # runner.mode script: fixed replies from a YAML file, no claude -p (reproducible test runs).
+    runner = ScriptedRunner.from_file(cfg.runner.script) if cfg.runner.mode == "script" else SubprocessClaudeRunner(
         binary=cfg.binary,
         model=cfg.model,
         system_prompt=cfg.system_prompt,
@@ -142,7 +143,10 @@ def build_app(cfg: AgentConfig) -> Starlette:
         task_store=task_store,
         busy_retry_after_s=cfg.busy_retry_after_s,
         slot_wait_timeout_s=cfg.slot_wait_timeout_s,
+        refusal_markers=cfg.refusal_markers,
     )
+    if cfg.runner.mode == "script":
+        logger.warning("runner: '%s' answers from the script %s, not from a model", cfg.instance, cfg.runner.script)
     agent_card = build_agent_card(cfg)
 
     request_handler = DefaultRequestHandler(
@@ -198,8 +202,10 @@ def build_app(cfg: AgentConfig) -> Starlette:
 
     routes = [
         *rpc_routes,
-        *create_agent_card_routes(agent_card),  # /.well-known/agent-card.json
-        *create_agent_card_routes(agent_card, card_url=LEGACY_AGENT_CARD_PATH),
+        # Cache-Control (spec SHOULD) from card_cache_control; the SDK adds the ETag and 304.
+        *create_agent_card_routes(agent_card, cache_control=cfg.card_cache_control or None),
+        *create_agent_card_routes(agent_card, card_url=LEGACY_AGENT_CARD_PATH,
+                                  cache_control=cfg.card_cache_control or None),
         Route("/health", health_endpoint, methods=["GET"]),
     ]
 

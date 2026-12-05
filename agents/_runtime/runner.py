@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+from pathlib import Path
 from typing import AsyncIterator
 
 logger = logging.getLogger(__name__)
@@ -443,6 +444,114 @@ class SubprocessClaudeRunner:
         if not answer_yielded:
             fallback = "\n".join(text_fallback).strip()
             yield {"kind": "answer", "text": fallback or self._empty_message}
+
+
+class ScriptError(ValueError):
+    """A runner script that cannot be used; the message names the rule and the key."""
+
+
+_SCRIPT_KEYS = frozenset({"match", "text", "state", "reply", "artifacts", "delay_s"})
+_SCRIPT_STATES = ("completed", "input-required", "auth-required", "failed")
+_MAX_DELAY_S = 60.0
+
+
+def _check_rule(rule, where: str, *, needs_match: bool) -> dict:
+    if not isinstance(rule, dict):
+        raise ScriptError(f"{where}: a mapping (match, text, state, reply, artifacts, delay_s)")
+    unknown = sorted(set(rule) - _SCRIPT_KEYS)
+    if unknown:
+        raise ScriptError(f"{where}: unknown key(s) {', '.join(unknown)}; a script holds replies, never secrets")
+    if needs_match and not (isinstance(rule.get("match"), str) and rule["match"].strip()):
+        raise ScriptError(f"{where}: match (text the question contains) is missing")
+    state = rule.get("state", "completed")
+    if state not in _SCRIPT_STATES:
+        raise ScriptError(f"{where}: state must be one of {', '.join(_SCRIPT_STATES)}, not {state!r}")
+    reply = rule.get("reply", "task")
+    if reply not in ("task", "message"):
+        raise ScriptError(f"{where}: reply is task or message, not {reply!r}")
+    if reply == "message" and (state != "completed" or rule.get("artifacts")):
+        raise ScriptError(f"{where}: reply message is a final answer: no state, no artifacts")
+    if not isinstance(rule.get("text", ""), str):
+        raise ScriptError(f"{where}: text must be a string")
+    delay = rule.get("delay_s", 0)
+    if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not 0 <= delay <= _MAX_DELAY_S:
+        raise ScriptError(f"{where}: delay_s must be between 0 and {_MAX_DELAY_S:.0f} seconds")
+    artifacts = rule.get("artifacts") or []
+    if not isinstance(artifacts, list) or not all(
+            isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"].strip()
+            and isinstance(a.get("text"), str) for a in artifacts):
+        raise ScriptError(f"{where}: artifacts is a list of {{name, text}}")
+    return {"match": str(rule.get("match", "")).strip().lower(), "text": rule.get("text", ""),
+            "state": state, "reply": reply, "delay_s": float(delay),
+            "artifacts": [{"name": a["name"].strip(), "text": a["text"]} for a in artifacts]}
+
+
+class ScriptedRunner:
+    """Answer from a script instead of ``claude -p`` (``runner.mode: script``).
+
+    The first rule whose ``match`` occurs in the question (case-insensitive) answers;
+    ``default`` answers the rest (``OK`` when there is none). Deterministic, so the
+    official test suite and the testbed matrix get the same answer every run. A rule can
+    end the task ``input-required`` or ``auth-required`` (the answer then carries the
+    ``⟦state:…⟧`` line the executor reads, as a model answer would), fail it, add named
+    artifacts, wait ``delay_s`` (for cancel tests) or come back as a direct Message.
+    """
+
+    takes_question = True
+
+    def __init__(self, rules: list[dict], default: dict) -> None:
+        self._rules = rules
+        self._default = default
+
+    @classmethod
+    def from_file(cls, path) -> "ScriptedRunner":
+        import yaml  # noqa: PLC0415, only script mode needs it here
+        try:
+            data = yaml.safe_load(Path(path).read_text("utf-8")) or {}
+        except (OSError, yaml.YAMLError) as exc:
+            raise ScriptError(f"runner script {path}: unreadable ({type(exc).__name__})") from exc
+        if not isinstance(data, dict):
+            raise ScriptError(f"runner script {path}: a mapping with rules and default")
+        rules = data.get("rules") or []
+        if not isinstance(rules, list):
+            raise ScriptError("rules: a list")
+        checked = [_check_rule(r, f"rules[{i}]", needs_match=True) for i, r in enumerate(rules)]
+        default = _check_rule(data.get("default") or {"text": "OK"}, "default", needs_match=False)
+        return cls(checked, default)
+
+    @property
+    def failure_messages(self) -> frozenset[str]:
+        return frozenset()
+
+    def _rule_for(self, question: str) -> dict:
+        q = (question or "").lower()
+        return next((r for r in self._rules if r["match"] in q), self._default)
+
+    def direct_reply(self, question: str) -> str | None:
+        """The text of a direct Message reply, or None when the answer is a task."""
+        rule = self._rule_for(question)
+        return rule["text"] if rule["reply"] == "message" else None
+
+    async def _answer(self, rule: dict) -> str:
+        if rule["delay_s"]:
+            await asyncio.sleep(rule["delay_s"])
+        if rule["state"] == "failed":
+            raise ClaudeRunError(rule["text"] or "scripted failure")
+        if rule["state"] in ("input-required", "auth-required"):
+            return f"{rule['text']}\n⟦state:{rule['state']}⟧".lstrip("\n")
+        return rule["text"]
+
+    async def __call__(self, prompt, *, context_id=None, resume_session_id=None, scope=None,
+                       question: str | None = None) -> str:
+        return await self._answer(self._rule_for(question if question is not None else prompt))
+
+    async def stream(self, prompt, *, context_id=None, resume_session_id=None, scope=None,
+                     question: str | None = None) -> AsyncIterator[dict]:
+        rule = self._rule_for(question if question is not None else prompt)
+        text = await self._answer(rule)
+        for art in rule["artifacts"]:
+            yield {"kind": "artifact", "name": art["name"], "text": art["text"]}
+        yield {"kind": "answer", "text": text}
 
 
 # ---------------------------------------------------------------------------

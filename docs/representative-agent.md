@@ -1,7 +1,7 @@
 ---
 summary: "How to stand up a representative agent — a persistent, addressable A2A endpoint that fronts one persona to the outside world, safely, on any bridge."
 type: doc
-last_updated: 2026-10-16
+last_updated: 2026-12-05
 related:
   - ../agents/README.md
 ---
@@ -192,6 +192,31 @@ with a 1.x `A2A-Version` header produces, which is additionally given the same t
 
 The final answer is delivered both as a durable Task **artifact** and in the completed
 status message, so a widget that reads either surface renders one bubble.
+
+**Interrupted states.** An answer whose last line is `⟦state:input-required⟧` or
+`⟦state:auth-required⟧` does not complete the task: it stops in
+`TASK_STATE_INPUT_REQUIRED` or `TASK_STATE_AUTH_REQUIRED` (spec 1.0.1) with the rest
+of the answer as the status message, and the caller continues it with a message
+carrying the same `taskId`. The line never reaches the caller; prose that merely
+mentions it stays. With owner approval on, no model text leaves before a decision,
+so the fixed `messages.auth_required` / `messages.input_required` text goes out
+instead. The system prompt decides when the model writes such a line (for example
+when an instance tool needs the caller's own login).
+
+**Card cache.** The card is served with `Cache-Control` (`card_cache_control`,
+default `public, max-age=300`, `""` for none) and an `ETag`; `If-None-Match` gets a 304.
+
+**Scripted runner.** `runner: {mode: script, script: script.yaml}` answers from fixed
+rules instead of `claude -p`: a plain answer, extra named artifacts, a direct Message
+(`reply: message`, no task), `input-required`, `auth-required`, `failed`, and a
+`delay_s` for cancel tests. It exists so the official A2A test suite and the testbed
+matrix run reproducibly against the real runtime; it is never a persona. The script is
+checked at start (unknown keys stop it, so nothing like a token ends up in it).
+
+**Topic refusals.** `refusal_marker` names the first words of the fixed refusal
+sentence the system prompt prescribes. An answer that opens with it is journaled as
+`refused` with `cause: topic` (ids only, never the wording), so the owner can be told
+which peer was refused and when (docs/a2a-journal.md).
 
 ## 4. The safety model
 
