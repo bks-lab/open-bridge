@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+﻿# SPDX-License-Identifier: MIT
 # Bridge — post-clone setup (Windows PowerShell)
 #
 # Ensures every supported AI agent can auto-discover the repo's skills by
