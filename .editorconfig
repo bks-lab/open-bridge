@@ -1,0 +1,5 @@
+# Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page,
+# so a non-ASCII character can break it. Keep the UTF-8 BOM on save.
+# scripts/check-powershell-encoding.py enforces the same rule in CI.
+[*.ps1]
+charset = utf-8-bom
