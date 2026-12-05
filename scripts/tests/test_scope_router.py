@@ -554,6 +554,15 @@ def test_inverted_root_files_never_ship(path: str):
 
 
 # ---------------------------------------------------------------------------
+# Shared root-level CORE configuration. `.editorconfig` applies to every
+# PowerShell script in the shipped repository and must travel with it.
+# ---------------------------------------------------------------------------
+def test_editorconfig_stays_core():
+    """Shared editor configuration must ship with the upstream repository."""
+    assert tier(".editorconfig") == "core"
+
+
+# ---------------------------------------------------------------------------
 # Quoted paths. git quotes any path with a non-ASCII byte (core.quotePath
 # defaults to true), and the leading `"` breaks the `^` anchor of EVERY pattern
 # at once — so an umlaut in a filename silently routes it to core.
