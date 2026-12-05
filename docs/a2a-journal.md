@@ -1,7 +1,7 @@
 ---
 summary: "The A2A journal: the record of A2A traffic each Bridge keeps, one event per line without wording, written before a send and by the agent runtime on receipt. Detail levels per owner and peer, the event list, the one query (Overview, Exchange view, Health) and the cockpit tab that draws it."
 type: guide
-last_updated: 2026-11-29
+last_updated: 2026-12-05
 related:
   - ../skills/a2a/scripts/a2a_journal.py
   - ../skills/a2a/scripts/a2a.py
@@ -108,7 +108,7 @@ shape (a list where a mapping belongs) degrades to the defaults with a warning.
 | `poll_failed` | out | states | reading the task again (a poll, `get`) broke or was refused after it was accepted, with the same error classes; the row then waits on `me` |
 | `state` | both | states | an A2A state changed (a poll, `get`, or the runtime's own update) |
 | `received` | in | states | a message reached an agent of this Bridge |
-| `refused` | in | states | refused before any work; `cause`: `auth`, `busy`, `empty`, `too_long`, `requests_off`, `no_folder`. A refusal at the auth edge has no A2A id: it carries a `ref` of its own, and at most one such line per source and minute is written, with `count` the refusals it stands for |
+| `refused` | in | states | refused, before any work except `topic`; `cause`: `auth`, `busy`, `empty`, `too_long`, `requests_off`, `no_folder`, or `topic` (the model answered with the instance's fixed refusal sentence, `refusal_marker` in agent.yaml; written after the turn, the task itself completes with that sentence). A refusal at the auth edge has no A2A id: it carries a `ref` of its own, and at most one such line per source and minute is written, with `count` the refusals it stands for |
 | `approval_requested`, `approval_decided` | in | states | an answer or a topic waits for the owner, and the decision (`verdict`, `auto`) |
 | `turn_started`, `turn_finished` | in | steps | a model run: `turn`, `model`, `outcome`, `duration_ms`, `tokens` when reported |
 | `seen`, `step` | both | states, steps | reserved for the next writers |

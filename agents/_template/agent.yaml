@@ -154,6 +154,35 @@ task_store:
   path: state/tasks.sqlite
   keep_days: 30
 
+# Cache-Control of the agent card (spec 1.0.1 SHOULD). The ETag and a 304 on
+# If-None-Match come with it. "" sends no Cache-Control at all.
+card_cache_control: "public, max-age=300"
+
+# Optional: the start of the fixed refusal sentence your system prompt makes the
+# model use when a question is out of bounds. An answer opening with it is written
+# to the A2A journal as `refused` with `cause: topic` (never the wording), so the
+# owner's notifier can report refusals. One string or a list.
+# refusal_marker: "<First words of your refusal sentence>"
+
+# Optional: what answers a turn. mode claude (default) runs claude -p. mode script
+# answers from a YAML file of fixed replies, for reproducible test runs (official
+# test suite, testbed matrix); never for a real persona. Path relative to this
+# folder. A script holds reply texts only, never a secret.
+# runner:
+#   mode: script
+#   script: script.yaml
+#
+# script.yaml: the first rule whose `match` occurs in the question answers.
+#   rules:
+#     - {match: "ping", text: "pong"}
+#     - {match: "report", text: "Attached.", artifacts: [{name: report, text: "..."}]}
+#     - {match: "need login", state: auth-required, text: "Sign in first."}
+#     - {match: "which one", state: input-required, text: "Which one?"}
+#     - {match: "direct", reply: message, text: "A direct Message, no task."}
+#     - {match: "break", state: failed, text: "scripted failure"}
+#     - {match: "slow", delay_s: 20, text: "late"}
+#   default: {text: "OK"}
+
 cors_origins:
   - "https://<your-site>"
 cors_dev_origins:
@@ -162,6 +191,8 @@ cors_dev_origins:
 # Optional: override the runtime status strings (CORE defaults are English).
 # messages:
 #   working: "One moment…"
+#   auth_required: "This needs credentials you have to provide first."
+#   input_required: "Please add what is missing to go on."
 #   busy: "Lots of requests right now — please try again in a few seconds."
 
 skills:

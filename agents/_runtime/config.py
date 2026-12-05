@@ -93,6 +93,55 @@ def compose_inline_grounding(
     return system_prompt + _INLINE_GROUNDING_HEADER + "\n" + "\n\n".join(blocks)
 
 
+RUNNER_MODES = ("claude", "script")
+DEFAULT_CARD_CACHE_CONTROL = "public, max-age=300"
+
+
+@dataclass(frozen=True)
+class RunnerConfig:
+    """What answers a turn. ``claude`` (default): ``claude -p``. ``script``: fixed
+    replies from a YAML file (``_runtime/runner.py`` ScriptedRunner), so a test suite
+    gets the same answer every run. ``script`` is an absolute path once parsed."""
+
+    mode: str = "claude"
+    script: str = ""
+
+
+def parse_runner(instance: str, spec, *, inst_dir: Path | None) -> RunnerConfig:
+    """Read the ``runner:`` block. A wrong mode or a missing script stops the start."""
+    if spec is None:
+        return RunnerConfig()
+    if not isinstance(spec, dict):
+        raise ValueError(f"agent '{instance}': runner: must be a mapping (mode, script)")
+    mode = str(spec.get("mode", "claude")).strip().lower()
+    if mode not in RUNNER_MODES:
+        raise ValueError(f"agent '{instance}': runner.mode must be one of {', '.join(RUNNER_MODES)}, not {mode!r}")
+    if mode == "claude":
+        return RunnerConfig()
+    raw = str(spec.get("script") or "").strip()
+    if not raw:
+        raise ValueError(f"agent '{instance}': runner.mode script needs runner.script (a YAML file)")
+    path = Path(os.path.expanduser(raw))
+    if not path.is_absolute():
+        path = (inst_dir or AGENTS_DIR / instance) / path
+    path = path.resolve()
+    if not path.is_file():
+        raise ValueError(f"agent '{instance}': runner.script not found: {path}")
+    return RunnerConfig(mode="script", script=str(path))
+
+
+def parse_refusal_markers(value) -> tuple[str, ...]:
+    """``refusal_marker``: one string or a list. An answer starting with one of them is
+    the model's fixed refusal sentence, journaled as ``refused`` with ``cause: topic``."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError("refusal_marker: a string or a list of strings")
+    return tuple(v.strip() for v in value if v.strip())
+
+
 @dataclass
 class AgentConfig:
     instance: str                 # folder name under agents/
@@ -138,6 +187,12 @@ class AgentConfig:
     # How long a turn may wait for a free claude -p slot before it is shed (0 = shed at once).
     slot_wait_timeout_s: float = 0.0
     allow_non_loopback: bool = False
+    # What answers a turn (claude -p, or a script for reproducible test runs).
+    runner: RunnerConfig = field(default_factory=RunnerConfig)
+    # Start of the model's fixed refusal sentence(s); a match is journaled as a topic refusal.
+    refusal_markers: tuple[str, ...] = ()
+    # Cache-Control of the agent card (spec SHOULD); "" sends none. The ETag is always sent.
+    card_cache_control: str = DEFAULT_CARD_CACHE_CONTROL
 
 
 _ON_VALUES = frozenset({"1", "true", "yes", "on"})
@@ -398,6 +453,9 @@ def load_agent_config(instance: str, *, environment: str | None = None) -> Agent
         busy_retry_after_s=float(spec.get("busy_retry_after_s", 5.0)),
         slot_wait_timeout_s=float(spec.get("slot_wait_timeout_s", 0.0)),
         allow_non_loopback=allow_non_loopback,
+        runner=parse_runner(instance, spec.get("runner"), inst_dir=inst_dir),
+        refusal_markers=parse_refusal_markers(spec.get("refusal_marker")),
+        card_cache_control=str(spec.get("card_cache_control", DEFAULT_CARD_CACHE_CONTROL) or "").strip(),
     )
 
 

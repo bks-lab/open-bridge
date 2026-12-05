@@ -26,6 +26,7 @@ from a2a.helpers import (
     get_message_text,
     new_task,
     new_task_from_user_message,
+    new_text_message,
     new_text_part,
 )
 from a2a.server.agent_execution import AgentExecutor, RequestContext
@@ -65,6 +66,18 @@ DEFAULT_MESSAGES = {
     "access_waiting": "This needs a topic the owner opens on request; waiting for the owner.",
     "access_rejected": "The owner did not open this topic.",
     "access_failed": "Opening the topic failed; nothing was sent.",
+    "auth_required": "This needs credentials you have to provide first.",
+    "input_required": "Please add what is missing to go on.",
+}
+
+# A trailing line that interrupts the task (spec 1.0.1 TASK_STATE_INPUT_REQUIRED,
+# TASK_STATE_AUTH_REQUIRED) instead of completing it. Written by the model when its
+# prompt says so, or by the script runner. Like the ui and access lines it never
+# reaches the caller; only a whole trailing line counts, prose mentioning it stays.
+_STATE_LINE_RE = re.compile(r"^`?⟦\s*state:\s*([a-z-]+)\s*⟧`?$")
+_INTERRUPT_STATES = {
+    "input-required": TaskState.TASK_STATE_INPUT_REQUIRED,
+    "auth-required": TaskState.TASK_STATE_AUTH_REQUIRED,
 }
 
 # Role labels folded into the prompt transcript (kept ascii/neutral).
@@ -183,8 +196,12 @@ class ClaudeAgentExecutor(AgentExecutor):
         slot_wait_timeout_s: float = 0.0,
         journal=None,
         model: str | None = None,
+        refusal_markers: tuple[str, ...] = (),
     ) -> None:
         self._runner = runner
+        # Starts of the model's fixed refusal sentence (agent.yaml refusal_marker): an
+        # answer that opens with one is journaled as ``refused`` with ``cause: topic``.
+        self._refusal_markers = tuple(m for m in refusal_markers if m)
         # The A2A journal (see _runtime/journal.py): ids, states and, at level steps, turns.
         self._journal = journal if journal is not None else NullJournal()
         self._model = model
@@ -257,6 +274,24 @@ class ClaudeAgentExecutor(AgentExecutor):
             # them must be refused, not answered as a question.
             request_kind, request_subject = request_of(
                 getattr(context.message, "metadata", None))
+
+        # A direct Message instead of a task (spec 1.0.1 §3.1.1), only from a runner
+        # that knows its answer before the turn: the script runner. Never for a
+        # continued task, a request or an overlong text.
+        direct = getattr(self._runner, "direct_reply", None)
+        if (direct is not None and context.current_task is None and context.message is not None
+                and user_text and not request_kind and len(user_text) <= self._max_input_chars):
+            text = direct(user_text)
+            if text is not None:
+                cid = context.context_id or getattr(context.message, "context_id", "") or str(uuid.uuid4())
+                jdirect = {"peer": _peer_of(context), "task_id": None, "context_id": cid,
+                           "trace_id": trace_id_of_context(context)}
+                self._journal.record("received", kind="question", subject=None,
+                                     message_id=getattr(context.message, "message_id", None) or None,
+                                     content=user_text, **jdirect)
+                await event_queue.enqueue_event(new_text_message(text, context_id=cid, role=Role.ROLE_AGENT))
+                self._journal.record("state", state="completed", content=text, **jdirect)
+                return
 
         # a2a-sdk 1.x: enqueue the Task BEFORE any status update.
         task = context.current_task
@@ -406,6 +441,9 @@ class ClaudeAgentExecutor(AgentExecutor):
         # A scope is only passed when there is one, so a runner without the keyword
         # (an older instance runner, a test fake) keeps working.
         scope_kw = {"scope": scope} if scope is not None else {}
+        # The script runner answers the question itself, not the folded transcript.
+        if getattr(self._runner, "takes_question", False):
+            scope_kw["question"] = user_text
         held = self._approver is not None
         await updater.start_work(
             message=updater.new_agent_message([new_text_part(self._msg["working"])])
@@ -450,6 +488,7 @@ class ClaudeAgentExecutor(AgentExecutor):
         )
 
         answer = ""
+        extra_artifacts: list[dict] = []
         # One stable artifact id for the whole turn: incremental ``delta`` snapshots and
         # the final answer all UPDATE the same artifact, so the widget renders one bubble
         # that grows as the answer streams (instead of nothing until the end).
@@ -496,6 +535,11 @@ class ClaudeAgentExecutor(AgentExecutor):
                         # Token counts, when the backend reports them (runner.usage_of).
                         usage = {k: evt[k] for k in ("tokens", "input_tokens", "output_tokens")
                                  if isinstance(evt.get(k), int)}
+                    elif kind == "artifact":
+                        # A named artifact beside the answer (script runner). Sent with the
+                        # answer, after any approval, never before.
+                        extra_artifacts.append({"name": evt.get("name") or "artifact",
+                                                "text": evt.get("text", "")})
                     elif kind == "answer":
                         answer = evt.get("text", "")
             else:
@@ -541,6 +585,7 @@ class ClaudeAgentExecutor(AgentExecutor):
             answer, topic = split_access_directive(answer)
             if self._grants is None:
                 topic = None
+        answer, interrupt = self._split_state_directive(answer)
 
         duration_ms = int((time.monotonic() - started) * 1000)
         logger.info(
@@ -556,6 +601,10 @@ class ClaudeAgentExecutor(AgentExecutor):
         )
         self._journal.record("turn_finished", turn=turn, outcome="ok", model=self._model,
                              duration_ms=duration_ms, **usage, **jfields)
+        if self._is_topic_refusal(answer):
+            # The model refused by its fixed sentence: the owner's notifier can tell
+            # that from an answer. The wording stays out of the event.
+            self._journal.record("refused", cause="topic", **jfields)
         transcript.info(
             "answer",
             extra={
@@ -566,6 +615,17 @@ class ClaudeAgentExecutor(AgentExecutor):
                 "duration_ms": duration_ms,
             },
         )
+
+        if interrupt is not None:
+            # The task waits for the caller (more input, or credentials it must supply
+            # first), it is not done. Held for approval, no model text leaves: the fixed
+            # text goes out instead. The next message on this task continues it.
+            key = "auth_required" if interrupt == "auth-required" else "input_required"
+            shown = answer if (answer and not held) else self._msg[key]
+            self._remember(hkey, user_text, shown)
+            state = _INTERRUPT_STATES[interrupt]
+            await updater.update_status(state, message=updater.new_agent_message([new_text_part(shown)]))
+            return
 
         notice = None
         if topic is not None:
@@ -590,6 +650,8 @@ class ClaudeAgentExecutor(AgentExecutor):
             await updater.add_artifact(
                 [new_text_part(answer)], artifact_id=answer_artifact_id, name="answer"
             )
+            for extra in extra_artifacts:
+                await updater.add_artifact([new_text_part(extra["text"])], name=extra["name"])
             await updater.complete(
                 message=updater.new_agent_message([new_text_part(answer)])
             )
@@ -956,6 +1018,32 @@ class ClaudeAgentExecutor(AgentExecutor):
                 lines.pop()
                 return "\n".join(lines).rstrip()
         return text
+
+    @staticmethod
+    def _split_state_directive(text: str) -> tuple[str, str | None]:
+        """Remove a trailing ``⟦state:…⟧`` line; return the rest and the state it names.
+
+        Only the last non-empty line counts, so prose that mentions the brackets stays.
+        A line naming an unknown state is removed and yields no state: it never reaches
+        the caller and changes nothing.
+        """
+        if not text:
+            return text, None
+        lines = text.rstrip().splitlines()
+        m = _STATE_LINE_RE.match(lines[-1].strip()) if lines else None
+        if not m:
+            return text, None
+        rest = "\n".join(lines[:-1]).rstrip()
+        state = m.group(1)
+        return rest, (state if state in _INTERRUPT_STATES else None)
+
+    def _is_topic_refusal(self, answer: str) -> bool:
+        """True when the answer opens with a configured refusal marker (quote marks and
+        a leading ``>`` aside, since a model sometimes quotes its fixed sentence)."""
+        if not self._refusal_markers or not answer:
+            return False
+        head = answer.lstrip().lstrip(">").lstrip().lstrip("\"„“»*_").lstrip()
+        return any(head.startswith(m) for m in self._refusal_markers)
 
     def _remember(self, cid: str, user_text: str, answer: str) -> None:
         turns = self._history.setdefault(cid, [])
