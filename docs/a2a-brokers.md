@@ -52,10 +52,10 @@ peers: [sam-a, sam-b]            # whom this Bridge may ask there
 | `scope` | yes | `user`, or `org` when an org overlay ships the file; never `core`, an entry names an identity |
 | `url` | yes | the broker's origin without a path; https, loopback http only for a broker on this machine |
 | `client` | yes | the script that speaks this broker, `skills/<skill>/scripts/<name>.py` ([the client contract](#the-client-contract)) |
-| `bridge` | yes | this Bridge's own name at the broker, the asker the others see |
+| `bridge` | no | this Bridge's own name at the broker, the asker the others see; a shared entry leaves it out and the client derives it |
 | `environment` | no | `prod` (default), `test` or `dev`; shown beside every peer of a broker that is not `prod` |
-| `credentials` | no | this Bridge's identity at the broker as secret references; the client names the keys it reads |
-| `peers` | no | the peers this Bridge may ask through the broker |
+| `credentials` | no | this Bridge's identity at the broker as secret references; the client names the keys it reads; a shared entry leaves it out |
+| `peers` | no | the peers this Bridge may ask through the broker: a name, or `{id, summary, owner}` to label it |
 | `options` | no | settings only the client reads (a mode, a timeout); CORE passes them on unread |
 | `summary`, `owner`, `network` | no | for people: what it is, who runs it, tailnet or public |
 
@@ -66,6 +66,37 @@ outside `skills/` or an unknown key fails there, not at the first question
 ([rules/secret-placement.md](../rules/secret-placement.md)). The file's tier is
 its `scope:` ([extension-model.md](extension-model.md#scope-model)); undeclared
 it stays local.
+
+## A broker the organisation shares
+
+An org overlay may ship a broker file (`scope: org`) to every member, for
+example the organisation's test broker with its test systems. Such an entry
+holds only what is the same for everyone and leaves out `bridge` and
+`credentials`:
+
+```yaml
+# infra/a2a-brokers/team-test.yaml, shipped by the org overlay
+name: team-test
+scope: org
+summary: "The team's test broker. Every peer here is a test system, never a person's real Bridge."
+url: "https://a2a-test.example.org"
+client: skills/team-a2a/scripts/team_broker.py
+environment: test
+peers:
+  - {id: sam-a, summary: "Test system of Sam (testfeld, machine one)"}
+  - {id: sam-b, summary: "Test system of Sam (testfeld, machine one)"}
+options:
+  bridge_suffix: test            # client-specific: how it derives each member's name
+```
+
+The client derives each member's own name and identity references, by a rule it
+documents (the BKS client, for one, appends `options.bridge_suffix` to the
+member's own Bridge name). A member who wants something else writes `bridge`
+and `credentials` into the file of the same name in their own Bridge; the
+overlay's three-way merge keeps that local change. The labels in `peers` reach
+the cockpit as each peer's summary, and `environment: test` puts the badge
+"test" beside every one of them, so a member sees at a glance that these are
+test systems.
 
 ## The client contract
 
@@ -87,6 +118,9 @@ A client:
   there, so `--broker` can never point it at an address nobody declared;
 - resolves `credentials` through `skills/secrets` itself, never prints a value
   and sends it only to the file's `url`;
+- when the file leaves out `bridge` or `credentials`, derives them by a
+  documented rule, and never so that another broker's identity is used;
+- lists each peer with the `summary` and `owner` the file gives it;
 - may keep supporting its older single-broker setting when `--broker` is left
   out, so existing Bridges keep working while they move to files.
 

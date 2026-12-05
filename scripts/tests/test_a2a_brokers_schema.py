@@ -58,7 +58,7 @@ def test_the_template_is_a_valid_entry():
     assert errors(entry) == []
 
 
-@pytest.mark.parametrize("missing", ["name", "scope", "url", "client", "bridge"])
+@pytest.mark.parametrize("missing", ["name", "scope", "url", "client"])
 def test_the_fields_a_client_cannot_work_without_are_required(missing):
     entry = good()
     del entry[missing]
@@ -85,6 +85,15 @@ def test_only_https_or_loopback_http():
 def test_the_client_is_a_skill_script_and_nothing_else():
     for bad in ("scripts/x.py", "skills/../x.py", "/usr/bin/python3", "skills/a/scripts/x.sh"):
         assert errors(good(client=bad)), bad
+
+
+def test_a_shared_entry_leaves_out_the_identity_and_labels_its_peers():
+    # an org overlay ships what is the same for everyone; each member's client derives its own name and identity
+    shared = {k: v for k, v in good(scope="org").items() if k not in ("bridge", "credentials")}
+    shared["peers"] = [{"id": "sam-a", "summary": "Test bridge of Sam"}, "sam-b"]
+    assert errors(shared) == []
+    assert errors({**shared, "peers": [{"summary": "no id"}]})
+    assert errors({**shared, "peers": [{"id": "sam-a", "token": "x"}]})
 
 
 def test_scope_is_never_core():

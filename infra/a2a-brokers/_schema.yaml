@@ -14,7 +14,7 @@ description: |
   Bridge's name there, references to its identity, and the peers it may ask there.
 
 type: object
-required: [name, scope, url, client, bridge]
+required: [name, scope, url, client]
 additionalProperties: false
 
 properties:
@@ -42,7 +42,10 @@ properties:
   bridge:
     type: string
     pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-    description: "This Bridge's own name at the broker (the asker the broker sees)."
+    description: |
+      This Bridge's own name at the broker (the asker the broker sees). Left out in an
+      entry an org overlay shares with everyone: the client derives each member's name
+      then (docs/a2a-brokers.md#a-broker-the-organisation-shares).
   environment:
     enum: [prod, test, dev]
     default: prod
@@ -51,16 +54,31 @@ properties:
     type: object
     description: |
       This Bridge's identity at the broker, as secret REFERENCES, never values. The
-      client names the keys it reads (for example client_id and client_secret).
+      client names the keys it reads (for example client_id and client_secret). Left
+      out in a shared entry, like `bridge`.
     additionalProperties:
       type: string
       pattern: "^(keychain|env|azure-keyvault|1password|keepass|vault|file)://\\S+$"
   peers:
     type: array
-    description: "The peers this Bridge may ask through this broker, by their name there."
+    description: |
+      The peers this Bridge may ask through this broker, by their name there: a bare
+      name, or a mapping with a summary that labels it (for example as a test system).
     items:
-      type: string
-      pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+      oneOf:
+        - type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+        - type: object
+          required: [id]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+            summary:
+              type: string
+            owner:
+              type: string
     uniqueItems: true
   options:
     type: object

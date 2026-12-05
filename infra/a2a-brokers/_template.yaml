@@ -11,11 +11,12 @@ scope: user                      # user for your own; org when an overlay ships 
 summary: "<one line: whose broker this is and what it is for>"
 url: "https://a2a.example.org"   # the broker's origin, no path
 client: skills/example-a2a/scripts/example_broker.py   # speaks the broker: <client> --broker <name> peers|card|ask|get
-bridge: example-bridge           # this Bridge's own name at the broker
+bridge: example-bridge           # this Bridge's own name at the broker (an org-shared entry leaves it out)
 environment: prod                # prod | test | dev, shown beside each peer
 credentials:                     # references only; the client says which keys it reads
   client_id: "keychain://example-a2a/example-bridge-client-id"
   client_secret: "keychain://example-a2a/example-bridge-client-secret"
-peers: []                        # the peers you may ask there, by their name at the broker
+peers:                           # whom you may ask there: a name, or {id, summary} to label it
+  - {id: example-peer, summary: "<whose bridge, what for>"}
 network: public                  # tailnet | public, informational
 owner: "<person or team that runs the broker>"
