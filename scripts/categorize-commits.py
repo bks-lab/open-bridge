@@ -547,9 +547,11 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     # mutation battery.
     "scripts/check-secret-grammar.py",
     "scripts/check-object-grammar.py",
+    "scripts/check-powershell-encoding.py",
     "scripts/check-secret-patterns.py",
     "scripts/tests/test_secret_grammar.py",
     "scripts/tests/test_object_grammar.py",
+    "scripts/tests/test_powershell_encoding.py",
     "scripts/tests/test_secret_patterns.py",
     # Registered 2026-08-30 with the edge guard. validate.yml runs both.
     "scripts/check-edges.py",

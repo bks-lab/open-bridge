@@ -1,4 +1,4 @@
-# render-greeting.ps1 — Bridge greeting engine for Windows / PowerShell.
+﻿# render-greeting.ps1 — Bridge greeting engine for Windows / PowerShell.
 #
 # The Windows sibling of render-motd.sh. Same three-layer model:
 #   1. Engine (this file)        — generic, no instance literals. CORE.
