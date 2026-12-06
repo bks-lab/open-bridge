@@ -71,8 +71,8 @@ PROFILE_KEYS = {"schema_version", "scope", "id", "title", "for", "default", "off
 # what a profile never takes over from the one it extends: it is not that briefing, only built on it
 NOT_INHERITED = {"id", "title", "default", "offer_on", "extends", "_path"}
 SECTION_KEYS = {"kind", "id", "title", "max", "to_inbox", "provider", "query", "account_ref", "state_map",
-                "status", "contexts", "days", "path", "argv", "exclude_calendars", "info_calendars", "bucket",
-                "repos", "author", "all_branches", "summary", "report_ok", "covers", "kinds", "skip_kinds",
+                "status", "contexts", "days", "path", "argv", "exclude_calendars", "info_calendars", "own_calendars",
+                "bucket", "repos", "author", "all_branches", "summary", "report_ok", "covers", "kinds", "skip_kinds",
                 "deferred", "cache_minutes", "calendar_fallback_hours", "step_headings", "actions_argv", "event_steps", "prepare",
                 "row_steps", "default_steps", "link", "streams"}
 # A profile is committed and often shared: a value under one of these names is
@@ -602,7 +602,7 @@ def _section_types(s: dict) -> list:
         out.append("calendar_fallback_hours must be a number of hours, 0 or more")
     if "days" in s and not (isinstance(s["days"], int) and not isinstance(s["days"], bool) and s["days"] >= 0):
         out.append("days must be a whole number of days, 0 or more")
-    for key in ("contexts", "exclude_calendars", "info_calendars", "argv", "kinds", "skip_kinds"):
+    for key in ("contexts", "exclude_calendars", "info_calendars", "own_calendars", "argv", "kinds", "skip_kinds"):
         if key in s and not _is_str_list(s[key]):
             out.append(f"{key} must be a list of text")
     if "actions_argv" in s:
@@ -1405,12 +1405,16 @@ def _ics(section: dict, ctx: Context) -> list:
 
 
 def calendar_events(section: dict, ctx: Context) -> list:
-    """Events of one calendar section. An event of an `info_calendars` calendar (or one a
-    command marks `info: true`) carries `info: true`: shown, never a clash or a collision."""
+    """Events of one calendar section. An event of an `info_calendars` calendar, one of a calendar that is
+    not in `own_calendars` (when that list is set), or one a command marks `info: true` carries `info: true`:
+    shown, never a clash or a collision. An event that names no calendar is never made info by `own_calendars`."""
     events = _calendar_events(section, ctx)
     names = {str(c) for c in section.get("info_calendars") or []}
+    own = {str(c) for c in section.get("own_calendars") or []}
     for e in events:
-        if e.get("info") is True or (names and str(e.get("calendar")) in names):
+        calendar = e.get("calendar")
+        if e.get("info") is True or (names and str(calendar) in names) \
+                or (own and calendar not in (None, "") and str(calendar) not in own):
             e["info"] = True
         else:
             e.pop("info", None)
@@ -1853,8 +1857,10 @@ def _calendar_source(section: dict) -> dict | None:
         provider = "icalbuddy"
     if provider != "icalbuddy":
         return None
+    own = sorted(str(c) for c in section.get("own_calendars") or [])
     return {"provider": provider, "exclude": sorted(str(c) for c in section.get("exclude_calendars") or []),
-            "info": sorted(str(c) for c in section.get("info_calendars") or [])}
+            "info": sorted(str(c) for c in section.get("info_calendars") or []),
+            **({"own": own} if own else {})}   # no own list, no key: answers kept before `own_calendars` stay usable
 
 
 def _calendar_file(root: Path, profile: dict, section: dict) -> Path:

@@ -1513,6 +1513,97 @@ def test_command_calendar_passes_info_through_and_matches_calendar_names(tmp_pat
     assert {i["title"]: bool(i.get("info")) for i in items} == {"Weekly": False, "School play": True, "Swim": True}
 
 
+# `own_calendars` is the allow list: the calendars that are the reader's own. Every other calendar says what
+# someone else does, so its events are info, without naming each of them in `info_calendars`.
+
+ICAL_FOUR = ("Work:@@calendar@@\n2026-10-04 at 18:00 - 18:45\tWeekly\n"
+             "Family:@@calendar@@\n2026-10-04 at 18:05 - 19:05\tSchool play\n"
+             "Kids:@@calendar@@\n2026-10-04 at 18:10 - 18:50\tSwim\n"
+             "Personal:@@calendar@@\n2026-10-04 at 19:00 - 19:30\tDentist\n")
+
+
+def _info_of(root, section, run=None):
+    items = bf.collect(root, {"id": "p", "sections": [section]}, ctx(root, run))["sections"][0]["items"]
+    return {i["title"]: bool(i.get("info")) for i in items}
+
+
+def test_icalbuddy_own_calendars_makes_every_other_calendar_info(tmp_path):
+    root = bridge(tmp_path)
+    run = FakeRun({("icalBuddy",): ICAL_FOUR})
+    section = {"kind": "calendar", "provider": "icalbuddy", "own_calendars": ["Work", "Personal"]}
+    assert _info_of(root, section, run) == {"Weekly": False, "School play": True, "Swim": True, "Dentist": False}
+    assert len(run.calls) == 1      # still one call: the calendar line of -sc carries the name
+
+
+def test_icalbuddy_a_new_calendar_is_info_without_touching_the_profile(tmp_path):
+    root = bridge(tmp_path)
+    out = ICAL_FOUR + "Partner:@@calendar@@\n2026-10-04 at 20:00 - 21:00\tGym\n"
+    section = {"kind": "calendar", "provider": "icalbuddy", "own_calendars": ["Work"]}
+    assert _info_of(root, section, FakeRun({("icalBuddy",): out}))["Gym"] is True
+
+
+def test_own_calendars_empty_or_absent_changes_nothing(tmp_path):
+    root = bridge(tmp_path)
+    for extra in ({}, {"own_calendars": []}):
+        section = {"kind": "calendar", "provider": "icalbuddy", **extra}
+        assert not any(_info_of(root, section, FakeRun({("icalBuddy",): ICAL_FOUR})).values())
+
+
+def test_ics_own_calendars_makes_a_file_of_another_calendar_info(tmp_path):
+    root = bridge(tmp_path)
+    ics = tmp_path / "family.ics"
+    ics.write_text("BEGIN:VCALENDAR\nX-WR-CALNAME:Family\nBEGIN:VEVENT\nSUMMARY:School play\n"
+                   "DTSTART:20261004T180500\nDTEND:20261004T190500\nEND:VEVENT\nEND:VCALENDAR\n", encoding="utf-8")
+    section = {"kind": "calendar", "provider": "ics", "path": str(ics)}
+    assert _info_of(root, section | {"own_calendars": ["Work"]}) == {"School play": True}
+    assert _info_of(root, section | {"own_calendars": ["Family"]}) == {"School play": False}
+
+
+def test_own_calendars_leaves_an_event_without_a_calendar_name_alone(tmp_path):
+    # a command row that names no calendar: whose it is cannot be told, so it stays as it is today
+    root = bridge(tmp_path)
+    events = [{"title": "Weekly", "start": "2026-10-04T18:00", "end": "2026-10-04T18:45"},
+              {"title": "Swim", "start": "2026-10-04T18:10", "end": "2026-10-04T18:50", "calendar": "Kids"},
+              {"title": "Standup", "start": "2026-10-04T09:00", "end": "2026-10-04T09:30", "calendar": "Work"},
+              {"title": "Pickup", "start": "2026-10-04T15:00", "end": "2026-10-04T15:30", "info": True}]
+    run = FakeRun({("cal",): json.dumps(events)})
+    section = {"kind": "calendar", "provider": "command", "argv": ["cal"], "own_calendars": ["Work"]}
+    assert _info_of(root, section, run) == {"Weekly": False, "Swim": True, "Standup": False, "Pickup": True}
+
+
+def test_own_calendars_and_info_calendars_apply_together(tmp_path):
+    # an event in both lists is info; a calendar in neither list is info too, since it is not an own one
+    root = bridge(tmp_path)
+    run = FakeRun({("icalBuddy",): ICAL_FOUR})
+    section = {"kind": "calendar", "provider": "icalbuddy",
+               "own_calendars": ["Work", "Personal", "Family"], "info_calendars": ["Family", "Personal"]}
+    assert _info_of(root, section, run) == {"Weekly": False, "School play": True, "Swim": True, "Dentist": True}
+
+
+def test_advise_ignores_events_of_a_calendar_that_is_not_an_own_one(tmp_path):
+    root = bridge(tmp_path)
+    box = inbox.Inbox(root / "work" / "inbox", actor="t", clock=lambda: NOW)
+    box.add(source="t", kind="decision", summary="Call the vendor", due="2026-10-04T19:00")
+    run = FakeRun({("icalBuddy",): ICAL_BY_CALENDAR})
+    profile = {"id": "p", "sections": [{"kind": "advise"},
+                                       {"kind": "calendar", "provider": "icalbuddy", "own_calendars": ["Work"]}]}
+    advice = bf.collect(root, profile, ctx(root, run))["sections"][0]
+    assert not any(i.get("check") == "collision" for i in advice["items"]), advice
+
+
+def test_validate_own_calendars_is_a_list_of_text():
+    ok = {"schema_version": 1, "scope": "user", "id": "p",
+          "sections": [{"kind": "calendar", "own_calendars": ["Work"], "info_calendars": ["Family"]}]}
+    assert bf.profile_problems(ok, "p") == []
+    bad = {**ok, "sections": [{"kind": "calendar", "own_calendars": "Work"}]}
+    assert any("own_calendars" in p for p in bf.profile_problems(bad, "p"))
+    schema = yaml.safe_load((ROOT / "workflow" / "briefings" / "_schema.yaml").read_text(encoding="utf-8"))
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.validate(ok, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, schema)
+
+
 def test_advise_ignores_info_events_for_collisions(tmp_path):
     root = bridge(tmp_path)
     box = inbox.Inbox(root / "work" / "inbox", actor="t", clock=lambda: NOW)

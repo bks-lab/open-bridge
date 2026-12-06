@@ -98,7 +98,7 @@ only the cockpit shows (resources, token use) and its pages, while
 | `tasks` | `work/tasks/*/STATUS.md`, with `streams: true` `work/streams/*/STATUS.md` too | `status` (default doing, review), `contexts`, `streams`, `max` |
 | `activity` | `work/log.md` rows of the last days | `days` (default 7), `max` |
 | `commits` | commits per repository per day as a sparkline (`▁▃█▂`), busiest first, by local committer date (the date `--since` filters on, so a rebase or another time zone lands on the right day). Repositories without commits in the window are left out; one that cannot be read is named under housekeeping; reaching the time limit fails the section instead of hiding repositories | `days` (1 or more, default 7), `repos` (registered names or paths; default: every clone the ecosystem files register, plus this Bridge; a clone is `local_path`, else `local_root` + the repository name from `github:`, and a file without `local_root` uses the one in `ecosystem.yaml`; `${var}` from bridge-config `identity:`), `author` (`me` = each repository's git user.email), `all_branches` (every local branch) |
-| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `calendar_fallback_hours` (see Calendar access), `event_steps` and `prepare` (see Calendar steps) |
+| `calendar` | events in local time; also handed to `advise` for collisions. `ics` converts UTC and `TZID` times but lists a recurring event (RRULE) on its first date only: use `icalbuddy` or a `command` for recurring calendars | `provider` (auto, icalbuddy, ics, command), `days`, `path` (ics), `argv` (command), `exclude_calendars` (icalbuddy), `info_calendars` (calendar names whose events are information, not a commitment: see Calendar and all clear), `own_calendars` (the calendars that are yours, every other one is information: see Calendar and all clear), `calendar_fallback_hours` (see Calendar access), `event_steps` and `prepare` (see Calendar steps) |
 | `tracker` | work items from an external system | `provider`, `query`, `account_ref`, `state_map`, `max`, `to_inbox` |
 | `command` | any program printing a JSON list of items | `argv`, `max`, `to_inbox` |
 
@@ -266,7 +266,7 @@ which agent renders it, and the cockpit's Work through sorts its points by the s
 | a section that failed | housekeeping, with its reason |
 | calendar | the headline, the Calendar block and the plan; activity: the since line; workplace: one line |
 | two calendar events within the lookahead that overlap | do ("A and B overlap"), and both are marked in the Calendar block |
-| an overlap with an info event (`info_calendars`) | no row: the Calendar block marks both entries "alongside …" and tags the info event |
+| an overlap with an info event (`info_calendars`, or a calendar not in `own_calendars`) | no row: the Calendar block marks both entries "alongside …" and tags the info event |
 
 When two sources carry the same thing, the row takes the more urgent bucket of
 the two, unless a section forces its own. Only ids that name their repository
@@ -390,7 +390,8 @@ such row.
 
 **Info calendars.** Some calendars say what others do, not what the reader
 committed to: a family calendar, a shared team rota. List them on the calendar
-section as `info_calendars: [Family]`. Their events stay in the Calendar block,
+section as `info_calendars: [Family]` (with several shared family calendars,
+`own_calendars` below is the better way). Their events stay in the Calendar block,
 tagged `[info]`, and an overlap with one is marked `alongside <title>` on both
 entries, but it never becomes a do row, never makes the headline say "busy",
 never blocks a slot in `plan`, and never raises an advise collision. Two
@@ -400,6 +401,18 @@ calendar they come from (`-sc`) and matches the names; `ics` matches the file's
 `X-WR-CALNAME`; a `command` marks an event `"info": true` or names its
 `"calendar"`. An event that is in an info calendar and in an ordinary one counts
 as ordinary.
+
+**Own calendars.** `info_calendars` is a deny list: it has to name every other
+person's calendar, and a family calendar added later clashes with your meetings
+until someone adds it. When a person shares several family calendars, list your
+own instead: `own_calendars: [Work, Personal]`. With that key set (and not
+empty), an event of any calendar not on the list is information, treated exactly
+like an `info_calendars` event, so a calendar added later is information from the
+first day. `info_calendars` keeps working and applies on top: an event in both
+lists is information. An event that names no calendar (a `command` row without
+`"calendar"`) is not made information by `own_calendars`, because there is no way
+to tell whose it is. Without the key nothing changes. Prefer `own_calendars` over
+`info_calendars` for family and shared calendars.
 
 **Calendar access.** icalBuddy answers `No calendars.` to a process that has no
 Calendar access, or only write-only access (a terminal hosted by a helper program
@@ -415,9 +428,9 @@ cockpit as a service with access for one. Every live icalbuddy answer is kept pe
 profile and section in `.bridge/briefing-cache/calendar-last/` (the
 `.last.json` snapshots keep only ids and fingerprints, no rows). When the live
 call lacks access, the section shows the newest such answer of **any** profile on
-this machine if it is for the same source (same `exclude_calendars` and
-`info_calendars`, at least as many `days`), was taken today and is younger than
-`calendar_fallback_hours` (default 6, `0` turns it off). Those rows are marked as
+this machine if it is for the same source (same `exclude_calendars`,
+`info_calendars` and `own_calendars`, at least as many `days`), was taken today
+and is younger than `calendar_fallback_hours` (default 6, `0` turns it off). Those rows are marked as
 the earlier fetch (`stale` with `permission: true`, `as_of`, and a `note` that
 shows the time and the permission message), so nobody takes them for live. An
 older or missing answer, or a different source, leaves the error above. A profile

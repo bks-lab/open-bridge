@@ -88,7 +88,8 @@ sections:
   - kind: calendar
     provider: auto          # icalbuddy on macOS when installed, else skipped
     days: 1
-    # info_calendars: [Family]   # what others do: listed, never a clash or a collision
+    # own_calendars: [Work, Personal]   # your own calendars; every other one is information (listed, never a clash)
+    # info_calendars: [Family]   # or name the ones that are others' instead: listed, never a clash or a collision
 
   - kind: activity
     days: 7

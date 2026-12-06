@@ -148,6 +148,17 @@ def test_a_different_calendar_source_gets_no_fallback(tmp_path):
     assert run_profile(root, "m4", Run(denied()), exclude_calendars=["Holidays"])["status"] == "ok"
 
 
+def test_a_different_own_calendars_list_gets_no_fallback(tmp_path):
+    # the kept rows carry the info mark `own_calendars` decided, so another list is another source
+    root = bridge(tmp_path)
+    kept(root, "cockpit", now=NOW - dt.timedelta(hours=1), own_calendars=["Work"])
+    assert run_profile(root, "m1", Run(denied()))["status"] == "error"                       # none at all
+    assert run_profile(root, "m2", Run(denied()), own_calendars=["Work", "Family"])["status"] == "error"
+    assert run_profile(root, "m3", Run(denied()), own_calendars=["Work"])["status"] == "ok"
+    assert run_profile(root, "m4", Run(denied()), own_calendars=["Work"],
+                       info_calendars=["Family"])["status"] == "error"                       # info list differs
+
+
 def test_an_answer_of_yesterday_is_not_today(tmp_path):
     root = bridge(tmp_path)
     kept(root, "cockpit", now=NOW - dt.timedelta(hours=13))   # 23:00 the day before
