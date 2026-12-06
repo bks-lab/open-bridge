@@ -43,8 +43,10 @@ def item(root, iid, summary="Nightly check green", kind="finding", gate="free", 
                                  + (f"action: {json.dumps({'argv': action})}\n" if action else ""), encoding="utf-8")
 
 
-def box(root):
-    return inbox_mod.Inbox(root / "work" / "inbox", actor="tester")
+def box(root, today=None):
+    """The inbox as the test reads it; `today` pins its clock, so a deferral is read against the day `apply` ran on."""
+    clock = {"clock": lambda: dt.datetime.combine(today, dt.time(9, 0))} if today else {}
+    return inbox_mod.Inbox(root / "work" / "inbox", actor="tester", **clock)
 
 
 @pytest.fixture()
@@ -121,7 +123,8 @@ def test_inbox_close_and_waiting_take_effect_with_a_note_and_an_undo(repo):
     policy(repo, "      inbox: [close, waiting]\n")
     out = triage.apply(repo, run=no_run, today=dt.date(2026, 11, 29))
     done = {s["key"]: s for s in out["steps"] if s["done"]}
-    green, wait = box(repo).get("20261008-0900-green-a1b2"), box(repo).get("20261008-0901-wait-c3d4")
+    then = box(repo, dt.date(2026, 11, 29))   # a deferral until 2026-12-06 reads as deferred only before that day
+    green, wait = then.get("20261008-0900-green-a1b2"), then.get("20261008-0901-wait-c3d4")
     assert green.state == "done" and "a success report, read" in green.events[-1].data["text"]
     assert wait.state == "deferred" and wait.deferral["on"] == "Alex" and wait.deferral["until"] == "2026-12-06"
     assert done["inbox:20261008-0900-green-a1b2"]["undo"].endswith("inbox.py reopen 20261008-0900-green-a1b2")
