@@ -476,6 +476,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_briefing_providers.py",
     "scripts/tests/test_briefing_truthful_rows.py",
     "scripts/tests/test_briefing_view.py",
+    "scripts/tests/test_briefing_rest.py",
     "scripts/tests/test_briefing_buckets.py",
     "scripts/tests/test_briefing_activity.py",
     "scripts/tests/test_briefing_pages.py",

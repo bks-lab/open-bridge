@@ -1,7 +1,7 @@
 ---
 summary: "Briefing profiles: each person describes the briefing they want in workflow/briefings/<id>.yaml (sections, trackers, queries, inbox rules, and a view: how it is shown); scripts/briefing.py executes it and the agent advises on the result. Section kinds, provider query keys, selection, views (sources, triage, brevity, plan), change marks, inbox rules, org profiles."
 type: guide
-last_updated: 2026-10-29
+last_updated: 2026-12-06
 related:
   - bridge-cockpit.md
   - ../workflow/briefings/_schema.yaml
@@ -11,6 +11,7 @@ related:
   - ../scripts/tests/test_briefing_providers.py
   - ../scripts/lib/briefing_view.py
   - ../scripts/tests/test_briefing_view.py
+  - ../scripts/tests/test_briefing_rest.py
   - ../trackers/README.md
   - ../skills/briefing/references/workflow.md
   - ../skills/briefing/references/control.md
@@ -306,6 +307,57 @@ leaves them out of its buckets too), **watch list** (parked without a day: a tas
 today** (an inbox item closed or dropped today, a task closed today, a row settled in the
 cockpit today). `collect --json` carries the counts as `view.aside`
 (`briefing.aside_counts`).
+
+**Rest: name an inbox point once.** A point a person has seen dozens of times is noise:
+one morning briefing listed 23 inbox points under Do, most of them days or weeks old, while
+the person's assigned GitHub work stood nowhere. `view.rest` (opt-in; without it nothing
+changes) says an inbox point once and then lets it rest:
+
+- On the day a point is first seen it stands in a block right after Do, "New, for your
+  information" (label `announce_title`), one line each, numbered like every row so the four
+  answers work on it. A free day (`off_days`) names nothing new: the point waits for the next
+  working day.
+- From the next day it rests: out of the printed buckets, counted in one housekeeping line
+  ("12 resting without a reason (oldest 31 days), in the cockpit", label `asleep_line`; calm
+  says it below its count). The cockpit's pass removes nothing: its rows carry `asleep: true`
+  or `announce: true`.
+- A resting point wakes, and stands in its bucket as before, when the source gives a reason
+  (`wake`, default all four): **due** (its due date lies within the lookahead, or at most
+  `overdue_days` behind, default 3), **changed** (the point changed since the last run, or
+  came back into the list; it then stays awake for the rest of the day), **back** (a day it
+  was put off to has come, within the same window), **now** (urgency now). A calendar
+  collision always wakes it, and so does a `keep` rule: `keep: [{when: {from:
+  agent-approval/bob}}]`, the same matching as `mutes`.
+- Only inbox points in Do or Plan rest. A tracker row (also one filed into the inbox from
+  it), a task's next step, an agent tab that asks, what the Bridge does and what waits on
+  others never do, and a resting point never folds a task's step into itself: the step
+  stands on its own.
+- **Tidy.** A resting point nobody touched for `tidy_days` (default 14; any inbox event
+  counts as a touch, `touched_at`) is offered in one more line ("4 untouched for over 14
+  days: obsolete? (briefing.py tidy)", label `tidy_line`). `briefing.py tidy [<id>]
+  [--json]` lists them, `--drop` drops each as outdated with a note naming its idle days;
+  an agent runs `--drop` only on the person's yes.
+- **Lift.** The engine lifts nothing by judgment. An agent reads the resting list
+  (`collect --json` carries it as `view.rest.asleep`, each with its `age_days`, `idle_days`
+  and `tidy`) and today's agenda, and lifts at most `lift` (default 2) points whose
+  relevance it can name in one sentence (skills/briefing/references/control.md).
+
+What was named when lives in `.bridge/briefings/<id>.seen.json` beside the number book: read
+by every run (a profile that `extends` another reads the base's record while it has none of
+its own), written only by a run that saves, pruned to the points still open, never in the
+snapshot. The first run with `view.rest` and no record lets every point rest at once and
+says so in one line (`rest_begins`), so switching it on is no flood of news.
+
+```yaml
+view:
+  rest:
+    wake: [due, changed, back, now]   # default all four
+    overdue_days: 3                   # awake this many days after a due date or a day put off to
+    tidy_days: 14                     # untouched this long: offered for tidying (briefing.py tidy)
+    keep: [{when: {from: agent-approval/bob}}]   # never rests
+    lift: 2                           # an agent may lift this many by judgment, each with its reason
+    announce_max: 8                   # rows the announce block prints, then "+N more"
+```
 
 **The four answers.** Every numbered row takes the same four answers, in every style and in
 the cockpit: **do** ("mach": the Bridge takes the next step), **later** ("später", with an

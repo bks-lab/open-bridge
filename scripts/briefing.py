@@ -804,7 +804,8 @@ def sec_inbox(section: dict, ctx: Context) -> list:
     for item in filter(wanted, () if runs_only else box.open_items()):
         items.append({"id": item.id, "title": item.summary, "state": item.state, "urgency": item.urgency,
                       "kind": item.kind, "gate": item.gate, "task": item.task, "due": item.due,
-                      "key": item.key, "changed_at": str(item.created or ""), "has_action": bool(item.action),
+                      "key": item.key, "changed_at": str(item.created or ""), "touched_at": _touched(item),
+                      "has_action": bool(item.action),
                       "area": item.area, "from": item.source,
                       # waiting for its condition (inbox.py waits_for), not for a conditional yes: asks nobody yet
                       **({"waits_for": True} if item.state == "waiting" and item.waits_for else {})})
@@ -818,6 +819,7 @@ def sec_inbox(section: dict, ctx: Context) -> list:
                           "waiting_on": deferral["on"], **({"check": True} if deferral.get("check") else {}),
                           "urgency": item.urgency, "kind": item.kind, "gate": item.gate,
                           "task": item.task, "due": item.due, "key": item.key, "changed_at": str(item.created or ""),
+                          "touched_at": _touched(item),
                           "has_action": bool(item.action), "area": item.area, "from": item.source})
     elif ctx.lookahead is not None or section.get("deferred") == "all":
         # A view that looks ahead also shows what was put off and comes back within
@@ -836,12 +838,20 @@ def sec_inbox(section: dict, ctx: Context) -> list:
                 items.append({"id": item.id, "title": item.summary, "state": "deferred", "until": str(until),
                               "urgency": item.urgency, "kind": item.kind, "gate": item.gate, "task": item.task,
                               "due": item.due, "key": item.key, "changed_at": str(item.created or ""),
+                              "touched_at": _touched(item),
                               "has_action": bool(item.action), "area": item.area, "from": item.source,
                               **({"waiting_on": item.deferral["on"]} if (item.deferral or {}).get("on") else {}),
                               **({"check": True} if (item.deferral or {}).get("check") else {})})
     # what has a date comes first within its urgency: a section's `max` cuts after this
     items.sort(key=lambda i: (order.get(i["urgency"], 3), str(i.get("due") or "9999"), i["id"]))
     return items
+
+
+def _touched(item) -> str:
+    """When anything last happened to an inbox item (its last event: filed, seen again, a note, a yes, put off):
+    view.rest counts a resting point's idle days from it, to offer the long untouched ones for tidying"""
+    events = getattr(item, "events", None) or []
+    return str(events[-1].at if events else item.created or "")
 
 
 def sec_advise(section: dict, ctx: Context) -> list:
@@ -2058,7 +2068,7 @@ def save_snapshot(root: Path, result: dict, previous: dict | None = None) -> Pat
             continue
         sections.append({"id": s["id"], "status": s["status"],
                          "items": [{"id": i["id"], "_fp": i.get("_fp")} for i in s.get("all", s["items"])]})
-    snap = {**{k: v for k, v in result.items() if k not in ("sections", "number_book")}, "sections": sections}
+    snap = {**{k: v for k, v in result.items() if k not in ("sections", "number_book", "seen")}, "sections": sections}
     path.write_text(json.dumps(snap, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return path
 
@@ -2562,6 +2572,63 @@ def save_number_book(root: Path, profile_id: str, now: dt.datetime, book) -> Non
         pass
 
 
+# view.rest: which inbox points this profile's briefing has named, and when (briefing_view._rest). Machine state
+# beside the snapshot, never in it; saved only by a run that saves, never by the cockpit's pass
+SEEN_SUFFIX = ".seen.json"
+
+
+def seen_record(root: Path, profile_id: str, extends: str | None = None) -> dict | None:
+    """{"items": {inbox id: {"first", "woke"}}} of this profile, or of the profile it extends while it has none of
+    its own (the cockpit's profile builds on the morning briefing and numbers as it prints); None when there is none:
+    the view then lets every point rest at once instead of announcing them all"""
+    for pid in (profile_id, extends):
+        if not pid or not PROFILE_FILE.match(str(pid)):
+            continue
+        try:
+            data = json.loads((root / SNAPSHOTS / f"{pid}{SEEN_SUFFIX}").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("items"), dict):
+            return data
+    return None
+
+
+def save_seen_record(root: Path, profile_id: str, record) -> None:
+    """Keep the record; a briefing never fails for it"""
+    if not isinstance(record, dict) or not PROFILE_FILE.match(str(profile_id or "")):
+        return
+    path = root / SNAPSHOTS / f"{profile_id}{SEEN_SUFFIX}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def tidy(root: Path, cfg: dict, profile: dict, drop: bool = False) -> list:
+    """view.rest: the resting inbox points nobody touched for `tidy_days` (briefing_view._rest), read from a run of
+    the profile's inbox sections that saves nothing. With `drop` each is dropped through the inbox as outdated, the
+    note naming its idle days: an agent runs that only on the person's yes (skills/briefing/references/control.md)."""
+    view = _view()
+    if view.rest_of(profile.get("view") if isinstance(profile.get("view"), dict) else {}) is None:
+        return []
+    ctx = Context(root, cfg=cfg)
+    previous = load_snapshot(root, profile["id"])
+    result = collect(root, profile, ctx, previous=previous, skip=tuple(sorted(set(SECTION_KINDS) - {"inbox"})),
+                     style="triage", only=("inbox",))
+    result["seen"] = seen_record(root, profile["id"], profile.get("extends"))
+    built = view.build(result, profile, "triage")
+    found = [a for a in (built.get("rest") or {}).get("asleep") or [] if a.get("tidy")]
+    if drop and found:
+        box = _inbox().Inbox(root / "work" / "inbox", actor="briefing")
+        for a in found:
+            box.drop(a["inbox_id"], note=f"tidy: untouched for {a['idle_days']} days", reason="outdated")
+            a["dropped"] = True
+    return found
+
+
 # ---------------------------------------------------------------- CLI
 
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}\Z")
@@ -2858,6 +2925,11 @@ def main(argv=None) -> int:
                                                "(work/cockpit/settled/), never on GitHub")
     p_dismiss.add_argument("key", help="task:<slug> or ref:<owner/repo#n>")
     p_dismiss.add_argument("--outcome", required=True, choices=("done", "not_doing"))
+    p_tidy = sub.add_parser("tidy", help="view.rest: the resting inbox points nobody touched for tidy_days; --drop "
+                                         "drops them as outdated (only on the person's yes)")
+    p_tidy.add_argument("id", nargs="?")
+    p_tidy.add_argument("--json", action="store_true")
+    p_tidy.add_argument("--drop", action="store_true", help="drop each listed point through the inbox as outdated")
     args = ap.parse_args(argv)
     root = args.root.resolve()
     cfg = read_config(root)
@@ -2932,6 +3004,18 @@ def main(argv=None) -> int:
         print(f"# from {profile.get('_path')}")
         return 0
 
+    if args.cmd == "tidy":
+        found = tidy(root, cfg, profile, drop=args.drop)
+        if args.json:
+            print(json.dumps(found, ensure_ascii=False, indent=1))
+        else:
+            for a in found:
+                verb = "dropped" if a.get("dropped") else "untouched"
+                print(f"{a['inbox_id']}  {verb} for {a['idle_days']} days  {a['title']}")
+            if not found:
+                print("nothing to tidy: no resting point is untouched that long (or the profile has no view.rest)")
+        return 0
+
     if args.cmd == "owed":
         found = owed(root, cfg, profile)
         if args.json:
@@ -2969,6 +3053,9 @@ def main(argv=None) -> int:
         skip |= set(SECTION_KINDS) - set(only)
     result = collect(root, profile, ctx, previous=previous, skip=tuple(sorted(skip)), style=args.style, only=only)
     result["owed"] = [o["id"] for o in owed(root, cfg, whole)]
+    # view.rest: what was named when; read by every run (the cockpit's pass numbers as the print does, and the log
+    # line of --file counts as the print does), kept only by a run that saves (keep_numbers below)
+    result["seen"] = seen_record(root, profile["id"], profile.get("extends"))
     if args.file:
         box = _inbox().Inbox(root / "work" / "inbox", actor="briefing")
         filed, closed = file_to_inbox(box, profile, result)
@@ -2981,7 +3068,10 @@ def main(argv=None) -> int:
     def keep_numbers(built: dict) -> None:
         if not args.no_save:
             save_number_book(root, profile["id"], ctx.now, built.get("number_book"))
+            if built.get("seen") is not None:
+                save_seen_record(root, profile["id"], built["seen"])
         built.pop("number_book", None)
+        built.pop("seen", None)
     if args.cmd == "render":
         result["settled"] = settled_record(root, ctx.now)     # never saved: save_snapshot keeps its own fields
     elif profile.get("_whole"):
@@ -3010,6 +3100,7 @@ def main(argv=None) -> int:
         data = _public(result)
         data.pop("numbering_settled", None)
         data.pop("number_book", None)
+        data.pop("seen", None)
         if _view().style_of(profile, args.style) != "sources":
             data["view"] = _view().build(result, profile, args.style)
             keep_numbers(data["view"])

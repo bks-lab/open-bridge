@@ -52,7 +52,10 @@ BUCKETS = ("do", "plan", "delegate", "waiting")
 # bucket, marked "resting for N days")
 LEGACY_BUCKETS = ("drop",)
 VIEW_KEYS = {"style", "headline", "dayline", "agenda", "overview", "report", "since_last", "lookahead_days", "max_items", "answer_keys", "hygiene", "color",
-             "width", "labels", "buckets", "plan", "pages", "page_rest", "page_skip", "marks", "off_days"}
+             "width", "labels", "buckets", "plan", "pages", "page_rest", "page_skip", "marks", "off_days", "rest"}
+# view.rest (docs/briefings.md, "Rest: name an inbox point once"): what wakes a resting inbox point, and its keys
+REST_WAKE = ("due", "changed", "back", "now")
+REST_KEYS = {"wake", "overdue_days", "tidy_days", "keep", "lift", "announce_max"}
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MARK_KEYS = {"label", "match", "color"}
 MARK_COLORS = ("red", "green", "yellow", "blue", "magenta", "cyan", "gray", "white")
@@ -304,6 +307,11 @@ LABELS = {
     "setup_silence": "Not for me",
     "until": "until {time}",
     "commits_today": "{n} today",
+    # view.rest: an inbox point is named once (the announce block after Do), then rests until a reason wakes it
+    "announce_title": "New, for your information",
+    "asleep_line": "{n} resting without a reason (oldest {days} days), in the cockpit",
+    "tidy_line": "{n} untouched for over {days} days: obsolete? (briefing.py tidy)",
+    "rest_begins": "Rest begins: {n} points rest from now on",
 }
 # The same words in German (rules/language-policy.md section 3: one table per language, identical keys,
 # English the default and the fallback). The language is bridge-config.yaml language.conversation; a
@@ -539,6 +547,10 @@ LABELS_DE = {
     "setup_silence": "Nichts für mich",
     "until": "bis {time}",
     "commits_today": "{n} heute",
+    "announce_title": "Neu, zur Kenntnis",
+    "asleep_line": "{n} ruhen ohne Anlass (ältester {days} Tage), im Cockpit",
+    "tidy_line": "{n} seit über {days} Tagen unberührt: veraltet? (briefing.py tidy)",
+    "rest_begins": "Ruhe beginnt: {n} Punkte ruhen ab jetzt",
 }
 LABEL_TABLES = {"en": LABELS, "de": LABELS_DE}
 # Dashboard pages (`view.pages`): the briefing page itself shows these kinds; every
@@ -728,6 +740,7 @@ def problems(view, mutes) -> list:
                 out.append("view.plan.default_minutes must be a positive integer")
         out += _page_problems(view)
         out += _mark_problems(view)
+        out += _rest_problems(view)
     if mutes is not None:
         if not isinstance(mutes, list):
             out.append("mutes must be a list")
@@ -742,6 +755,43 @@ def problems(view, mutes) -> list:
                 elif "note" in m and not isinstance(m["note"], str):
                     out.append(f"mutes rule {n}: note must be text")
     return out
+
+
+def _rest_problems(view: dict) -> list:
+    """`view.rest`: which reasons wake a resting inbox point, and the numbers around it."""
+    rest = view.get("rest")
+    if rest is None:
+        return []
+    if not isinstance(rest, dict):
+        return ["view.rest must be a mapping (wake, overdue_days, tidy_days, keep, lift, announce_max)"]
+    out = [f"view.rest: unknown key {key}" for key in sorted(set(rest) - REST_KEYS)]
+    wake = rest.get("wake")
+    if wake is not None and not (isinstance(wake, list) and all(w in REST_WAKE for w in wake)):
+        out.append(f"view.rest.wake must be a list of {', '.join(REST_WAKE)}")
+    for key, least in (("overdue_days", 0), ("tidy_days", 1), ("lift", 0), ("announce_max", 1)):
+        if key in rest and not (isinstance(rest[key], int) and not isinstance(rest[key], bool) and rest[key] >= least):
+            out.append(f"view.rest.{key} must be a whole number of {least} or more")
+    keep = rest.get("keep")
+    if keep is not None and not (isinstance(keep, list) and all(
+            isinstance(k, dict) and isinstance(k.get("when"), dict) and k["when"] and set(k) <= {"when", "note"}
+            for k in keep)):
+        out.append("view.rest.keep must be a list of {when: {field: value}, note}")
+    return out
+
+
+def rest_of(view: dict) -> dict | None:
+    """`view.rest` with its defaults, or None when the profile does not ask for it (then nothing rests)."""
+    rest = view.get("rest") if isinstance(view, dict) else None
+    if not isinstance(rest, dict):
+        return None
+    wake = rest.get("wake")
+    return {"wake": set(REST_WAKE) if not isinstance(wake, list) else {w for w in wake if w in REST_WAKE},
+            "overdue_days": _int(rest.get("overdue_days"), 3, 0),
+            "tidy_days": _int(rest.get("tidy_days"), 14, 1),
+            "keep": [k["when"] for k in rest.get("keep") or [] if isinstance(k, dict) and isinstance(k.get("when"), dict)
+                     and k["when"]] if isinstance(rest.get("keep"), list) else [],
+            "lift": _int(rest.get("lift"), 2, 0),
+            "announce_max": _int(rest.get("announce_max"), 8, 1)}
 
 
 def _mark_problems(view: dict) -> list:
@@ -1183,7 +1233,9 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
 
     out = {"rows": {}, "order": [], "hygiene": [], "tend": [], "no_next": [], "muted": 0, "settled": 0, "events": [], "workplace": None,
            "away": [],
-           "activity": [], "boards": [], "clear": [], "status": []}
+           "activity": [], "boards": [], "clear": [], "status": [],
+           # view.rest (_rest): the points named once today, the resting ones, the record to keep, held on a free day
+           "announce": [], "rest": None, "seen": None, "rest_held": 0}
 
     def tend(kind: str, text: str, **facts) -> None:
         # a housekeeping line: its text for the terminal, its kind and facts for a page that words it (`tend`)
@@ -1587,6 +1639,7 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
             if labels["running"] not in have["why"]:
                 have["why"].insert(0, labels["running"])
     _drop_settled(out, result.get("settled"), now)
+    _rest(out, result, profile, view, labels, now, inbox_items, kinds_of)
     _fold(out, view, labels)
     return out
 
@@ -1613,6 +1666,130 @@ def _drop_settled(out: dict, record, now: dt.datetime) -> None:
         for st in out["status"]:       # the status line counts what is open, so it drops out of the count too
             if st.get("sid") in sources and st.get("count"):
                 st["count"] -= 1
+
+
+def _day_of(value) -> dt.date | None:
+    when = _when(value)
+    return when.date() if when is not None else None
+
+
+def _wake(cfg: dict, row: dict, item: dict, seen, today: dt.date, horizon: dt.date, collides: bool) -> str | None:
+    """Why a resting inbox point is awake today, or None. Each reason is one the source itself can tell: a date, a
+    change, a day the person put it off to, urgency now, a calendar collision, the person's own keep rule."""
+    wake, early = cfg["wake"], today - dt.timedelta(days=cfg["overdue_days"])
+    if any(_matches(when, item or row) for when in cfg["keep"]):
+        return "keep"
+    if collides:
+        return "collides"
+    if "now" in wake and (row.get("urgency") or item.get("urgency")) == "now":
+        return "now"
+    due = _day_of(row.get("due") or item.get("due"))
+    if "due" in wake and due is not None and early <= due <= horizon:
+        return "due"
+    back = _day_of(item.get("until")) if item.get("state") == "deferred" else None
+    if "back" in wake and back is not None and early <= back <= today:
+        return "back"
+    if "changed" in wake:
+        stamp = today.isoformat()
+        if row.get("changed") and not row.get("new"):
+            return "changed"
+        if row.get("new") and isinstance(seen, dict) and seen.get("first") not in (None, stamp):
+            return "changed"        # it was out of the list and came back: that is news too
+        if isinstance(seen, dict) and seen.get("woke") == stamp:
+            return "changed"        # it woke earlier today: a second run the same day still shows it
+    return None
+
+
+def _rest(out: dict, result: dict, profile: dict, view: dict, labels: dict, now: dt.datetime, inbox_items: dict,
+          kinds_of: dict) -> None:
+    """view.rest: an inbox point is named once, then rests until a reason wakes it (docs/briefings.md, "Rest: name
+    an inbox point once").
+
+    Only an inbox point in Do or Plan rests; a tracker row, a task's step, an agent tab, a collision row, what the
+    Bridge does and what waits on others never do. A point first seen today stands in the announce block after Do
+    (one line, numbered like every row); from the next day it rests: out of the printed buckets, listed in
+    `out["rest"]["asleep"]` and counted in one housekeeping line. The record of what was seen when
+    (`result["seen"]`, briefing.py keeps it beside the number book) comes back as `out["seen"]`. The cockpit's pass
+    (`_whole`) removes nothing: it marks the rows `asleep` or `announce` and keeps no record. A first run without a
+    record lets every point rest at once, so the switch on is no flood of news."""
+    cfg = rest_of(view)
+    if cfg is None:
+        return
+    whole = bool(profile.get("_whole"))
+    record = result.get("seen")
+    first_run = not (isinstance(record, dict) and isinstance(record.get("items"), dict))
+    known = {} if first_run else {k: v for k, v in record["items"].items() if isinstance(v, dict)}
+    today = now.date()
+    stamp, yesterday = today.isoformat(), (today - dt.timedelta(days=1)).isoformat()
+    horizon = today + dt.timedelta(days=_int(view.get("lookahead_days"), 1))
+    off = view.get("off_days") if isinstance(view.get("off_days"), dict) else {}
+    off_today = WEEKDAYS[now.weekday()] in (off.get("days") or [])
+    asleep, begins = [], 0
+    for key in list(out["order"]):
+        r = out["rows"][key]
+        iid = r.get("inbox_id")
+        if not iid or r["bucket"] not in ("do", "plan") or r.get("tab_ref") or r.get("running"):
+            continue
+        kinds = {(kinds_of.get(sid) or (None,))[0] for sid in r.get("sources") or ()}
+        if kinds - {"inbox", "advise"}:
+            continue        # an item filed from a tracker or command row is that row: it never rests
+        item = inbox_items.get(iid) or {}
+        seen = known.get(iid)
+        collides = "advise" in kinds
+        why = _wake(cfg, r, item, seen, today, horizon, collides)
+        if why:
+            known[iid] = {"first": (seen or {}).get("first") or stamp, "woke": stamp}
+            continue
+        if first_run:
+            known[iid] = {"first": yesterday, "woke": None}
+            begins += 1
+            state = "asleep"
+        elif seen is None or seen.get("first") == stamp:
+            if seen is None and off_today:
+                # a free day names nothing new: the point waits, unrecorded, for the next working day's announce
+                state = "held"
+            else:
+                known[iid] = {"first": stamp, "woke": seen.get("woke") if seen else None}
+                state = "announce"
+        else:
+            state = "asleep"
+        if state == "asleep":
+            created = _day_of(item.get("changed_at") or r.get("created"))
+            touched = _day_of(item.get("touched_at")) or created
+            age = (today - created).days if created else None
+            idle = (today - touched).days if touched else None
+            asleep.append({"inbox_id": iid, "title": r["title"], "age_days": age, "idle_days": idle,
+                           "tidy": idle is not None and idle >= cfg["tidy_days"], "key": key})
+        if whole:
+            r["asleep" if state != "announce" else "announce"] = True
+            continue
+        out["rows"].pop(key)
+        out["order"].remove(key)
+        if state == "announce":
+            r["announce"] = True
+            out["announce"].append(r)
+        elif state == "held":
+            out["rest_held"] += 1
+    out["rest"] = {"asleep": [{k: v for k, v in a.items() if k != "key"} for a in asleep],
+                   "tidy_days": cfg["tidy_days"], "lift": cfg["lift"], "announce_max": cfg["announce_max"]}
+    if whole:
+        return
+    # the record keeps what is still open; a failed inbox section did not look, so it prunes nothing
+    looked = all(s.get("status") == "ok" for s in result.get("sections") or () if s.get("kind") == "inbox")
+    out["seen"] = {"items": {k: v for k, v in known.items() if not looked or k in inbox_items}}
+
+    def tend(kind: str, text: str, **facts) -> None:
+        out["hygiene"].append(text)
+        out["tend"].append({"kind": kind, "text": text, **facts})
+    if begins:
+        tend("rest_begins", labels["rest_begins"].format(n=begins), n=begins)
+    if asleep:
+        oldest = max((a["age_days"] or 0) for a in asleep)
+        tend("asleep", labels["asleep_line"].format(n=len(asleep), days=oldest), n=len(asleep), days=oldest)
+        tidy = [a for a in asleep if a["tidy"]]
+        if tidy:
+            tend("tidy", labels["tidy_line"].format(n=len(tidy), days=cfg["tidy_days"]), n=len(tidy),
+                 days=cfg["tidy_days"], names=[a["inbox_id"] for a in tidy])
 
 
 def _fold(out: dict, view: dict, labels: dict) -> None:
@@ -1796,6 +1973,7 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
         keep = [r for r in visible if r["bucket"] in ("do", "waiting") or r.get("due") or r.get("health")]
         off_day = len(visible) - len(keep)
         visible = keep
+    off_day += data["rest_held"]     # a new inbox point a free day holds back for the next working day's announce
 
     plan_cfg: dict = view["plan"] if isinstance(view.get("plan"), dict) else {}
     workday: dict = plan_cfg["workday"] if isinstance(plan_cfg.get("workday"), dict) else {}
@@ -1829,6 +2007,12 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
            "report": view.get("report") if isinstance(view.get("report"), dict) else {}, "agenda": agenda if style != "plan" else [], "clear": data["clear"],
            "collapsed": collapsed, "collapsed_n": collapsed_n, "off_day": off_day,
            "off_today": WEEKDAYS[now.weekday()] in (off.get("days") or [])}
+    if data["rest"] is not None:
+        # view.rest: the resting points (an agent may lift a few by judgment, `lift`) and, on a run that keeps it,
+        # the record of what was seen when (briefing.py saves it beside the number book, never in the snapshot)
+        out["rest"] = data["rest"]
+        if data["seen"] is not None and not profile.get("_whole"):
+            out["seen"] = data["seen"]
     if off_day or (WEEKDAYS[now.weekday()] in (off.get("days") or [])):
         out["workplace"] = None
 
@@ -1877,6 +2061,12 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
     # the printed run reads the same items as a cockpit pass, so every row stands in the same bucket in both
     printed, book = _printed_numbers(result, profile) if profile.get("_whole") else ({}, None)
     out["buckets"], out["more"], out["dropped"] = _capped(shown, visible, cap)
+    announce = data["announce"]
+    if announce:
+        # named once (view.rest): one block after Do, its rows numbered as every row is
+        most = (data["rest"] or {}).get("announce_max") or len(announce)
+        out["buckets"] = _with_announce(out["buckets"], announce, most, labels)
+        out["more"] += max(0, len(announce) - most)
     # The number every row has in the printed briefing ("3 yes"), one rule for every renderer (numbered). A cockpit
     # pass (`_whole`, every row) numbers as the printed briefing would: the view the printed briefing builds (each
     # section within its own `max:`, the profile's own style and max_items, without what the person settled in the
@@ -1893,7 +2083,7 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
     # every row is numbered by its place in the whole list, also one this print leaves out past max_items: a short and
     # a long print, the cockpit's cards and the chat then name a row by one number (round 2 of the four answers: the
     # long print named the waiting rows 92 to 96, their cards said 10 to 12). A short print shows its rows with gaps
-    whole = _capped(shown, visible, max(1, len(visible)))[0]
+    whole = _with_announce(_capped(shown, visible, max(1, len(visible)))[0], announce, len(announce), labels)
     # calm numbers every row of every bucket as triage does (round 3: it numbered the 5 Plan and 3 I'll do rows it
     # shows, so 41 of 96 cards had no number and one row had two numbers by style); it prints a few of them
     order = ([r for b in whole for r in b["items"]] if style == "calm" else
@@ -1901,6 +2091,15 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
     out["number_book"] = _number(_tabs_last(order), result.get("number_book"))
     _by_number(out, style, result)
     return out
+
+
+def _with_announce(buckets: list, rows: list, most: int, labels: dict) -> list:
+    """The buckets with the announce block (view.rest: new inbox points, named once) right after Do"""
+    if not rows:
+        return buckets
+    block = {"id": "announce", "title": labels["announce_title"], "items": rows[:most], "total": len(rows)}
+    at = next((i + 1 for i, b in enumerate(buckets) if b["id"] == "do"), 0)
+    return buckets[:at] + [block] + buckets[at:]
 
 
 def _tabs_last(order: list) -> list:
@@ -2390,7 +2589,8 @@ def _report_listing(view: dict) -> tuple:
     (bucket, rest, picked)"""
     rcfg = view.get("report") or {}
     top, per_bucket = _int(rcfg.get("top"), 3, 1), _int(rcfg.get("per_bucket"), 5, 1)
-    rows = [r for b in view.get("buckets") or [] for r in b["items"]]
+    # the first rows are the buckets' own: new points named once (view.rest) are never what leads in bold
+    rows = [r for b in view.get("buckets") or [] if b["id"] != "announce" for r in b["items"]]
     listed = rows[:top]
     shown_first = {id(r) for r in listed}
     per = []
@@ -2572,7 +2772,7 @@ def draw_calm(view: dict) -> str:
     # the four buckets' own titles, as every other style and the cockpit say them (round 2 of the four answers: calm said
     # Today, Next days and "I'll do it if you want"); the calm words only where a view names no title
     heads = {"do": labels["calm_today"], "plan": labels["calm_next"], "delegate": labels["calm_delegate"],
-             "waiting": labels["calm_waiting"]}
+             "waiting": labels["calm_waiting"], "announce": labels["announce_title"]}
     heads.update({b["id"]: b["title"] for b in (view.get("bucket_defs") or view.get("buckets") or [])
                   if isinstance(b, dict) and b.get("id") in heads and b.get("title")})
     for bid, rows in parts:
@@ -2605,6 +2805,8 @@ def draw_calm(view: dict) -> str:
         tail.append(labels["calm_answer"].format(n=first))
     if _aside_line(view):
         tail.append(_aside_line(view))
+    # view.rest: calm says no housekeeping, but what rests and what could go are one line each
+    tail += [t["text"] for t in view.get("tend") or () if t.get("kind") in ("rest_begins", "asleep", "tidy")]
     if tail:
         out += [""] + tail
     return "\n".join(out)

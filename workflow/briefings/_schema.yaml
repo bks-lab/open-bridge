@@ -119,6 +119,34 @@ $defs:
           file: `render` writes them to .bridge/briefings/<id>.overview.txt and
           housekeeping names the file, so the text an agent copies into a chat stays short.
       since_last: {type: boolean, description: "Say what is new since the previous run. Default true."}
+      rest:
+        type: object
+        additionalProperties: false
+        description: |
+          An inbox point is named once, then rests until a reason wakes it (docs/briefings.md, "Rest: name an
+          inbox point once"). Without this key nothing rests. A point first seen today stands in a block after
+          Do ("New, for your information"); from the next day it is out of the printed buckets, counted in one
+          line and still on the cockpit's cards. Only inbox points in Do or Plan rest: tracker rows, task steps,
+          agent tabs, what the Bridge does and what waits on others never do.
+        properties:
+          wake:
+            type: array
+            items: {enum: [due, changed, back, now]}
+            description: "What wakes a resting point. Default all four: a due date near or just past, the point changed (or came back), a day it was put off to has come, urgency now. A calendar collision always wakes it."
+          overdue_days: {type: integer, minimum: 0, description: "Days a point stays awake after its due date (or the day it was put off to). Default 3."}
+          tidy_days: {type: integer, minimum: 1, description: "A resting point nobody touched this long is offered for tidying (briefing.py tidy). Default 14."}
+          keep:
+            type: array
+            description: "Points that never rest: the same matching as mutes and to_inbox rules (e.g. {when: {from: agent-approval/bob}})."
+            items:
+              type: object
+              required: [when]
+              additionalProperties: false
+              properties:
+                when: {type: object, minProperties: 1}
+                note: {type: string}
+          lift: {type: integer, minimum: 0, description: "How many resting points an agent may lift by judgment, each with a reason (skills/briefing/references/control.md). Default 2. The engine itself lifts none."}
+          announce_max: {type: integer, minimum: 1, description: "Rows the announce block prints, the rest as '+N more'. Default 8."}
       lookahead_days:
         type: integer
         minimum: 0
@@ -227,7 +255,7 @@ $defs:
       labels:
         type: object
         propertyNames:
-          enum: [activity_title, agenda_title, all_clear, also_asked, also_asked_one, answer_legend, aside, aside_done_today, aside_later, aside_list, back_on, boards_title, bucket_more, busy_until, capped, clash_row, clashes, col_board, col_branch, col_commits, col_days, col_note, col_repo, col_what, col_when, collides, commits, commits_today, do_reports, do_reports_one, due, end, error, first_title, free_rest, free_until, hidden, housekeeping, info_tag, lage, later, look_again, meanwhile, more, muted, new, next_date, next_step, no_next, nudge, only_you, overview_file, owed, page_dates, page_empty, page_more, page_status, page_today, page_trackers, page_work, parallel, report_title, repos_skipped, resting, resting_one, section_activity, section_advise, section_calendar, section_inbox, section_next_up, section_runs_on, section_tasks, section_workplace, shutdown, since, st_blocked, st_in_progress, st_new, st_ready, st_review, task, today, tomorrow, until, untasked, waiting_days, waiting_for, why, with, workplace, yours_today, yours_today_one]
+          enum: [activity_title, agenda_title, all_clear, also_asked, also_asked_one, announce_title, answer_legend, asleep_line, aside, aside_done_today, aside_later, aside_list, back_on, boards_title, bucket_more, busy_until, capped, clash_row, clashes, col_board, col_branch, col_commits, col_days, col_note, col_repo, col_what, col_when, collides, commits, commits_today, do_reports, do_reports_one, due, end, error, first_title, free_rest, free_until, hidden, housekeeping, info_tag, lage, later, look_again, meanwhile, more, muted, new, next_date, next_step, no_next, nudge, only_you, overview_file, owed, page_dates, page_empty, page_more, page_status, page_today, page_trackers, page_work, parallel, report_title, repos_skipped, rest_begins, resting, resting_one, section_activity, section_advise, section_calendar, section_inbox, section_next_up, section_runs_on, section_tasks, section_workplace, shutdown, since, st_blocked, st_in_progress, st_new, st_ready, st_review, task, tidy_line, today, tomorrow, until, untasked, waiting_days, waiting_for, why, with, workplace, yours_today, yours_today_one]
         additionalProperties: {type: string}
         description: |
           Any word the reader sees, by label name (docs/briefings.md lists them). A
