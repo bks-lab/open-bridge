@@ -14,5 +14,5 @@ exec python3 -m pytest -q scripts/tests/test_inbox.py scripts/tests/test_inbox_a
     scripts/tests/test_workplace.py scripts/tests/test_workplace_drivers.py scripts/tests/test_task.py scripts/tests/test_task_review.py \
     skills/briefing/tests/test_advise.py \
     scripts/tests/test_briefing.py scripts/tests/test_briefing_providers.py \
-    scripts/tests/test_briefing_view.py scripts/tests/test_briefing_activity.py \
+    scripts/tests/test_briefing_view.py scripts/tests/test_briefing_rest.py scripts/tests/test_briefing_activity.py \
     scripts/tests/test_briefing_pages.py skills/briefing/tests/test_upstream_items.py

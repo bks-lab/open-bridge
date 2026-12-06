@@ -105,7 +105,25 @@ a row makes sense is yours to see. Before showing it, go through the rows once:
   in the person's words in your note, and fix the source that wrote it.
 
 These notes go under the view, numbered by the rows they speak to; they are not a
-second copy of the view. The morning of 2026-11-07 is why: a draft whose text was
+second copy of the view.
+
+**Resting points (`view.rest`).** With `view.rest` an inbox point is named once, in the
+block after Do, and then rests until its source gives a reason (docs/briefings.md, "Rest:
+name an inbox point once"). The engine wakes a point only on what it can read; the
+judgment is yours, and it is small on purpose:
+
+- Read the resting list (`python3 scripts/briefing.py collect [<id>] --json --no-save`,
+  `view.rest.asleep`) beside today's and tomorrow's agenda.
+- Lift at most `view.rest.lift` points (default 2), and only one whose relevance you can
+  name in one sentence: a meeting with that person or on that topic today or tomorrow, a
+  dependency that just moved (the issue it waits on was merged, the answer it waits for
+  arrived), a deadline written in the detail text. Say each as a note under the view:
+  "Lifted: <title>, because <reason>". No reason you can name, no lift; never lift to
+  fill the slots.
+- A `tidy` line ("N untouched for over 14 days: obsolete?") is a proposal, not an act:
+  show the list (`briefing.py tidy [<id>]`), and run `briefing.py tidy [<id>] --drop`
+  only on the person's yes. A point they want kept they answer "later" with a day, or it
+  gets a `keep` rule in the profile. The morning of 2026-11-07 is why: a draft whose text was
 the runtime's error message stood first as "waits for your release", and five
 reports the Bridge could have checked stood as the person's work.
 
