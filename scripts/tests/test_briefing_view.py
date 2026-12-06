@@ -974,6 +974,28 @@ def test_info_event_from_two_calendars_counts_as_real_if_one_copy_is_real():
     assert v["agenda"][0]["clash"] == "B"
 
 
+def test_an_overlap_with_a_calendar_that_is_not_an_own_one_raises_no_clash_row(tmp_path):
+    # through the engine: the family calendar is not in own_calendars, so its event is info, so no do row
+    root = tmp_path / "b"
+    (root / "work" / "inbox").mkdir(parents=True)
+    out = ("Work:@@calendar@@\n2026-10-06 at 18:00 - 18:45\tWeekly\n"
+           "Family:@@calendar@@\n2026-10-06 at 18:05 - 19:05\tSchool play\n")
+    cal = {"kind": "calendar", "provider": "icalbuddy", "days": 2}
+    p = profile(view={"style": "triage", "lookahead_days": 1}, sections=[{**cal, "own_calendars": ["Work"]}])
+    r = bf.collect(root, p, bf.Context(root, now=NOW, cfg={}, run=lambda argv, timeout=30, cwd=None: out))
+    v = bv.build(r, p)
+    do = next((b for b in v["buckets"] if b["id"] == "do"), {"items": []})["items"]
+    assert not any("overlap" in i["title"] for i in do) and not any(a.get("clash") for a in v["agenda"])
+    agenda = {a["title"]: a for a in v["agenda"]}
+    assert agenda["School play"]["info"] is True and not agenda["Weekly"].get("info")
+    assert agenda["Weekly"]["parallel"] == "School play"
+    # without the allow list the same two events are two own meetings: one clash row
+    plain = profile(view={"style": "triage", "lookahead_days": 1}, sections=[cal])
+    r = bf.collect(root, plain, bf.Context(root, now=NOW, cfg={}, run=lambda argv, timeout=30, cwd=None: out))
+    do = next(b for b in bv.build(r, plain)["buckets"] if b["id"] == "do")["items"]
+    assert sum(1 for i in do if "overlap" in i["title"]) == 1
+
+
 def test_report_table_marks_the_parallel_info_event():
     r = result(_cal_info(("Weekly", "2026-10-06T18:00", "2026-10-06T18:45", False),
                          ("School play", "2026-10-06T18:05", "2026-10-06T19:05", True)))

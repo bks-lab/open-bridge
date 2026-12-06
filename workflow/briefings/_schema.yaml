@@ -305,9 +305,10 @@ $defs:
         minimum: 0
         description: |
           calendar (icalbuddy): when icalBuddy refuses for want of Calendar access, show the newest live
-          answer of any profile on this machine for the same source (same exclude_calendars and
-          info_calendars, at least as many days, taken today) if it is younger than this many hours,
-          marked as an earlier fetch. Default 6; 0 turns the fallback off.
+          answer of any profile on this machine for the same source (same exclude_calendars,
+          info_calendars and own_calendars, at least as many days, taken today) if it is
+          younger than this many hours, marked as an earlier fetch. Default 6; 0 turns the
+          fallback off.
       # inbox
       kinds:
         type: array
@@ -421,7 +422,19 @@ $defs:
           commitment (a family calendar). Shown in the agenda, marked as parallel
           when they overlap; never a clash row and never an advise collision.
           icalbuddy and ics (X-WR-CALNAME) match by name; a command marks an
-          event `info: true` or names its `calendar`.
+          event `info: true` or names its `calendar`. With several shared family
+          calendars, prefer `own_calendars`.
+      own_calendars:
+        type: array
+        items: {type: string}
+        description: |
+          calendar: the names of the calendars that are the reader's own. When set
+          and not empty, an event of any other calendar is information, exactly as
+          with `info_calendars`: shown in the agenda, never a clash row and never an
+          advise collision. A calendar added later is information until it is listed
+          here. An event that names no calendar (a command row without `calendar`)
+          is left as it is. `info_calendars` still applies on top. Without this key
+          nothing changes.
       # command (section kind, or calendar provider)
       argv:
         type: array

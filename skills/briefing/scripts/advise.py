@@ -27,7 +27,7 @@ Thresholds: bridge-config.yaml `briefing.advise` (stale_days 7, blocked_days 14,
 waiting_days 2, collision_minutes 60, customer_contexts []). The calendar is a JSON
 list of {"title", "start", "end"} in ISO form, produced by whatever calendar source
 the instance has (the briefing's Stream C); without it the collision check is skipped.
-An event with "info": true (from a section's `info_calendars`) never collides.
+An event with "info": true (from a section's `info_calendars` or `own_calendars`) never collides.
 Contract: skills/briefing/tests/test_advise.py.
 """
 from __future__ import annotations

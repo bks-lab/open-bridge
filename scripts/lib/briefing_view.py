@@ -1697,8 +1697,8 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
     shown, hidden_ids = _bucket_cfg(view, profile.get("_language"))
     titles = {b["id"]: b["title"] for b in _bucket_cfg({}, profile.get("_language"))[0]} | {b["id"]: b["title"] for b in shown}
 
-    # An info event (an `info_calendars` calendar, e.g. a family one) is someone else's:
-    # it is listed, but it neither makes the reader busy nor raises a clash.
+    # An info event (an `info_calendars` calendar, or one outside `own_calendars`, e.g. a family one) is
+    # someone else's: it is listed, but it neither makes the reader busy nor raises a clash.
     events = _events([e for e in data["events"] if e.get("info") is not True], now)
     real = set(events)
     agenda = []
