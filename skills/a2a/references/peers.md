@@ -4,6 +4,10 @@ One file per peer, `infra/a2a-peers/<name>.yaml`, from `_template.yaml` next to 
 An org overlay may ship its members' peers as `scope: org` files; your own additions
 stay `scope: user`.
 
+A peer that sits behind a broker (a relay every Bridge signs in to) is not a file
+here: the broker is, under `infra/a2a-brokers/`, and its client skill asks through
+it ([docs/a2a-brokers.md](../../../docs/a2a-brokers.md)).
+
 ## Adding a peer
 
 1. Get from the peer's owner: the card URL and, if the card declares `bearer`, a token

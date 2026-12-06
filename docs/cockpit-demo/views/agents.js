@@ -40,7 +40,7 @@ function AgentCard({ p, on, c, s, held = 0, profileOpen, onProfile }) {
     <button type="button" class="agent-pick" onClick=${() => c.pickAgent(p.id)} aria-current=${on ? 'true' : undefined}>
       <span class="agent-head"><span class=${`rdot rdot-${tone}`} aria-hidden="true"></span>
         <span class="agent-name" title=${card.name || p.id}>${card.name || p.id}</span></span>
-      <span class="agent-id mono small muted">${p.id}</span>
+      <span class="agent-id mono small muted">${p.id}${p.environment && p.environment !== 'prod' ? html` <span class="pbadge" title=${t.agentVia(p.via)}>${t.agentEnv[p.environment] ?? p.environment}</span>` : null}</span>
       <span class="agent-sum">${p.summary || card.description}</span>
       <span class="agent-meta small">
         ${p.reach !== 'ok' ? html`<span class=${`agent-reach is-${tone}`}>${t.agentReach[p.reach] ?? p.reach}</span>` : null}
@@ -101,7 +101,7 @@ function AgentProfile({ p, onExample, c, s }) {
     [t.agentFact.version, card.version], [t.agentFact.protocol, [card.binding, card.protocol && `A2A ${card.protocol}`].filter(Boolean).join(' · ')],
     [t.agentFact.provider, card.provider?.name], [t.agentFact.endpoint, card.endpoint],
     [t.agentFact.card, p.card ? null : p.card_url],
-    [t.agentFact.access, [p.needs_token ? t.agentToken : t.agentOpen, p.network ? t.agentNet[p.network] ?? p.network : null, p.via ? t.agentVia(p.via) : null].filter(Boolean).join(' · ')],
+    [t.agentFact.access, [p.needs_token ? t.agentToken : t.agentOpen, p.network ? t.agentNet[p.network] ?? p.network : null, p.via ? t.agentVia(p.via) : null, p.environment ? t.agentEnv[p.environment] ?? p.environment : null].filter(Boolean).join(' · ')],
     [t.agentFact.modes, card.input?.length ? `${card.input.join(', ')} → ${(card.output ?? []).join(', ')}` : null],
     [t.agentFact.gate, p.usage?.human_gate], [t.agentFact.allowed, p.usage?.allowed?.length ? p.usage.allowed.map(x => t.agentModes[x] ?? x).join(', ') : null],
     [t.agentFact.owner, p.owner],

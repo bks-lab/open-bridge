@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=./_schema.yaml
+# A2A broker: a relay this Bridge reaches peers through (docs/a2a-brokers.md).
+# Copy to infra/a2a-brokers/<name>.yaml. A peer you reach directly belongs in
+# infra/a2a-peers/ instead.
+#
+# The credentials are secret REFERENCES, never values (rules/secret-placement.md).
+# The client resolves them through skills/secrets `run`, so a value never reaches a
+# command line, a log or the session.
+name: example-broker             # slug, must equal the filename
+scope: user                      # user for your own; org when an overlay ships the file
+summary: "<one line: whose broker this is and what it is for>"
+url: "https://a2a.example.org"   # the broker's origin, no path
+client: skills/example-a2a/scripts/example_broker.py   # speaks the broker: <client> --broker <name> peers|card|ask|get
+bridge: example-bridge           # this Bridge's own name at the broker (an org-shared entry leaves it out)
+environment: prod                # prod | test | dev, shown beside each peer
+credentials:                     # references only; the client says which keys it reads
+  client_id: "keychain://example-a2a/example-bridge-client-id"
+  client_secret: "keychain://example-a2a/example-bridge-client-secret"
+peers:                           # whom you may ask there: a name, or {id, summary} to label it
+  - {id: example-peer, summary: "<whose bridge, what for>"}
+network: public                  # tailnet | public, informational
+owner: "<person or team that runs the broker>"

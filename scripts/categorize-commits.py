@@ -199,7 +199,7 @@ PERSONAL_PATTERNS = [
 # member Bridge keeps the upstream palette; an undeclared one stays `user`.
 _CLUSTER_WRAPPER_RE = re.compile(
     r"^(?:identity/(?:personas|mandants|accounts|contracts|designs)"
-    r"|infra/(?:channels|remotes|secret-stores|a2a-peers)"
+    r"|infra/(?:channels|remotes|secret-stores|a2a-peers|a2a-brokers)"
     r"|workflow/(?:briefings|contexts|projects))/"
     r"(?!_(?:schema|template))"
     r"[^/]+\.(?:yaml|md)$"
@@ -897,6 +897,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
     "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
+    "scripts/tests/test_a2a_brokers_schema.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which

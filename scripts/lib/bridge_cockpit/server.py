@@ -302,7 +302,7 @@ class App:
         self.tab_history = TabHistory(self)             # a tab's whole conversation, searchable (tab_history.py)
         self.usage = Usage(root=self.root)
         self.quick = Quick(self, claude=self.runner.claude)
-        self.runner.a2a_sources = frozenset(self.runner.source_script(s["script"]) for s in cfg.a2a_sources)
+        self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
         self.bridges = Bridges(self.root)
         self.triage = Triage(self)

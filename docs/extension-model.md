@@ -66,7 +66,7 @@ the path decides.
 
 | Files | Read from | Unrecognised or undeclared |
 |---|---|---|
-| instance files directly in `identity/personas/`, `identity/mandants/`, `identity/accounts/`, `identity/contracts/`, `identity/designs/` (Markdown, `scope:` inside the `---` fence), `infra/channels/`, `infra/remotes/`, `infra/secret-stores/`, `infra/a2a-peers/`, `workflow/briefings/`, `workflow/contexts/`, `workflow/projects/` | top-level `scope:` | path rule, `user` |
+| instance files directly in `identity/personas/`, `identity/mandants/`, `identity/accounts/`, `identity/contracts/`, `identity/designs/` (Markdown, `scope:` inside the `---` fence), `infra/channels/`, `infra/remotes/`, `infra/secret-stores/`, `infra/a2a-peers/`, `infra/a2a-brokers/`, `workflow/briefings/`, `workflow/contexts/`, `workflow/projects/` | top-level `scope:` | path rule, `user` |
 | `themes/<name>.yaml`, plus the logo it names in `branding.logo_ascii:` | `meta.scope` | shipped themes `core`, any other `user` |
 | `docs/**/*.md` outside `docs/user/`, `docs/org/`, `docs/personal/` | top-level `scope:`, a backstop that `validate-bridge.py` fails unless it says `core` | undeclared `core`, unrecognised `user` |
 | files under `skills/<name>/`, except the user paths above | `metadata.scope` in that skill's `SKILL.md` | `user` (fail closed) |

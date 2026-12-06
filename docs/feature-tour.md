@@ -49,6 +49,7 @@ self-contained. Skim the index, jump to what you need, ignore the rest.
 | infra | [secret-stores](#infrasecret-stores) | where a secret lives, who reaches it, which kind belongs in it |
 | infra | [object-stores](#infraobject-stores) | where content that is not configuration lives: recordings, documents, exports |
 | infra | [a2a-peers](#infraa2a-peers) | an A2A agent this Bridge may ask: card, auth, token reference |
+| infra | [a2a-brokers](#infraa2a-brokers) | a broker this Bridge asks peers through: address, client, own name there, identity references |
 | infra | [utilities](#infrautilities) | a supply contract at a location: power, gas, water, heat |
 | workflow | [briefings](#workflowbriefings) | what a briefing shows, from which trackers |
 | workflow | [mail-profiles](#workflowmail-profiles) | one occasion for writing mail: footer, theme, greeting |
@@ -358,6 +359,26 @@ really there.
 never values.
 
 Full doc: [`docs/object-store.md`](object-store.md).
+
+## infra/a2a-brokers/
+
+A broker (relay) this Bridge reaches peers through: its address, the client
+script that speaks it, this Bridge's name and identity there (secret references
+only) and the peers it may ask there. One file per broker, so a test broker sits
+beside the production one; `environment: test` marks every peer of it. An org
+overlay can share a broker with every member and label its peers; the client
+then derives each member's own name.
+
+**Create:** `cp infra/a2a-brokers/_template.yaml infra/a2a-brokers/<name>.yaml`
+(the `name:` field must equal the filename).
+
+**Schema:** `infra/a2a-brokers/_schema.yaml`.
+
+**Used by:** the cockpit's agents page, which takes every broker file as a
+source of peers by itself, and the client skill the file names
+(`<client> --broker <name> peers|card|ask|get`).
+
+Full doc: [`docs/a2a-brokers.md`](a2a-brokers.md).
 
 ## infra/a2a-peers/
 

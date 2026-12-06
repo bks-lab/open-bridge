@@ -1,0 +1,89 @@
+# A2A Broker Schema, JSON Schema Draft 2020-12 in YAML
+#
+# One relay this Bridge reaches A2A peers THROUGH (docs/a2a-brokers.md), as
+# opposed to infra/a2a-peers/, where each file is one peer reached directly.
+# Discovery is the glob infra/a2a-brokers/*.yaml minus `_`-prefixed files.
+# Validated by scripts/validate-bridge.py; the cockpit (agents.py) and the
+# client script enforce the same refusals at run time.
+
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "urn:open-bridge:schema:a2a-broker"
+title: A2ABroker
+description: |
+  A broker or relay between Bridges: where it is, which script speaks it, this
+  Bridge's name there, references to its identity, and the peers it may ask there.
+
+type: object
+required: [name, scope, url, client]
+additionalProperties: false
+
+properties:
+  name:
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]{0,31}$"
+    description: "Slug, matching the filename. The cockpit shows it as the way a peer is reached."
+  scope:
+    enum: [org, user, private]
+    description: |
+      Promote-routing scope. A broker entry names this Bridge's identity at somebody's
+      relay, so it is never core: `user` for your own, `org` when an org overlay ships it.
+  summary:
+    type: string
+  url:
+    type: string
+    pattern: "^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?|http://(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?/?)$"
+    description: "The broker's origin, without a path. https only; loopback http for a local broker."
+  client:
+    type: string
+    pattern: "^skills/[a-z0-9][a-z0-9-]{0,63}/scripts/[a-z0-9_][a-z0-9_-]{0,63}\\.py$"
+    description: |
+      The script that speaks this broker, called as `<client> --broker <name> <verb>`
+      (verbs: peers, card, ask, get; docs/a2a-brokers.md#the-client-contract).
+  bridge:
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    description: |
+      This Bridge's own name at the broker (the asker the broker sees). Left out in an
+      entry an org overlay shares with everyone: the client derives each member's name
+      then (docs/a2a-brokers.md#a-broker-the-organisation-shares).
+  environment:
+    enum: [prod, test, dev]
+    default: prod
+    description: "Shown beside each peer, so a test answer is never read as a real one."
+  credentials:
+    type: object
+    description: |
+      This Bridge's identity at the broker, as secret REFERENCES, never values. The
+      client names the keys it reads (for example client_id and client_secret). Left
+      out in a shared entry, like `bridge`.
+    additionalProperties:
+      type: string
+      pattern: "^(keychain|env|azure-keyvault|1password|keepass|vault|file)://\\S+$"
+  peers:
+    type: array
+    description: |
+      The peers this Bridge may ask through this broker, by their name there: a bare
+      name, or a mapping with a summary that labels it (for example as a test system).
+    items:
+      oneOf:
+        - type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+        - type: object
+          required: [id]
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+            summary:
+              type: string
+            owner:
+              type: string
+    uniqueItems: true
+  options:
+    type: object
+    description: "Settings only the client reads (for example a mode). CORE passes them on unread."
+  network:
+    enum: [tailnet, public]
+  owner:
+    type: string

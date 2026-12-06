@@ -132,7 +132,7 @@ their defaults:
 | `flow.prio.haiku.enabled` | `false` | **Read in with Haiku** at Prio's foot: a small Claude model ranks the points as Jev does, see [Work through](#work-through-flow). Off, the button does not show and the route refuses (`prio_off`). Haiku needs no Jev: `integrations.typesafe` may be off |
 | `flow.prio.haiku.budget_per_day` | `6` | how many read-ins a day Haiku may run (the fallback included); `0` none. A run is counted before the call, also when it fails |
 | `flow.prio.haiku.model` | none | the model of Read in with Haiku, `haiku`, `sonnet` or `opus`; none: the service `cockpit-prio` of `workflow/ai-services/` (default Haiku) |
-| `a2a_sources` | none | further sources of A2A peers beside `infra/a2a-peers/`: a list of `{name, script}`, `script` a skill's own `skills/<skill>/scripts/<name>.py` that reaches agents another way (an access proxy, a broker) and keeps its own credentials. At most four; a bad entry is ignored and named in `status`. Contract under [Peers from a script](#5-asking-claude-the-relay) |
+| `a2a_sources` | none | further sources of A2A peers beside `infra/a2a-peers/`: a list of `{name, script}`, `script` a skill's own `skills/<skill>/scripts/<name>.py` that reaches agents another way (an access proxy, a broker) and keeps its own credentials. At most four; a bad entry is ignored and named in `status`. Contract under [Peers from a script](#5-asking-claude-the-relay). Brokers of `infra/a2a-brokers/` join as sources by themselves ([a2a-brokers.md](a2a-brokers.md)) |
 | `snapshot_minutes` | `60` | while the server runs, save the cmux layout this often, only when it changed; `0` = only on "Save layout now" |
 | `idle_minutes` | `10` | a tab the terminal reports as waiting that has been still this long and whose last words ask nothing (no question mark, no options, nothing typed in its prompt) is done, not waiting: it leaves "waits for you" and counts as "to review" in its area; a tab whose item or task is settled is done at once; it reads the tab's screen, so without a terminal driver that serves screens (or with the questions off) only the settled rule applies and every other tab keeps waiting; an idle tab raises no "waits for an hour" and the decision guide does not read it; `0` = off |
 | `person_name` | none | how Claude and Jev name you; without it they say "the user". With `flow.enabled`, a task whose next step names you is yours, not one that waits on others |
@@ -4529,6 +4529,16 @@ cockpit run from another checkout. It keeps its credentials to itself; nothing i
 carries one, and the card summary keeps only scheme names. The list of peers is
 read again every five minutes or on "check again", and a source that fails
 keeps its last list. A peer file of the same name wins over a source's peer.
+
+**Peers through a broker** (`infra/a2a-brokers/`). Every broker file is a
+source of its own, without an entry in `cockpit.a2a_sources`: the cockpit calls
+the file's `client` with `--broker <name>` in front of the same four shapes, and
+the runner lets that client through only with the name of a broker that is
+declared. Each such peer shows "through <broker>" and, when the broker is not
+`prod`, its environment as a badge in the list, so a test answer is never read
+as a real one. Two brokers may share one client. A `cockpit.a2a_sources` entry
+of the same name keeps its place and the broker is named in `status`. The file
+format and the client contract: [a2a-brokers.md](a2a-brokers.md).
 
 **The agent bar.** Above the conversation stands the chosen agent: its name,
 the dot of its last check, and what failed (card not readable, last message not

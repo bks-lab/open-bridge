@@ -134,6 +134,15 @@ SURFACES = [
         "exclude_prefixes": ["_"],
     },
     {
+        # An A2A broker: a relay this Bridge reaches peers through (docs/a2a-brokers.md).
+        # Validated for the peer's reasons: a raw secret, a credential that is not a
+        # reference or plain http to a remote host fails here, not at the first question.
+        "name": "a2a-broker",
+        "schema": "infra/a2a-brokers/_schema.yaml",
+        "instances": "infra/a2a-brokers/*.yaml",
+        "exclude_prefixes": ["_"],
+    },
+    {
         # An object store: where content that is not configuration lives, and
         # which class of content belongs in it (docs/object-store.md). Validated
         # for the reason the secret stores are: a typo in `backend:` or a

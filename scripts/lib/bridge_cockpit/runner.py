@@ -105,7 +105,8 @@ class Runner:
         # the activity of a point reads two git logs of a task's folder (activity.py); without git it reads file times
         self.git = shutil.which("git") if git == "auto" else git
         self.scripts = frozenset(str(self.code / p) for p in SCRIPT_PATHS)
-        # the scripts of cockpit.a2a_sources (absolute), let through in agents.argv_ok's shapes; set by the app
+        # the sources of A2A peers, let through in agents.argv_ok's shapes; set by the app: (absolute script, args),
+        # args empty for cockpit.a2a_sources and ("--broker", name) for a broker of infra/a2a-brokers/
         self.a2a_sources: frozenset = frozenset()
         self._live: dict[int, tuple[subprocess.Popen, bool]] = {}    # pid: (process, ends with the cockpit)
         self._live_lock = threading.Lock()
@@ -116,6 +117,10 @@ class Runner:
     def source_script(self, rel: str) -> str:
         """A script of cockpit.a2a_sources: a skill of this Bridge, so under root, not the code checkout."""
         return str(self.root / rel)
+
+    def source_entry(self, source: dict) -> tuple:
+        """One source as the runner lets it through: its absolute script and the arguments it always gets."""
+        return (self.source_script(source["script"]), tuple(source.get("args", ())))
 
     def check(self, argv: list[str]) -> None:
         if not isinstance(argv, list) or len(argv) < 2 or not all(isinstance(a, str) for a in argv):

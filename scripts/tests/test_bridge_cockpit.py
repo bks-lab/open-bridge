@@ -212,7 +212,7 @@ class FakeRunner(Runner):
         name = Path(argv[1]).stem
         rest, i = [], 2
         while i < len(argv):
-            if argv[i] in ("--root", "--by", "--view"):
+            if argv[i] in ("--root", "--by", "--view", "--broker"):
                 i += 2
                 continue
             rest.append(argv[i])
@@ -4992,6 +4992,98 @@ def test_the_runner_lets_a_source_script_through_only_in_its_shapes(world):
     for bad in ([r.python, script, "config"], [r.python, script, "card", "--json", "../x"],
                 [r.python, script, "peers"], [r.python, other, "peers", "--json"],
                 [r.python, r.script("skills/a2a/scripts/a2a.py"), "peers", "--json"]):
+        with pytest.raises(RunnerRefused):
+            r.check(bad)
+
+
+BROKER_CLIENT = "skills/team-a2a/scripts/team_broker.py"
+
+
+def broker_file(root: Path, stem: str, client: str = BROKER_CLIENT, **over) -> None:
+    """One infra/a2a-brokers/<stem>.yaml (its name the stem unless `name` says otherwise) and the client it names."""
+    entry = {"name": stem, "scope": "user", "url": f"https://{stem}.example.org", "client": client,
+             "bridge": "alex", "environment": "test", "summary": f"broker {stem}"}
+    entry.update(over)
+    folder = root / "infra" / "a2a-brokers"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{stem}.yaml").write_text("\n".join(f"{k}: {json.dumps(v)}" for k, v in entry.items()) + "\n",
+                                         encoding="utf-8")
+    script = root / client
+    if client.startswith("skills/") and ".." not in client and not script.exists():
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("# test double\n")
+
+
+def a2a_broker(world, name="team-test", peers=({"id": "sam-a", "summary": "Sam's test bridge"},)):
+    """A broker of infra/a2a-brokers/ as the cockpit sees it: a source whose script gets --broker <name>."""
+    broker_file(world.app.root, name)
+    cfg = load_web_config(world.app.root, {})
+    world.app.cfg = dataclasses.replace(world.app.cfg, a2a_sources=cfg.a2a_sources)
+    world.app.runner.a2a_sources = frozenset(world.app.runner.source_entry(s) for s in cfg.a2a_sources)
+    world.runner.handlers["team_broker.peers"] = lambda argv: ok({"peers": list(peers)})
+    world.runner.handlers["team_broker.card"] = lambda argv: ok({"card": {"name": "Sam A"}})
+
+
+def test_each_broker_file_becomes_a_source_that_names_its_broker(tmp_path):
+    broker_file(tmp_path, "team-prod", environment="prod")
+    broker_file(tmp_path, "team-test")
+    (tmp_path / "infra" / "a2a-brokers" / "_template.yaml").write_text("name: example\nclient: skills/x/scripts/x.py\n")
+    cfg = load_web_config(tmp_path, {})
+    assert [(s["name"], s["script"], s["args"], s["environment"]) for s in cfg.a2a_sources] == [
+        ("team-prod", BROKER_CLIENT, ("--broker", "team-prod"), "prod"),
+        ("team-test", BROKER_CLIENT, ("--broker", "team-test"), "test")]
+
+
+def test_a_broker_file_that_cannot_work_is_named_and_left_out(tmp_path):
+    broker_file(tmp_path, "no-client", client="skills/gone/scripts/gone.py")
+    (tmp_path / "skills" / "gone" / "scripts" / "gone.py").unlink()
+    broker_file(tmp_path, "evil", client="../evil.py")
+    broker_file(tmp_path, "wrong-name", name="other")
+    (tmp_path / "infra" / "a2a-brokers" / "broken.yaml").write_text("- not a mapping\n")
+    cfg = load_web_config(tmp_path, {})
+    assert cfg.a2a_sources == ()
+    warned = " ".join(cfg.config_warnings)
+    for named in ("no-client", "gone.py", "evil", "wrong-name", "broken.yaml"):
+        assert named in warned, named
+
+
+def test_a_cockpit_source_and_a_broker_of_the_same_name_keep_the_source(tmp_path):
+    (tmp_path / SOURCE_SCRIPT).parent.mkdir(parents=True)
+    (tmp_path / SOURCE_SCRIPT).write_text("")
+    broker_file(tmp_path, "relay")
+    cfg = load_web_config(tmp_path, {"cockpit": {"a2a_sources": [{"name": "relay", "script": SOURCE_SCRIPT}]}})
+    assert [(s["name"], s["script"]) for s in cfg.a2a_sources] == [("relay", SOURCE_SCRIPT)]
+    assert "infra/a2a-brokers/relay.yaml" in " ".join(cfg.config_warnings)
+
+
+def test_a_broker_peer_is_listed_reached_and_asked_with_its_broker_named(world):
+    a2a_broker(world)
+    world.app.agents.refresh_cards(block=True)
+    peer = world.app.agents.state()["peers"][0]
+    assert (peer["id"], peer["via"], peer["environment"]) == ("sam-a", "team-test", "test")
+    script = world.app.runner.source_script(BROKER_CLIENT)
+    assert world.runner.of("team_broker.peers")[0][1:] == [script, "--broker", "team-test", "peers", "--json"]
+    assert world.runner.of("team_broker.card")[0][1:] == [script, "--broker", "team-test", "card", "--json", "sam-a"]
+    world.runner.handlers["team_broker.ask"] = lambda argv: a2a_answer(state="working", text="", task="t-7")
+    res = world.act("a2a_ask", peer="sam-a", text="hallo?")
+    wait_agents(world)
+    assert world.runner.of("team_broker.ask")[0][1:8] == [script, "--broker", "team-test", "ask", "--json", "--wait", "90"]
+    world.runner.handlers["team_broker.get"] = lambda argv: a2a_answer(text="Ja.")
+    world.act("a2a_poll", conv=res["conv"])
+    assert wait_agents(world)[0]["turns"][0]["a"] == "Ja."
+    assert world.runner.of("team_broker.get")[0][1:] == [script, "--broker", "team-test", "get", "--json", "sam-a", "t-7"]
+
+
+def test_the_runner_lets_a_broker_client_through_only_with_its_own_broker(world):
+    a2a_broker(world)
+    r = world.app.runner
+    script = r.source_script(BROKER_CLIENT)
+    r.check([r.python, script, "--broker", "team-test", "peers", "--json"])
+    r.check([r.python, script, "--broker", "team-test", "ask", "--json", "--wait", "90", "sam-a", "--", "x"])
+    for bad in ([r.python, script, "peers", "--json"],                                  # the broker must be named
+                [r.python, script, "--broker", "team-prod", "peers", "--json"],         # and be one that is declared
+                [r.python, script, "--broker", "team-test", "setup"],
+                [r.python, script, "--broker", "team-test", "--broker", "team-test", "peers", "--json"]):
         with pytest.raises(RunnerRefused):
             r.check(bad)
 

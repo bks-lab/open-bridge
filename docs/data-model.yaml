@@ -219,6 +219,16 @@ families:
     route: "an A2A agent this Bridge may ask: card, auth, token reference"
     skill: a2a
 
+  - path: infra/a2a-brokers/
+    object: "a relay this Bridge reaches A2A peers through: address, client script, own name there, identity references"
+    island: "core: template, schema; user: entries; org: a team's broker"
+    lives: [core, private, overlay]
+    references: ["credentials.* → a secret store, by URI", "client → a skill's script"]
+    writer: "the broker's client skill"
+    read: named
+    route: "a broker or relay that peers are reached through, more than one possible (prod, test); never a raw secret, references only"
+    guide: ["docs/a2a-brokers.md"]
+
   - path: infra/object-stores/
     object: "where content that is not configuration lives, who reaches it, which class belongs in it"
     island: "core: template, schema; user: entries"
