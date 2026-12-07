@@ -43,6 +43,8 @@ User wants to...
 │                                             (called from Phase 5)
 ├── Pull calendar/chat context for transcript → Read references/full-workflow.md § Phase 1.5
 │                                             (driven by integrations.meeting_context.*)
+├── File follow-ups into the inbox          → Read references/full-workflow.md § 5d
+│                                             (only the reader's actions, waiting as waiting)
 ├── Send meeting summary email              → Read references/distribution-email.md
 │                                             (called from Phase 7, after updates + protocol)
 └── Questions about debrief                 → Answer from this file

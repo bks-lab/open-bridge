@@ -177,6 +177,17 @@ Clarify with the user beforehand:
 - Which project? (#18 CustomerA, #25 Org Operations, #20 Agents & MCPs, etc.)
 - Who is the assignee?
 
+#### Inbox items: only the reader's own actions
+
+File an inbox item only for an action that lies with the reader. Facts, context and other
+people's tasks stay in the protocol; anything a task's next step or an issue already
+carries gets no second item. "Wait for X / X will send / X will do" is a waiting item:
+file it, then `inbox.py defer <id> --until <date> --on "<who>"` (meeting date, else a week
+out). Urgency `today` only if the meeting named today or tomorrow, else `later`, plus
+`--due` when a date was named. Add a `--closes-when-json` probe (`gh_pr`, `gh_issue`,
+`path_exists`) wherever the live source can tell. Full rules:
+`references/full-workflow.md` § 5d.
+
 #### Archive
 
 **Repo routing first!** Default is `<your-bridge>/work/archive/days/{YYYY-MM}/`,
