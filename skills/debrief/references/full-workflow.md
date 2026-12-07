@@ -436,6 +436,33 @@ to that stakeholder, it needs to land somewhere they actually look. Surface this
 line in Checkpoint 2, same as the unbound-action-items question above — don't infer that the
 stakeholder will see it just because they said it themselves in the call.
 
+### 5d. What becomes an inbox item
+
+Debrief files into the Bridge inbox only what asks something of the **reader**. In a
+measured instance, 26 of the 63 items debrief filed (41 %) were dropped unread: almost
+every action item had been filed as `--kind decision|question --gate only-you`, often
+`--urgency today`, with no date and no `closes_when`, and the briefing then listed all of
+them under "Do every day". Apply these five rules before any `inbox.py add`:
+
+1. **Only the reader's own actions.** Facts, context and knowledge from the meeting stay
+   in the protocol and summary, never in the inbox (knowledge is not a decision). Other
+   people's tasks stay in the protocol, and in their tracker where 5c or the workflow
+   already says so.
+2. **Waiting is waiting.** "Wait for X's answer", "X will send", "X will do" asks nothing
+   of the reader. File it and defer it at once with the date the meeting named, or a
+   check-in a week out: `inbox.py defer <id> --until <YYYY-MM-DD> --on "<who>"` (add
+   `--check` to have it ask how it stands on that day). Never file it as a question for
+   the reader. Where the live source can tell, `add --waits-for-json '<probe>'` does the
+   same without a date.
+3. **Urgency follows the meeting.** `today` only when the meeting named today or
+   tomorrow, otherwise `later`. A date named in the meeting becomes `--due`.
+4. **A probe wherever the live source can tell.** A PR to merge, an issue to close, a file
+   to appear: `--closes-when-json` with `gh_pr`, `gh_issue`, `path_exists` or
+   `task_status` (see `docs/inbox.md` Probes), so the item closes itself and "closer:
+   person" stays the exception.
+5. **One item per action.** No inbox item for something a task's next step or a tracker
+   issue (Phase 5) already carries. Use `--key` so a re-run files nothing twice.
+
 ## Phase 6: Generate Protocol
 
 Read `protocol-templates.md` for the 4 depth-based templates (Full, Workshop,
