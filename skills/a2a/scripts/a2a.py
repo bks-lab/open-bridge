@@ -145,6 +145,10 @@ def resolve_target(target: str, root: Path) -> tuple[str, dict | None]:
     return peers[target]["card_url"], peers[target]
 
 
+# The action-request extension: metadata key and A2A-Extensions header value.
+ACTION = "https://a2a.bks-lab.com/ext/bridge/action-request/v1"
+
+
 # --------------------------------------------------------------------------- http
 
 def _open(req, timeout):
@@ -375,6 +379,8 @@ def _send_once(card: dict, question: str, protocol: str, url: str, *, token: str
                     subject=exchange.subject, session=exchange.session, reason=exchange.reason,
                     content=question)
     headers = {**_headers(protocol, token), "traceparent": exchange.traceparent()}
+    if metadata and ACTION in metadata:
+        headers["A2A-Extensions"] = ACTION  # without it the peer treats the message as a plain question
     try:
         status, body = http_json(url, body=payload, headers=headers, timeout=timeout)
     except Exception as exc:
@@ -451,6 +457,10 @@ def require_skill(card: dict, skill: str) -> None:
     if skill not in ids:
         raise A2AError(f"this peer's card has no {skill} skill: it takes questions only, "
                          "its owner has not switched on requests")
+    exts = (card.get("capabilities") or {}).get("extensions") or []
+    if ACTION not in {e.get("uri") for e in exts if isinstance(e, dict)}:
+        raise A2AError("peer does not support action-request; not sent "
+                       f"(its card does not declare {ACTION})")
 
 
 def print_task(task: dict, as_json: bool) -> int:
@@ -653,10 +663,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.cmd == "request":
                 meta = {"kind": "request", **({"subject": args.subject} if args.subject else {})}
                 task = ask(card, args.text, token=token, wait=args.wait, nonblocking=True,
-                           metadata={"bridge_request": meta}, exchange=ex)
+                           metadata={ACTION: meta}, exchange=ex)
             else:
                 task = ask(card, "rules and history", token=token,
-                           metadata={"bridge_request": {"kind": "policy"}}, exchange=ex)
+                           metadata={ACTION: {"kind": "policy"}}, exchange=ex)
             return print_task(task, args.json)
         if args.cmd == "get":
             url, peer = resolve_target(args.peer, root)

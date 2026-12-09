@@ -340,6 +340,7 @@ def test_a_question_after_a_double_dash_may_start_with_a_dash(monkeypatch, bridg
 def request_card():
     card = v1_card()
     card["skills"] = [{"id": "peer_qa"}, {"id": "owner_request"}, {"id": "owner_policy"}]
+    card["capabilities"] = {"extensions": [{"uri": a2a.ACTION, "required": False}]}
     return card
 
 
@@ -350,7 +351,8 @@ def test_request_sends_the_subject_as_metadata_and_returns_at_once(monkeypatch, 
     monkeypatch.setattr(a2a, "http_json", rec)
     assert a2a.main(["request", "open", "Bitte lade mich ein.", "--subject", "cloudflare/x/member"]) == 1
     msg = rec.calls[0]["body"]["params"]["message"]
-    assert msg["metadata"] == {"bridge_request": {"kind": "request", "subject": "cloudflare/x/member"}}
+    assert msg["metadata"] == {a2a.ACTION: {"kind": "request", "subject": "cloudflare/x/member"}}
+    assert rec.calls[0]["headers"]["A2A-Extensions"] == a2a.ACTION
     assert rec.calls[0]["body"]["params"]["configuration"] == {"returnImmediately": True}
     # The task id is printed, so the caller can come back with `get`.
     assert "t-9" in capsys.readouterr().out
@@ -366,13 +368,27 @@ def test_request_refuses_a_peer_that_takes_no_requests(monkeypatch, bridge, caps
     assert "owner_request" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("argv", [["request", "open", "Bitte."], ["rules", "open"]])
+def test_request_and_rules_abort_when_the_card_does_not_declare_action(monkeypatch, bridge, capsys, argv):
+    card = request_card()
+    card["capabilities"] = {}
+    monkeypatch.setattr(a2a, "repo_root", lambda start=None: bridge)
+    monkeypatch.setattr(a2a, "fetch_card", lambda url: card)
+    rec = Recorder([])
+    monkeypatch.setattr(a2a, "http_json", rec)
+    assert a2a.main(argv) != 0
+    assert rec.calls == []
+    assert "not sent" in capsys.readouterr().err
+
+
 def test_rules_reads_the_policy_view(monkeypatch, bridge, capsys):
     monkeypatch.setattr(a2a, "repo_root", lambda start=None: bridge)
     monkeypatch.setattr(a2a, "fetch_card", lambda url: request_card())
     rec = Recorder([(200, v1_task(text="Rules for you:\n- r-1: allow x"))])
     monkeypatch.setattr(a2a, "http_json", rec)
     assert a2a.main(["rules", "open"]) == 0
-    assert rec.calls[0]["body"]["params"]["message"]["metadata"] == {"bridge_request": {"kind": "policy"}}
+    assert rec.calls[0]["body"]["params"]["message"]["metadata"] == {a2a.ACTION: {"kind": "policy"}}
+    assert rec.calls[0]["headers"]["A2A-Extensions"] == a2a.ACTION
     assert "r-1: allow x" in capsys.readouterr().out
 
 

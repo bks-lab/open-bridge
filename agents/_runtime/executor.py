@@ -273,7 +273,8 @@ class ClaudeAgentExecutor(AgentExecutor):
             # Parsed whether or not requests are set up: a request to an agent without
             # them must be refused, not answered as a question.
             request_kind, request_subject = request_of(
-                getattr(context.message, "metadata", None))
+                getattr(context.message, "metadata", None),
+                getattr(context, "requested_extensions", None) or ())
 
         # A direct Message instead of a task (spec 1.0.1 §3.1.1), only from a runner
         # that knows its answer before the turn: the script runner. Never for a

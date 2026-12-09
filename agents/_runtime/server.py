@@ -239,7 +239,7 @@ def build_app(cfg: AgentConfig) -> Starlette:
                 allow_methods=["GET", "POST", "OPTIONS"],
                 # ``A2A-Version`` rides on every v1.0 JSON-RPC call; a browser on
                 # another origin preflights it, and an unlisted header fails there.
-                allow_headers=["Content-Type", "A2A-Version"],
+                allow_headers=["Content-Type", "A2A-Version", "A2A-Extensions"],
             )
         ],
     )

@@ -1,7 +1,7 @@
 """Owner policy for peer requests: the owner's rules, and the ledger of every request.
 
 A peer may ask for something to be DONE rather than answered (see ``executor.py``,
-``bridge_request`` metadata). Whether that needs the owner is decided here:
+``metadata[ACTION]``, the action-request extension). Whether that needs the owner is decided here:
 
 - ``rules.yaml`` holds the owner's standing decisions, one per peer and subject:
   ``allow`` (no need to ask again) or ``deny`` (never). The runtime adds a rule only
@@ -57,6 +57,14 @@ except ImportError:  # pragma: no cover
     fcntl = None
 
 logger = logging.getLogger(__name__)
+
+# The action-request extension (docs/extensions/action-request.md in the broker repo). A
+# request is only recognised when the caller activated it with ``A2A-Extensions: ACTION``.
+ACTION = "https://a2a.bks-lab.com/ext/bridge/action-request/v1"
+ACTION_DESCRIPTION = (
+    "Marks a message as a request that something be done, not answered. Rules the owner set "
+    "decide first, the owner otherwise. Kinds: request (with subject) and policy (which rules "
+    "apply to me).")
 
 EFFECTS = frozenset({"allow", "deny"})
 
