@@ -1,8 +1,8 @@
 """Peer requests: something to be DONE, decided by the owner or by a rule the owner set.
 
 The executor hands a message here when its metadata carries
-``bridge_request: {"kind": "request", "subject": "..."}`` (or ``{"kind": "policy"}``)
-and the instance has ``requests:`` on. The model never sees a request:
+``metadata[ACTION]`` = ``{"kind": "request", "subject": "..."}`` (or ``{"kind": "policy"}``),
+the caller activated ACTION (``A2A-Extensions`` header), and the instance has ``requests:`` on. The model never sees a request:
 
 1. the ledger records it
 2. a rule for this peer and subject decides it, deny before allow, or else the owner
@@ -26,7 +26,7 @@ from a2a.server.tasks import TaskUpdater
 from a2a.types import TaskState
 
 from .approval import Decision
-from .policy import PolicyError, RequestsConfig, policy_for, valid_peer_subject
+from .policy import ACTION, PolicyError, RequestsConfig, policy_for, valid_peer_subject
 
 logger = logging.getLogger(__name__)
 
@@ -255,9 +255,13 @@ class OwnerRequests:
         return updater.new_agent_message([new_text_part(text)])
 
 
-def request_of(metadata) -> tuple[str, str]:
-    """``(kind, subject)`` from ``bridge_request`` metadata; ``("", "")`` when absent."""
-    if not metadata:
+def request_of(metadata, activated=()) -> tuple[str, str]:
+    """``(kind, subject)`` from ``metadata[ACTION]``; ``("", "")`` when absent.
+
+    Without ``ACTION`` among the ``activated`` extensions the metadata is ignored: the
+    message is a normal one.
+    """
+    if not metadata or ACTION not in activated:
         return "", ""
     try:
         if isinstance(metadata, dict):
@@ -265,7 +269,7 @@ def request_of(metadata) -> tuple[str, str]:
         else:
             from google.protobuf.json_format import MessageToDict
             md = MessageToDict(metadata)
-        br = md.get("bridge_request")
+        br = md.get(ACTION)
     except Exception:  # noqa: BLE001 — absent or malformed metadata is a plain question
         return "", ""
     if not isinstance(br, dict):

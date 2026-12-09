@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from a2a.types import (
     AgentCapabilities,
+    AgentExtension,
     AgentCard,
     AgentInterface,
     AgentProvider,
@@ -21,18 +22,19 @@ from a2a.utils import TransportProtocol
 from a2a.utils.constants import PROTOCOL_VERSION_CURRENT
 
 from .config import AgentConfig
+from .policy import ACTION, ACTION_DESCRIPTION
 
 
-# Added to the card when ``requests:`` is on (see _runtime/policy.py). Send with
-# message metadata ``bridge_request: {"kind": "request", "subject": "..."}`` or
-# ``{"kind": "policy"}``.
+# Added to the card when ``requests:`` is on (see _runtime/policy.py), together with the
+# ACTION extension. Send with header ``A2A-Extensions: ACTION`` and message metadata
+# ``{ACTION: {"kind": "request", "subject": "..."}}`` or ``{ACTION: {"kind": "policy"}}``.
 REQUEST_SKILLS = (
     ("owner_request", "Ask the owner to do something",
      "A request goes to the owner, not to the model. The owner decides, or a rule the owner "
-     "set does. Metadata bridge_request {kind: request, subject: <short key>}."),
+     "set does. Activate the action-request extension, metadata {kind: request, subject: <short key>}."),
     ("owner_policy", "Read the rules and history that concern you",
      "Returns the owner's rules for your peer id and your recorded requests. "
-     "Metadata bridge_request {kind: policy}."),
+     "Activate the action-request extension, metadata {kind: policy}."),
 )
 
 
@@ -109,7 +111,10 @@ def build_agent_card(cfg: AgentConfig) -> AgentCard:
                 protocol_version=PROTOCOL_VERSION_CURRENT,
             )
         ],
-        capabilities=AgentCapabilities(streaming=True, push_notifications=False),
+        capabilities=AgentCapabilities(
+            streaming=True, push_notifications=False,
+            extensions=[AgentExtension(uri=ACTION, description=ACTION_DESCRIPTION, required=False)]
+            if cfg.requests.enabled else []),
         default_input_modes=[TEXT],
         default_output_modes=[TEXT],
         skills=skills,

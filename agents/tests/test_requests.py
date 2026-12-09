@@ -28,7 +28,7 @@ from _runtime.approval import ApprovalConfig, Decision
 from _runtime.auth import AuthConfig, Peer
 from _runtime.card import build_agent_card
 from _runtime.config import load_agent_config
-from _runtime.policy import Policy, RequestsConfig
+from _runtime.policy import ACTION, Policy, RequestsConfig
 from _runtime.server import build_app
 
 TOKEN = "m" * 40
@@ -105,17 +105,18 @@ def make_client(monkeypatch):
         c.__exit__(None, None, None)
 
 
-def _send(client, text=ASK, *, kind="request", subject=SUBJECT, message_id="m-1"):
+def _send(client, text=ASK, *, kind="request", subject=SUBJECT, message_id="m-1", activate=True,
+          legacy_key=False):
     message = {"role": "ROLE_USER", "messageId": message_id, "parts": [{"text": text}]}
     if kind:
         meta = {"kind": kind}
         if subject:
             meta["subject"] = subject
-        message["metadata"] = {"bridge_request": meta}
+        message["metadata"] = {"bridge_request" if legacy_key else ACTION: meta}
     r = client.post(DEFAULT_RPC_URL, json={"jsonrpc": "2.0", "id": "1", "method": "SendMessage",
                                            "params": {"message": message,
                                                       "configuration": {"returnImmediately": True}}},
-                    headers=AUTH)
+                    headers={**AUTH, "A2A-Extensions": ACTION} if activate else AUTH)
     assert r.status_code == 200, r.text
     return r.json()["result"]["task"]
 
@@ -419,3 +420,40 @@ def test_cancelling_a_waiting_request_is_recorded(make_client, tmp_path):
     while "cancelled" not in [e["event"] for e in _ledger(cfg)] and time.monotonic() < deadline:
         time.sleep(0.05)
     assert "cancelled" in [e["event"] for e in _ledger(cfg)]
+
+
+# --- action-request extension (a2a-broker#77) ----------------------------------------
+
+def test_the_card_declares_the_action_extension_only_when_requests_are_on(tmp_path):
+    on = build_agent_card(_cfg(tmp_path))
+    assert [(e.uri, e.required) for e in on.capabilities.extensions] == [(ACTION, False)]
+    off = dataclasses.replace(_cfg(tmp_path), requests=RequestsConfig())
+    assert list(build_agent_card(off).capabilities.extensions) == []
+
+
+def test_request_of_needs_the_activation():
+    from _runtime.owner_requests import request_of
+    md = {ACTION: {"kind": "request", "subject": "x/y"}}
+    assert request_of(md) == ("", "")
+    assert request_of(md, activated={"https://other/ext"}) == ("", "")
+    assert request_of(md, activated={ACTION}) == ("request", "x/y")
+    assert request_of({ACTION: {"kind": "policy"}}, activated={ACTION}) == ("policy", "")
+
+
+def test_the_old_bridge_request_key_is_no_longer_recognised():
+    from _runtime.owner_requests import request_of
+    assert request_of({"bridge_request": {"kind": "request", "subject": "x/y"}}, activated={ACTION}) == ("", "")
+
+
+def test_without_activation_a_request_message_is_a_normal_question(make_client, tmp_path):
+    cfg = _cfg(tmp_path)
+    task = _send(make_client(cfg), activate=False)
+    assert task["status"]["state"] != "TASK_STATE_REJECTED"
+    assert _FakeApprover.requests == [] or _FakeApprover.requests[0].get("kind", "answer") == "answer"
+    assert not _ledger(cfg)
+
+
+def test_the_legacy_key_with_the_header_is_a_normal_question(make_client, tmp_path):
+    cfg = _cfg(tmp_path)
+    _send(make_client(cfg), legacy_key=True)
+    assert not _ledger(cfg)

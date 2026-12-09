@@ -22,6 +22,7 @@ from starlette.testclient import TestClient
 import _runtime.server as server_module
 from _runtime import journal as runtime_journal
 from _runtime.approval import ApprovalConfig, Decision
+from _runtime.policy import ACTION
 from _runtime.auth import AuthConfig, Peer
 from _runtime.config import load_agent_config
 from _runtime.runner import usage_of
@@ -275,11 +276,11 @@ def test_r3_record_never_writes_on_the_callers_thread(tmp_path):
 
 def test_r6_a_request_subject_never_reaches_the_events_file(jdir):
     params = {"message": {"role": "ROLE_USER", "messageId": "m-r6", "parts": [{"text": "please"}],
-                          "metadata": {"bridge_request": {"kind": "request", "subject": "invite me to x"}}},
+                          "metadata": {ACTION: {"kind": "request", "subject": "invite me to x"}}},
               "configuration": {"returnImmediately": True}}
     with _client(_cfg()) as c:
         r = c.post(DEFAULT_RPC_URL, json={"jsonrpc": "2.0", "id": "1", "method": "SendMessage", "params": params},
-                   headers=V1)
+                   headers={**V1, "A2A-Extensions": ACTION})
         _final(c, r.json()["result"]["task"]["id"])
     events = _events(jdir)
     assert any(e["event"] == "received" and e["kind"] == "request" for e in events)

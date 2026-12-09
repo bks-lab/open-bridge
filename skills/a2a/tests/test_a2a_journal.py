@@ -334,7 +334,8 @@ def test_the_cli_reads_the_journal_of_the_bridge_it_runs_in(tmp_path, capsys, mo
 def v1_card():
     return {"name": "peer", "supportedInterfaces": [
         {"url": "https://peer.example/", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
-        "skills": [{"id": "peer_qa"}, {"id": "owner_request"}]}
+        "skills": [{"id": "peer_qa"}, {"id": "owner_request"}],
+        "capabilities": {"extensions": [{"uri": "https://a2a.bks-lab.com/ext/bridge/action-request/v1"}]}}
 
 
 def v1_task(state="TASK_STATE_COMPLETED", task_id="k-1"):
