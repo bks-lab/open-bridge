@@ -53,8 +53,9 @@ concurrency slot while it waits. It then runs your approver command: JSON in on
 stdin, one decision out on stdout (`approve`, `edit` with `text`, `reject`,
 `timeout`). A crash, garbage or silence past `timeout_sec` sends nothing. The
 approver is yours to write: a messenger note with a quoted reply, a push button, a
-page. Callers should ask with `a2a.sh ask <peer> "..." --wait <seconds>`, which sends
-without blocking and polls.
+page. `a2a.sh ask <peer> "..."` always sends without blocking (`returnImmediately`)
+and polls for 10 seconds by default; for a slower approver pass `--wait <seconds>`,
+or fetch the task later with `a2a.sh get`.
 
 ## 4b. Requests: a peer asks for something to be DONE (optional)
 

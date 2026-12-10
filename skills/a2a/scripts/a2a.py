@@ -51,6 +51,8 @@ CARD_PATH = "/.well-known/agent-card.json"
 LEGACY_CARD_PATH = "/.well-known/agent.json"
 SUPPORTED_MAJORS = ("0.", "1.")
 TERMINAL = {"completed", "failed", "canceled", "rejected"}
+# Interrupted: the peer waits for the CALLER (0.x spells it with a hyphen). Polling cannot help.
+INTERRUPTED = {"input_required", "input-required", "auth_required", "auth-required"}
 # A peer whose slots are all taken ends the task failed with reason "busy" and a
 # suggested retry_after_s (open-bridge#640). ask() waits that long (capped) and asks
 # again, up to busy_retries times, so the busy text never comes back as an answer.
@@ -404,7 +406,7 @@ def _send_once(card: dict, question: str, protocol: str, url: str, *, token: str
                     context_id=task.get("contextId") or context_id, state=state or None,
                     content=task_text(task) if state == "completed" else None)
     deadline = time.monotonic() + wait
-    while _state(task) not in TERMINAL and task.get("id") and time.monotonic() < deadline:
+    while _state(task) not in TERMINAL | INTERRUPTED and task.get("id") and time.monotonic() < deadline:
         time.sleep(poll_every)
         task = get_task(card, task["id"], token=token, timeout=timeout, exchange=exchange, known=state) or task
         state = _state(task)
@@ -614,7 +616,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("peers")
     c = sub.add_parser("card"); c.add_argument("target")
     a = sub.add_parser("ask"); a.add_argument("peer"); a.add_argument("question")
-    a.add_argument("--context"); a.add_argument("--wait", type=float, default=0)
+    a.add_argument("--context")
+    a.add_argument("--wait", type=float, default=10, metavar="S",
+                   help="client-side wait: after sending (the request always uses returnImmediately) the client "
+                        "polls GetTask for up to S seconds (default 10); 0 = return the receipt with the task id "
+                        "at once, fetch it later with `a2a get`")
     a.add_argument("--json", action="store_true")
     a.add_argument("--reason", default="", help="local only: the issue or task this ask is for (journal)")
     g = sub.add_parser("get"); g.add_argument("peer"); g.add_argument("task_id")
@@ -651,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
             token = with_token(peer, argv)
             ex = exchange(journal_peer(args.peer, peer), "question")
             task = ask(fetch_card_for(url, ex), args.question, token=token, context_id=args.context, wait=args.wait,
-                       exchange=ex)
+                       nonblocking=True, exchange=ex)
             return print_task(task, args.json)
         if args.cmd in ("request", "rules"):
             url, peer = resolve_target(args.peer, root)
