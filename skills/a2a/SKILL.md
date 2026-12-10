@@ -28,7 +28,7 @@ Read the referenced file ONLY when the branch below sends you there.
 |---|---|
 | `peers` | list `infra/a2a-peers/*.yaml` |
 | `card <peer\|url>` | fetch the card, report endpoint, version, dialect, https, skills, schemes |
-| `ask <peer> "<question>" [--context ID] [--wait S] [--json]` | send one question in the peer's dialect; `--wait` polls a held task (a peer waiting for its owner's approval) |
+| `ask <peer> "<question>" [--context ID] [--wait S] [--json]` | send one question in the peer's dialect; always sent with `returnImmediately`; `--wait S` (default 10) is client-side: the client polls `GetTask` up to S seconds (a peer waiting for its owner's approval stays `working`), `--wait 0` returns the receipt with the task id at once, fetch it later with `get` |
 | `journal list\|show\|health [--hours N] [--peer ID] [--json]` | what went in and out over A2A, from this Bridge's journal (Overview, one exchange, health per peer and day); see references/journal.md |
 | `get <peer> <task_id> [--json]` | read a held task again (approved meanwhile?) without sending anything new |
 | `request <peer> "<what>" [--subject S] [--wait S] [--json]` | ask the peer's OWNER to do something; the owner (or a rule the owner set) decides, the model never sees it. Needs `owner_request` on the card |
