@@ -116,38 +116,79 @@ if (Test-Path "scripts\hooks") {
     $ok = $false
 }
 
-# Instance data follows the origin (scripts/user-data.py). The shipped .gitignore
-# keeps it out of every clone; a PRIVATE origin gets identity/ infra/ workflow/
-# work/.gitignore negations and its root files staged once, so everything is
-# backed up. It finds the sh Git for Windows bundles on its own.
-$py = Get-Command python3 -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }
-if ((Test-Path "scripts\user-data.py") -and $py) {
-    & $py.Source scripts/user-data.py arm
+# Instance data follows the origin (scripts/user-data.py).
+# Detect Python 3 using the same order as the pre-commit hook.
+$pythonCandidates = @(
+    @{ Name = 'python3'; Args = @() },
+    @{ Name = 'python'; Args = @() },
+    @{ Name = 'py'; Args = @('-3') }
+)
+
+$py = $null
+$pyArgs = @()
+$pythonReady = $false
+
+foreach ($candidate in $pythonCandidates) {
+    $command = Get-Command $candidate.Name -ErrorAction SilentlyContinue
+
+    if (-not $command) {
+        continue
+    }
+
+    $candidateArgs = $candidate.Args
+
+    try {
+        & $command.Source @candidateArgs -c "import sys; sys.exit(0 if sys.version_info >= (3, 0) else 1)" *> $null
+
+        if ($LASTEXITCODE -eq 0) {
+            $py = $command
+            $pyArgs = $candidateArgs
+            $pythonReady = $true
+            break
+        }
+    } catch {
+        continue
+    }
+}
+
+if (-not $pythonReady) {
+    Write-Host "ERR  Python 3 is required; install Python 3 or the Python Launcher (py) and ensure it is available."
+    $ok = $false
+} elseif (Test-Path "scripts\user-data.py") {
+    & $py.Source @pyArgs scripts/user-data.py arm
+
     if ($LASTEXITCODE -ne 0) {
         Write-Host "WARN user-data arm failed, instance data may be not backed up"
         $ok = $false
     }
-} else {
-    Write-Host "WARN python missing, instance data is not backed up (scripts/user-data.py)"
-    $ok = $false
 }
 
-# PyYAML is a hard requirement: the Bridge's own scripts read YAML from the first
-# session on (bridge-config.py, context-index.py, validate-bridge.py). Check and
-# explain, never install. Mirrors bin/setup.
-if ($py) {
-    & $py.Source -c "import yaml" 2>$null
-    if ($LASTEXITCODE -eq 0) {
+# PyYAML is a hard requirement.
+$yamlAvailable = $false
+
+if ($pythonReady) {
+    try {
+        & $py.Source @pyArgs -c "import yaml" *> $null
+        $yamlAvailable = ($LASTEXITCODE -eq 0)
+    } catch {
+        $yamlAvailable = $false
+    }
+
+    if ($yamlAvailable) {
         Write-Host "OK   PyYAML importable"
     } else {
-        Write-Host "ERR  PyYAML missing for $($py.Source); the Bridge's scripts cannot read their YAML."
-        Write-Host "     Install it, then re-run the setup script:"
-        Write-Host "       $($py.Name) -m pip install --user pyyaml"
+        Write-Host "ERR  PyYAML missing"
         $ok = $false
+
+        Write-Host "     Install PyYAML for that interpreter, then re-run the setup script."
+
+        if ($pyArgs.Count -gt 0) {
+            Write-Host "       py -3 -m pip install --user pyyaml"
+        } else {
+            Write-Host "       $($py.Source) -m pip install --user pyyaml"
+        }
     }
 }
-
 # Claude Code loads AGENTS.md as this repo's entry file from 2.1.277 on
 # (2.1.281 on Bedrock, Vertex, Foundry and gateways). This repo ships no
 # CLAUDE.md, so an older Claude Code starts with no instructions at all.
