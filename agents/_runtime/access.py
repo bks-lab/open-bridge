@@ -232,6 +232,8 @@ def ensure_peer_folder(peers_dir: Path, peer: str, template: Path | None) -> Pat
         logger.warning("access: no usable peer_template, the request fails closed")
         return None
     try:
+        # A fresh instance has a template but no peer yet: peers_dir may not exist.
+        peers_dir.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=f".new-{peer}-", dir=peers_dir))
     except OSError:
         logger.exception("access: cannot stage a folder for a new peer")
