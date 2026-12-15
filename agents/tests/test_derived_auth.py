@@ -341,6 +341,18 @@ def test_the_template_never_carries_a_symlink_out(tmp_path):
     assert not any(p.is_symlink() for p in folder.rglob("*"))
 
 
+def test_a_missing_peers_dir_is_created_for_the_first_peer(tmp_path):
+    # A fresh instance has its template (share/_default) but no peer yet, so
+    # share/peers does not exist; the first request must still get its folder.
+    tpl = tmp_path / "inst" / "share" / "_default"
+    tpl.mkdir(parents=True)
+    (tpl / "index.md").write_text("Index from the template", "utf-8")
+    peers = tmp_path / "inst" / "share" / "peers"
+    folder = ensure_peer_folder(peers, "alice", tpl)
+    assert folder == (peers / "alice").resolve()
+    assert (folder / "index.md").read_text("utf-8") == "Index from the template"
+
+
 def test_a_template_that_is_itself_a_symlink_is_not_followed(tmp_path):
     peers, _ = _share(tmp_path, template=False)
     real = tmp_path / "elsewhere"
