@@ -799,7 +799,7 @@ class ClaudeAgentExecutor(AgentExecutor):
                 failure = self._msg["access_failed"]
             else:
                 async with self._concurrency:
-                    answer = await self._answer_once(prompt, cid, self._scopes.for_dir(folder))
+                    answer = await self._answer_once(prompt, cid, self._scopes.for_dir(folder, peer))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — surface a clean failure to the client

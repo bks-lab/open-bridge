@@ -16,6 +16,7 @@ import logging
 import re
 import uuid
 from contextlib import asynccontextmanager
+from functools import partial
 
 import click
 import uvicorn
@@ -46,6 +47,7 @@ from .otlp_logging import setup_otlp_logging, setup_transcript_logging
 from .otlp_logging import transcript_status
 from .runner import ScriptedRunner, SubprocessClaudeRunner
 from .task_store import SqliteTaskStore
+from .work_claims import claims_block
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +140,7 @@ def build_app(cfg: AgentConfig) -> Starlette:
         scopes=Scopes(
             cfg.access, system_prompt=cfg.base_system_prompt, allowed_tools=cfg.allowed_tools,
             inline_grounding=cfg.inline_grounding, compose=compose_inline_grounding,
+            extra=partial(claims_block, cfg.work_claims) if cfg.work_claims.enabled else None,
         ) if cfg.access.enabled else None,
         grants=GrantCommand(cfg.access) if cfg.access.grant is not None else None,
         task_store=task_store,

@@ -304,19 +304,23 @@ class Scopes:
     """Build the RunScope of a turn from the folder it may read."""
 
     def __init__(self, cfg: AccessConfig, *, system_prompt: str, allowed_tools: str,
-                 inline_grounding: list[str], compose):
+                 inline_grounding: list[str], compose, extra=None):
         self._cfg = cfg
         self._prompt = system_prompt + (ACCESS_PROMPT if cfg.grant is not None else "")
         self._tools = allowed_tools
         self._inline = list(inline_grounding or [])
         self._compose = compose
+        # ``extra(peer)`` returns text appended for that peer, built anew each turn
+        # (see _runtime/work_claims.py).
+        self._extra = extra
 
-    def for_dir(self, folder: str | Path) -> RunScope:
+    def for_dir(self, folder: str | Path, peer: str | None = None) -> RunScope:
         folder = str(folder)
         return RunScope(
             working_dir=folder,
             allowed_tools=self._tools.replace("${grounding_dir}", folder),
-            system_prompt=self._compose(self._prompt, folder, self._inline),
+            system_prompt=self._compose(self._prompt, folder, self._inline)
+            + (self._extra(peer) if self._extra is not None else ""),
         )
 
     def offers(self, peer: str | None, topic: str) -> bool:
@@ -345,7 +349,7 @@ class Scopes:
         folder = (self._cfg.peers_dir / peer).resolve()
         if folder.parent != self._cfg.peers_dir or not folder.is_dir():
             return None
-        return self.for_dir(folder)
+        return self.for_dir(folder, peer)
 
 
 class GrantCommand:
