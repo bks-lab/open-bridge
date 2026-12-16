@@ -127,6 +127,23 @@ curl -s localhost:8011/health
   on Linux; a `sandbox-exec` profile or dedicated low-priv user on macOS, which keeps
   the keychain/calendar the agent legitimately needs).
 
+## Current work from coordination claims
+
+A peer agent can answer "what are you working on right now" from the claims the
+owner's sessions report to the connector (work-coordination extension), instead of
+a written status. Add `work_claims:` to `agent.yaml` (needs `access:`); the fields
+are in [`_runtime/work_claims.py`](_runtime/work_claims.py).
+
+- Read on **every request**, opened read-only, appended to that turn's prompt.
+  Nothing is written into a peer folder.
+- Only claims of the own bridge, only for the listed peer ids, only for issues of
+  the listed repositories. Both lists are maintained by hand and should mirror the
+  peer's status release in the instance's access rules.
+- Never hosts, file names or session ids: those columns are not selected.
+- In a container, mount the connector's state **folder** read-only (the store runs
+  in WAL mode and needs its `-wal` and `-shm` files) and point
+  `AGENT_WORK_CLAIMS_DB` at it. A store that cannot be read adds nothing.
+
 ## Latency & the answer contract
 
 The runtime upholds one hard contract on every turn: **exactly one non-empty

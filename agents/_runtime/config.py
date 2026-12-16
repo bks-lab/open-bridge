@@ -23,6 +23,7 @@ from .access import AccessConfig, parse_access
 from .approval import ApprovalConfig, parse_approval
 from .auth import AuthConfig, parse_auth
 from .policy import RequestsConfig, parse_requests
+from .work_claims import WorkClaimsConfig, parse_work_claims
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,8 @@ class AgentConfig:
     base_system_prompt: str = ""
     inline_grounding: list[str] = field(default_factory=list)
     project_root: str = field(default=str(PROJECT_ROOT))
+    # The owner's live work claims in a released peer's turn (see _runtime/work_claims.py).
+    work_claims: WorkClaimsConfig = field(default_factory=WorkClaimsConfig)
     # Durable tasks (see _runtime/task_store.py): SQLite file, or "" for memory only.
     task_store_path: str = ""
     task_keep_days: float = 30.0
@@ -393,6 +396,9 @@ def load_agent_config(instance: str, *, environment: str | None = None) -> Agent
         trust=trust, peer_ids=auth.peer_ids, allowed_tools=allowed_tools,
         extra_read_dirs=extra_read_dirs, has_approval=approval.enabled,
     )
+    work_claims = parse_work_claims(
+        instance, spec.get("work_claims"), inst_dir=inst_dir.resolve(), has_access=access.enabled,
+    )
     inline_patterns = list(spec.get("inline_grounding") or [])
     base_system_prompt = system_prompt
     if access.enabled:
@@ -445,6 +451,7 @@ def load_agent_config(instance: str, *, environment: str | None = None) -> Agent
         approval=approval,
         requests=requests,
         access=access,
+        work_claims=work_claims,
         base_system_prompt=base_system_prompt,
         inline_grounding=inline_patterns,
         project_root=str(PROJECT_ROOT),
