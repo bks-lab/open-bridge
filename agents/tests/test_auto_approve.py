@@ -251,16 +251,16 @@ def test_without_peers_every_peer_is_triaged_as_before(tmp_path):
 def test_mode_off_never_triages_and_asks_the_owner(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    approver = _peer_approver(command, [{"match": "michael-boiman", "mode": "off"}],
+    approver = _peer_approver(command, [{"match": "peer-alice", "mode": "off"}],
                               triage=_small(seen))
-    got = _run(approver, peer="michael-boiman")
+    got = _run(approver, peer="peer-alice")
     assert seen == [] and not got.auto and len(_calls(log)) == 1
 
 
 def test_a_peer_matching_no_entry_is_asked(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    approver = _peer_approver(command, [{"match": "michael-boiman"}], triage=_small(seen))
+    approver = _peer_approver(command, [{"match": "peer-alice"}], triage=_small(seen))
     _run(approver, peer="someone-else")
     _run(approver)                                   # no authenticated peer at all
     assert seen == [] and len(_calls(log)) == 2
@@ -269,26 +269,26 @@ def test_a_peer_matching_no_entry_is_asked(tmp_path):
 def test_an_empty_peers_list_asks_everyone(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    _run(_peer_approver(command, [], triage=_small(seen)), peer="michael-boiman")
+    _run(_peer_approver(command, [], triage=_small(seen)), peer="peer-alice")
     assert seen == [] and len(_calls(log)) == 1
 
 
 def test_a_matching_peer_is_triaged(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    got = _run(_peer_approver(command, [{"match": "michael-boiman"}], triage=_small(seen)),
-               peer="michael-boiman")
+    got = _run(_peer_approver(command, [{"match": "peer-alice"}], triage=_small(seen)),
+               peer="peer-alice")
     assert got.auto and len(seen) == 1 and _calls(log) == []
 
 
 def test_a_glob_matches(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    approver = _peer_approver(command, [{"match": "*-e2e", "mode": "off"}, {"match": "bks-*"}],
+    approver = _peer_approver(command, [{"match": "*-e2e", "mode": "off"}, {"match": "team-*"}],
                               triage=_small(seen))
-    _run(approver, peer="bks-axel")
-    _run(approver, peer="bks-test-e2e")
-    assert len(seen) == 1 and seen[0]["peer"] == "bks-axel" and len(_calls(log)) == 1
+    _run(approver, peer="team-bob")
+    _run(approver, peer="team-test-e2e")
+    assert len(seen) == 1 and seen[0]["peer"] == "team-bob" and len(_calls(log)) == 1
 
 
 def test_the_first_matching_entry_wins():
@@ -303,11 +303,11 @@ def test_the_first_matching_entry_wins():
 def test_a_peer_entry_overrides_criteria_and_max_chars(tmp_path):
     seen = []
     command, log = _recording(tmp_path)
-    approver = _peer_approver(command, [{"match": "michael-boiman", "max_answer_chars": 3000}],
+    approver = _peer_approver(command, [{"match": "peer-alice", "max_answer_chars": 3000}],
                               triage=_small(seen))
-    got = _run(approver, peer="michael-boiman", answer="x" * 200)    # global cap is 10
+    got = _run(approver, peer="peer-alice", answer="x" * 200)    # global cap is 10
     assert got.auto and len(seen) == 1
-    _run(approver, peer="michael-boiman", answer="x" * 3001)
+    _run(approver, peer="peer-alice", answer="x" * 3001)
     assert len(seen) == 1 and len(_calls(log)) == 1
 
 
@@ -382,7 +382,7 @@ def test_a_bad_peers_entry_refuses_to_start(peers, key):
     assert "agent 'inst'" in str(exc.value) and key in str(exc.value)
 
 
-def test_the_block_the_bks_skill_writes_parses():
+def test_the_block_a_setup_skill_writes_parses():
     import yaml
     spec = yaml.safe_load(
         'command: ["python3", "a.py"]\n'
@@ -395,11 +395,11 @@ def test_the_block_the_bks_skill_writes_parses():
         '      mode: "off"\n'
         "    - match: bare-off\n"
         "      mode: off\n"                 # YAML 1.1 reads this as false
-        '    - match: "michael-boiman"\n'
+        '    - match: "peer-alice"\n'
         '      criteria: "status_from_knowledge_base"\n'
         "      max_answer_chars: 3000\n"
     )
     auto = parse_approval("x", spec, tools_dir="/t").auto_approve
-    assert auto.for_peer("bks-e2e") is None and auto.for_peer("bare-off") is None
-    eff = auto.for_peer("michael-boiman")
+    assert auto.for_peer("x-e2e") is None and auto.for_peer("bare-off") is None
+    eff = auto.for_peer("peer-alice")
     assert eff.max_answer_chars == 3000 and "status" in eff.criteria.lower()

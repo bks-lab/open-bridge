@@ -73,7 +73,7 @@ Per-peer answer modes, so each asking peer gets its own triage, or none::
         peers:
           - match: "*-e2e"                 # exact peer id or fnmatch glob
             mode: off                      # never triage this peer, always ask
-          - match: michael-boiman
+          - match: peer-alice
             criteria: status_from_knowledge_base   # preset name or free text
             max_answer_chars: 3000
 
@@ -119,7 +119,7 @@ STATUS_FROM_KNOWLEDGE_BASE_CRITERIA = (
     "the owner's behalf; it touches no access, rights, tokens or requests to the owner. "
     "Anything else is LARGE. When in doubt, LARGE."
 )
-# Named criteria an agent.yaml may give instead of text (the BKS a2a skill writes names).
+# Named criteria an agent.yaml may give instead of text (an a2a setup skill may write names).
 CRITERIA_PRESETS = {
     "default": DEFAULT_CRITERIA,
     "status_from_knowledge_base": STATUS_FROM_KNOWLEDGE_BASE_CRITERIA,
