@@ -59,7 +59,8 @@ there (docs/briefings.md § Views). `--file` already opened today's day block,
 wrote the briefing's log row and regenerated the board; do not do those again.
 
 **Show the rendered text verbatim** at the top of your answer: in a code block,
-except for `style: report`, whose Markdown goes in as it is so its tables render.
+except for `style: report` and `style: calm`, whose Markdown goes in as it is so its
+bold headings, links and tables render.
 The person does not see tool output: a table that summarises the view, or "see
 above", is a briefing they never got. Do not regroup, re-sort, shorten or drop
 rows. With `view.overview: file` the Boards and Activity blocks are in the file
@@ -106,6 +107,27 @@ a row makes sense is yours to see. Before showing it, go through the rows once:
 
 These notes go under the view, numbered by the rows they speak to; they are not a
 second copy of the view.
+
+**Only what is the person's own stays a row.** Before handing the view over, check every
+Do row against its live source for whose step it is: the task's `next.who`, the
+protocol's owner column, the PR's author and reviewers. A row whose next move is someone
+else's is said under the view as "on N: lies with <who>", and you file it as waiting
+(`inbox.py defer <id> --until <date> --on "<who>"`) or drop it when its task already
+carries it. The engine moves an inbox report about another person's task by itself
+(docs/briefings.md, "Whose step it is"); a question or a title that hides the owner is
+yours to catch.
+
+**Collections (`view.collections`).** The view prints each collection as one line with a
+letter. Read a reply with the view's collections as groups
+(`answers.parse(text, today, groups={c["letter"]: c["numbers"]})`), then run
+`answers.effect` for every row it names, as for numbered answers. Before running a
+collection's Obsolete or Done on more than five rows, name the count once in your reply
+("13 application drafts withdrawn"). A collection that keeps the same rows for three
+days is a proposal for its own answer, not a reason to print it again.
+
+**GitHub (`view.github`).** The block counts what is assigned to the person and names one
+item to start with. Check that item live before the person reads it (still open, still in
+that status); if it moved, name the next one and say why.
 
 **Resting points (`view.rest`).** With `view.rest` an inbox point is named once, in the
 block after Do, and then rests until its source gives a reason (docs/briefings.md, "Rest:

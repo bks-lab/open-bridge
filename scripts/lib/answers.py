@@ -238,13 +238,64 @@ def _one(nr: int, said: str, today: dt.date) -> dict:
     return out
 
 
-def parse(text: str, today: dt.date) -> list:
+#: the words that leave rows of a collection out of its answer ("A veraltet außer 14 und 15")
+_EXCEPT = re.compile(r"\s+(?:außer|ausser|except|but not|but)\s+((?:\d+)(?:\s*(?:,|\bund\b|\band\b)\s*\d+)*)\s*$", re.I)
+
+
+def _group_clauses(text: str, groups: dict, today: dt.date) -> tuple:
+    """(the answers of the collections a reply names, the reply without them): "A veraltet außer 14, 3 mach" answers
+    every number of A but 14 and leaves "3 mach" to the numbered parse. A letter answers only when `groups` has it and
+    an answer word follows it; "3a" stays the answer letter of row 3"""
+    letters = {str(k).upper(): v for k, v in (groups or {}).items() if isinstance(v, (list, tuple))}
+    if not letters:
+        return [], text
+    word = "|".join(re.escape(p) for p in _PHRASES)
+    start = re.compile(rf"(?:^|(?<=[\s,;]))([A-Za-z])\s+(?=(?:{word})\b)", re.I)
+    marks = [m for m in start.finditer(text) if m.group(1).upper() in letters]
+    if not marks:
+        return [], text
+    out, keep, at = [], [], 0
+    for m in marks:
+        if m.start() < at:
+            continue
+        keep.append(text[at:m.start()])
+        # the clause runs to the next collection, the next numbered answer or the end
+        tail = text[m.end():]
+        stop = len(tail)
+        for nxt in (start.search(tail), re.search(r"[,;]\s*\d+\s*[:)]?\s*[^\W\d_]", tail)):
+            if nxt and nxt.start() < stop:
+                stop = nxt.start()
+        said = tail[:stop].strip(" \t\n,;")
+        skip: set = set()
+        ex = _EXCEPT.search(said)
+        if ex:
+            skip = {int(n) for n in re.findall(r"\d+", ex.group(1))}
+            said = said[:ex.start()]
+        for nr in letters[m.group(1).upper()]:
+            if isinstance(nr, int) and nr not in skip:
+                one = _one(nr, said, today)
+                if one["answer"]:
+                    out.append({**one, "group": m.group(1).upper()})
+        at = m.end() + stop
+    keep.append(text[at:])
+    return out, " ".join(keep)
+
+
+def parse(text: str, today: dt.date, groups: dict | None = None) -> list:
     """The answers in a reply to the briefing: "1 mach, 3 später montag 5 veraltet", "1a 3b". Each numbered
     part is {nr, answer (one of ANSWERS, None for a word that is none), word, choice, until, alias}; a Later
-    without a day is tomorrow. Text without a number answers nothing."""
+    without a day is tomorrow. Text without a number answers nothing.
+
+    `groups` ({letter: [nr]}, the view's collections) lets a letter answer a whole collection: "A veraltet",
+    "A veraltet außer 14 und 15", "B später montag". Each of its rows gets the answer with `group` set; a row
+    answered by its own number in the same reply keeps that answer."""
     text = str(text or "")
+    grouped, text = _group_clauses(text, groups or {}, today)
     starts = list(_START.finditer(text))
     out = []
+    if grouped:
+        own = {a["nr"] for a in parse(text, today)}
+        out += [g for g in grouped if g["nr"] not in own]
     for n, m in enumerate(starts):
         end = starts[n + 1].start() if n + 1 < len(starts) else len(text)
         said = text[m.end():end].strip(" \t\n,;:)")

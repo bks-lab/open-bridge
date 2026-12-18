@@ -52,12 +52,20 @@ BUCKETS = ("do", "plan", "delegate", "waiting")
 # bucket, marked "resting for N days")
 LEGACY_BUCKETS = ("drop",)
 VIEW_KEYS = {"style", "headline", "dayline", "agenda", "overview", "report", "since_last", "lookahead_days", "max_items", "answer_keys", "hygiene", "color",
-             "width", "labels", "buckets", "plan", "pages", "page_rest", "page_skip", "marks", "off_days", "rest"}
+             "width", "labels", "buckets", "plan", "pages", "page_rest", "page_skip", "marks", "off_days", "rest",
+             "collections", "github"}
 # view.rest (docs/briefings.md, "Rest: name an inbox point once"): what wakes a resting inbox point, and its keys
 REST_WAKE = ("due", "changed", "back", "now")
 REST_KEYS = {"wake", "overdue_days", "tidy_days", "keep", "lift", "announce_max"}
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MARK_KEYS = {"label", "match", "color"}
+# view.collections (docs/briefings.md, "Collections: tick off at once"): rows that leave their bucket for one line
+COLLECTION_KEYS = {"title", "match", "propose"}
+COLLECTION_MATCH = {"section", "bucket", "kind", "title", "from", "announce"}
+COLLECTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# view.github: what is assigned to you on GitHub in one block, and where to start
+GITHUB_KEYS = {"sections", "start"}
+GITHUB_STARTS = ("review_requested", "review", "in_progress", "ready", "new")
 MARK_COLORS = ("red", "green", "yellow", "blue", "magenta", "cyan", "gray", "white")
 # Where a mark looks: the row's own words and what names its source, never a body.
 MARK_FIELDS = ("id", "project", "url", "task", "context", "area", "repo", "labels")   # never `tracker`: the source's name
@@ -127,6 +135,19 @@ LABELS = {
     "calm_rest": "{n} more in the cockpit.",
     "calm_rest_off": "{n} more wait for the next working day.",
     "calm_answer": "Answer with a number and a word, e.g. “{n} do” or “{n} later monday”.",
+    "coll_title": "Tick off at once",
+    "coll_line": "**{letter}** {title}: {n} (no. {numbers}), proposal: {propose}",
+    "coll_answer": "A whole collection with its letter: “{letter} {propose}”, with exceptions “{letter} {propose} except {nr}”.",
+    "github_title": "GitHub",
+    "github_assigned": "{n} issues assigned to you. On boards: {states}",
+    "github_more": "{unboarded} of them on no board · {prs} own pull requests open · {requested} reviews asked of you",
+    "github_boards": "Most on: {items}",
+    "github_start": "Start with: {title}, {reason}.",
+    "github_why_review_requested": "someone waits for your review",
+    "github_why_review": "waits for your acceptance for {days} days",
+    "github_why_in_progress": "started, finish it first",
+    "github_why_ready": "ready and next in line",
+    "github_why_new": "the oldest new one",
     # every numbered row takes the same four answers (lib/answers.py): one line says them, below the buckets
     "answer_legend": "Answer with a number and a word: {words}",
     # a task nobody touched for a while (advice quiet) stays in its own bucket and says so
@@ -368,6 +389,19 @@ LABELS_DE = {
     "calm_rest": "{n} weitere im Cockpit.",
     "calm_rest_off": "{n} weitere warten auf den nächsten Arbeitstag.",
     "calm_answer": "Antwort mit Nummer und Wort, z. B. „{n} mach“ oder „{n} später montag“.",
+    "coll_title": "Auf einmal abhaken",
+    "coll_line": "**{letter}** {title}: {n} (Nr. {numbers}), Vorschlag: {propose}",
+    "coll_answer": "Ein Fach auf einmal mit seinem Buchstaben: „{letter} {propose}“, mit Ausnahmen „{letter} {propose} außer {nr}“.",
+    "github_title": "GitHub",
+    "github_assigned": "{n} Issues dir zugewiesen. Auf Boards: {states}",
+    "github_more": "{unboarded} davon ohne Board · {prs} eigene PRs offen · {requested} Reviews für dich angefragt",
+    "github_boards": "Am meisten auf: {items}",
+    "github_start": "Beginne mit: {title}, {reason}.",
+    "github_why_review_requested": "jemand wartet auf dein Review",
+    "github_why_review": "wartet seit {days} Tagen auf deine Abnahme",
+    "github_why_in_progress": "angefangen, erst fertig machen",
+    "github_why_ready": "bereit und als Nächstes dran",
+    "github_why_new": "der älteste neue",
     "answer_legend": "Antwort mit Nummer und Wort: {words}",
     "resting": "ruht seit {n} Tagen",
     "running": "läuft",
@@ -671,6 +705,13 @@ def problems(view, mutes) -> list:
         elif "collapse" in rcfg and not (isinstance(rcfg["collapse"], list)
                                          and all(isinstance(x, str) and x for x in rcfg["collapse"])):
             out.append("view.report.collapse must be a list of section ids")
+        out += _collection_problems(view)
+        gcfg = view.get("github")
+        if gcfg is not None and not (isinstance(gcfg, dict) and set(gcfg) <= GITHUB_KEYS
+                                     and (("sections" not in gcfg) or (isinstance(gcfg["sections"], list)
+                                          and all(isinstance(x, str) and x for x in gcfg["sections"])))
+                                     and gcfg.get("start", True) in (True, False)):
+            out.append("view.github takes sections (a list of tracker section ids) and start (true or false)")
         off = view.get("off_days")
         if off is not None and not (isinstance(off, dict) and set(off) <= {"days"} and isinstance(off.get("days"), list)
                                     and all(d in WEEKDAYS for d in off["days"])):
@@ -754,6 +795,162 @@ def problems(view, mutes) -> list:
                     out.append(f"mutes rule {n}: unknown key {sorted(set(m) - {'section', 'when', 'note'})[0]}")
                 elif "note" in m and not isinstance(m["note"], str):
                     out.append(f"mutes rule {n}: note must be text")
+    return out
+
+
+def _collection_problems(view: dict) -> list:
+    colls = view.get("collections")
+    if colls is None:
+        return []
+    if not isinstance(colls, list) or len(colls) > len(COLLECTION_LETTERS):
+        return [f"view.collections must be a list of at most {len(COLLECTION_LETTERS)} collections"]
+    out = []
+    for n, c in enumerate(colls, 1):
+        where = f"view.collections[{n}]"
+        if not isinstance(c, dict) or set(c) - COLLECTION_KEYS or not str(c.get("title") or "").strip():
+            out.append(f"{where} takes title, match and propose, and needs a title")
+            continue
+        m = c.get("match")
+        if not isinstance(m, dict) or not m or set(m) - COLLECTION_MATCH:
+            out.append(f"{where}.match needs one or more of {', '.join(sorted(COLLECTION_MATCH))}")
+        elif "announce" in m and not isinstance(m["announce"], bool):
+            out.append(f"{where}.match.announce must be true or false")
+        elif "bucket" in m and not set(m["bucket"] if isinstance(m["bucket"], list) else [m["bucket"]]) <= set(BUCKETS):
+            out.append(f"{where}.match.bucket must be one of {', '.join(BUCKETS)}")
+        if "propose" in c and c["propose"] not in answers.ANSWERS:
+            out.append(f"{where}.propose must be one of {', '.join(answers.ANSWERS)}")
+    return out
+
+
+def collections_of(view: dict) -> list:
+    """The valid collections of a view, in its order (an invalid one is left out; validate names it)"""
+    out = []
+    for c in view.get("collections") or []:
+        if isinstance(c, dict) and not _collection_problems({"collections": [c]}):
+            out.append(c)
+    return out
+
+
+def _listed(value) -> list:
+    return [str(v) for v in (value if isinstance(value, list) else [value]) if v is not None]
+
+
+def in_collection(match: dict, row: dict) -> bool:
+    """Whether a row belongs to a collection: every key given must hold, a list means any of. section: one of the
+    row's sections; bucket: its bucket; kind: its inbox kind; title: a word in its title; from: who filed it (the
+    start of inbox `from`); announce: named once today (view.rest)"""
+    if "section" in match and not set(_listed(match["section"])) & {str(s) for s in row.get("sources") or ()}:
+        return False
+    if "bucket" in match and row.get("bucket") not in _listed(match["bucket"]):
+        return False
+    if "kind" in match and str(row.get("inbox_kind") or "") not in _listed(match["kind"]):
+        return False
+    if "title" in match and not any(w.lower() in str(row.get("title") or "").lower() for w in _listed(match["title"])):
+        return False
+    if "from" in match and not any(str(row.get("origin_raw") or "").startswith(w) for w in _listed(match["from"])):
+        return False
+    if "announce" in match and bool(row.get("announce")) is not match["announce"]:
+        return False
+    return True
+
+
+def _taken(colls: list, rows: list) -> dict:
+    """{id(row): index of its collection}: the first collection that matches a row takes it"""
+    out = {}
+    for r in rows:
+        for i, c in enumerate(colls):
+            if in_collection(c["match"], r):
+                out[id(r)] = i
+                break
+    return out
+
+
+def _collections_out(colls: list, rows: list, taken: dict) -> list:
+    """The non-empty collections with a letter each, in the view's order: {letter, title, propose, n, numbers}"""
+    out = []
+    for i, c in enumerate(colls):
+        mine = [r for r in rows if taken.get(id(r)) == i]
+        if not mine:
+            continue
+        out.append({"letter": COLLECTION_LETTERS[len(out)], "title": str(c["title"]).strip(),
+                    "propose": c.get("propose"), "n": len(mine),
+                    "numbers": sorted(r["nr"] for r in mine if isinstance(r.get("nr"), int))})
+    return out
+
+
+def number_ranges(numbers: list) -> str:
+    """9, 10, 11, 14 as "9-11, 14" """
+    out, run = [], []
+    for n in sorted(set(numbers)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [n]
+    if run:
+        out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ", ".join(out)
+
+
+def _prio(value) -> int:
+    m = re.match(r"^\D*(\d)", str(value or ""))
+    return int(m.group(1)) if m else 9
+
+
+def github_of(result: dict, profile: dict, now: dt.datetime) -> dict | None:
+    """view.github: what is assigned to you on GitHub, in one block. Issues assigned to you counted by the status
+    their board card says (a card wins over the bare issue), the ones on no board, your open pull requests, the
+    reviews asked of you, the boards with the most, and one item to start with and why: a review someone asked of
+    you first, then the card that waits longest for your acceptance, then what is in progress, ready, new"""
+    cfg = _cfg(profile).get("github")
+    if not isinstance(cfg, dict):
+        return None
+    kinds = {}
+    for s in profile.get("sections") or []:
+        if isinstance(s, dict) and s.get("kind") == "tracker" and s.get("provider") in ("github", "github-board"):
+            kinds[str(s.get("id") or s.get("kind"))] = s.get("provider")
+    sids = cfg.get("sections") if isinstance(cfg.get("sections"), list) else list(kinds)
+    merged: dict = {}
+    for s in result.get("sections") or []:
+        if s.get("id") not in sids or s.get("status") != "ok":
+            continue
+        every = s.get("all") if isinstance(s.get("all"), list) else s.get("items") or []
+        for i in every:
+            if not isinstance(i, dict) or not i.get("id") or i.get("state") in ("done", "removed"):
+                continue
+            have = merged.get(i["id"])
+            if have is None or (i.get("board") and not have.get("board")):
+                merged[i["id"]] = i
+    issues = [i for i in merged.values() if i.get("type") != "pr" and i.get("assigned_to_me")]
+    boarded = [i for i in issues if i.get("board")]
+    prs = [i for i in merged.values() if i.get("type") == "pr"]
+    states = {st: sum(1 for i in boarded if i.get("state") == st) for st in BOARD_STATES}
+    boards: dict = {}
+    for i in boarded:
+        name = str((i.get("board") or {}).get("name") or "")
+        b = boards.setdefault(name, {"name": name, "n": 0, "states": {st: 0 for st in BOARD_STATES}})
+        b["n"] += 1
+        if i.get("state") in b["states"]:
+            b["states"][i["state"]] += 1
+    requested = [p for p in prs if p.get("assigned_to_me") and not p.get("by_me")]
+    out = {"assigned": len(issues), "states": states, "unboarded": len(issues) - len(boarded),
+           "own_prs": sum(1 for p in prs if p.get("by_me")), "review_requested": len(requested),
+           "boards": sorted(boards.values(), key=lambda b: (-b["n"], b["name"])), "start": None}
+    if cfg.get("start", True) is False:
+        return out
+    oldest = lambda i: (_prio(i.get("priority")), str(i.get("changed_at") or "9999"))   # noqa: E731
+    pools = {"review_requested": requested, "review": [i for i in boarded if i.get("state") == "review"],
+             "in_progress": [i for i in boarded if i.get("state") == "in_progress"],
+             "ready": [i for i in boarded if i.get("state") == "ready"],
+             "new": [i for i in boarded if i.get("state") == "new"]}
+    for reason in GITHUB_STARTS:
+        if pools[reason]:
+            pick = min(pools[reason], key=oldest)
+            out["start"] = {"id": pick["id"], "title": str(pick.get("title") or pick["id"]), "url": pick.get("url"),
+                            "reason": reason, "days": _days_since(pick.get("changed_at"), now),
+                            "board": (pick.get("board") or {}).get("name")}
+            break
     return out
 
 
@@ -1324,6 +1521,15 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
     inbox_items = {str(i.get("id")): i for s in result.get("sections") or [] if s.get("kind") == "inbox"
                    and s.get("status") == "ok" for i in items_of(s) if isinstance(i, dict)}
     forced_ids = {sid for sid, c in sections_cfg.items() if c.get("bucket") in BUCKETS}
+    # whose step each task's next is (task_who): an inbox report about a task someone else has waits on them (18.12.2026:
+    # "Bob sends the contract, the resolution is missing" stood in Do, its task said next.who bob)
+    task_lanes: dict = {}
+    for s in result.get("sections") or []:
+        if s.get("kind") == "tasks" and s.get("status") == "ok":
+            for t in items_of(s):
+                if isinstance(t, dict) and t.get("id"):
+                    lane = task_who(t, you)
+                    task_lanes[str(t["id"])] = {**lane, "who": _text(_task_next(t).get("who")) or lane["who"]}
     for s in result.get("sections") or []:
         sid, kind = s.get("id"), s.get("kind")
         if sid in SETUP_SECTIONS:      # the cockpit's Setup page says itself when it fails; the briefing never
@@ -1414,6 +1620,8 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
                 due = _when(item.get("due"))
                 why = []
                 own = forced           # the section's forced bucket, unless the item is no row of it
+                who_until: dict = {}
+                lane = task_lanes.get(str(item.get("task") or "")) or {}
                 if item.get("state") == "deferred":
                     back = _when(item.get("until"))
                     if back:
@@ -1447,6 +1655,12 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
                     # filed for when something has happened (inbox.py waits_for): it asks nobody yet, and says so
                     # instead of stating the hoped-for outcome as a fact (29.10.)
                     bucket, title = "waiting", labels["waiting_for"].format(title=title)
+                elif art_of_kind(item.get("kind")) == "report" and lane.get("lane") == "waiting":
+                    # a report about a step someone else takes asks nothing of you: it waits on them, with their name
+                    bucket = "waiting"
+                    who_until = {"who": lane.get("who"), "until": lane.get("until")}
+                    if lane.get("who"):
+                        why.insert(0, labels["with"].format(who=lane["who"]))
                 elif item.get("kind") in ("finding", "result") and item.get("urgency") not in ("now", "today") \
                         and not soon and item.get("gate") != "only-you":
                     # a report asks nobody: what can wait is the Bridge's to look at first, not your plan (07.11.)
@@ -1469,7 +1683,7 @@ def _rows(result: dict, profile: dict, view: dict, labels: dict, now: dt.datetim
                 add(key, row(sid, item, own or bucket, title, why, rank, due=item.get("due"), forced=own is not None,
                              filed=key != f"inbox:{iid}", inbox_id=iid, gate=item.get("gate"),
                              urgency=item.get("urgency"), has_action=bool(item.get("has_action")),
-                             **(who_until if item.get("state") == "deferred" else {}),
+                             **who_until,
                              inbox_state=item.get("state"), inbox_key=item.get("key"),
                              # the area it was given (inbox.py area, or the router on add); a task's area wins later
                              area=item.get("area") or None,
@@ -2006,7 +2220,9 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
            "boards": data["boards"], "overview": view.get("overview", "inline"), "status": data["status"],
            "report": view.get("report") if isinstance(view.get("report"), dict) else {}, "agenda": agenda if style != "plan" else [], "clear": data["clear"],
            "collapsed": collapsed, "collapsed_n": collapsed_n, "off_day": off_day,
-           "off_today": WEEKDAYS[now.weekday()] in (off.get("days") or [])}
+           "off_today": WEEKDAYS[now.weekday()] in (off.get("days") or []),
+           # view.collections: rows ticked off at once by a letter ("A veraltet"); view.github: GitHub in one block
+           "collections": [], "github": github_of(result, profile, now)}
     if data["rest"] is not None:
         # view.rest: the resting points (an agent may lift a few by judgment, `lift`) and, on a run that keeps it,
         # the record of what was seen when (briefing.py saves it beside the number book, never in the snapshot)
@@ -2060,13 +2276,21 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
 
     # the printed run reads the same items as a cockpit pass, so every row stands in the same bucket in both
     printed, book = _printed_numbers(result, profile) if profile.get("_whole") else ({}, None)
-    out["buckets"], out["more"], out["dropped"] = _capped(shown, visible, cap)
     announce = data["announce"]
+    # view.collections: a row a collection takes leaves its bucket for the collection's one line, and keeps its number
+    # (numbered below over every row, as before), so "A veraltet" and "14 mach" name the same rows as the cockpit
+    colls = collections_of(view) if style in ("calm", "triage", "report") else []
+    taken = _taken(colls, visible + announce) if colls else {}
+    out["buckets"], out["more"], out["dropped"] = _capped(shown, [r for r in visible if id(r) not in taken], cap)
+    if taken:
+        # the headline still counts who waits on others, also when a collection holds those rows
+        out["waiting_n"] = sum(1 for r in visible if r["bucket"] == "waiting")
     if announce:
         # named once (view.rest): one block after Do, its rows numbered as every row is
-        most = (data["rest"] or {}).get("announce_max") or len(announce)
-        out["buckets"] = _with_announce(out["buckets"], announce, most, labels)
-        out["more"] += max(0, len(announce) - most)
+        named = [r for r in announce if id(r) not in taken]
+        most = (data["rest"] or {}).get("announce_max") or len(named)
+        out["buckets"] = _with_announce(out["buckets"], named, most, labels)
+        out["more"] += max(0, len(named) - most)
     # The number every row has in the printed briefing ("3 yes"), one rule for every renderer (numbered). A cockpit
     # pass (`_whole`, every row) numbers as the printed briefing would: the view the printed briefing builds (each
     # section within its own `max:`, the profile's own style and max_items, without what the person settled in the
@@ -2078,6 +2302,7 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
             got = printed.get(_row_ident(r))
             if got:
                 r["nr"] = got[0]
+        out["collections"] = _collections_out(colls, visible + announce, taken)
         _by_number(out, style, result)
         return out
     # every row is numbered by its place in the whole list, also one this print leaves out past max_items: a short and
@@ -2089,6 +2314,7 @@ def build(result: dict, profile: dict, style: str | None = None) -> dict:
     order = ([r for b in whole for r in b["items"]] if style == "calm" else
              numbered({**out, "style": style, "buckets": whole}))
     out["number_book"] = _number(_tabs_last(order), result.get("number_book"))
+    out["collections"] = _collections_out(colls, visible + announce, taken)
     _by_number(out, style, result)
     return out
 
@@ -2743,6 +2969,29 @@ def _calm_parts(view: dict) -> list:
     return out
 
 
+def _github_lines(view: dict) -> list:
+    """view.github as a few lines: the count by status, what is on no board and your pull requests, the boards with
+    the most, and where to start, with its link and reason"""
+    g = view.get("github")
+    if not isinstance(g, dict) or not (g.get("assigned") or g.get("own_prs") or g.get("review_requested")):
+        return []
+    labels = view["labels"]
+    order = ("review", "in_progress", "blocked", "ready", "new")
+    states = " · ".join(f"{g['states'][st]} {labels['st_' + st]}" for st in order if (g.get("states") or {}).get(st))
+    out = ["", f"**{labels['github_title']}**",
+           labels["github_assigned"].format(n=g["assigned"], states=states or "0"),
+           labels["github_more"].format(unboarded=g["unboarded"], prs=g["own_prs"], requested=g["review_requested"])]
+    if g.get("boards"):
+        out.append(labels["github_boards"].format(items=", ".join(f"{b['name']} {b['n']}" for b in g["boards"][:3])))
+    st = g.get("start")
+    if st:
+        text = _short(st["title"], 80).replace("[", "(").replace("]", ")")
+        title = f"[{text}]({st['url']})" if str(st.get("url") or "").startswith("http") else text
+        reason = labels[f"github_why_{st['reason']}"].format(days=st.get("days") or 0)
+        out.append(labels["github_start"].format(title=title, reason=reason))
+    return out
+
+
 def draw_calm(view: dict) -> str:
     """The same rows as the report, said quietly: a date line, Today, Next days with the date in front,
     Waiting on others in one line of names, what the Bridge offers, one count of the rest. Bold only for
@@ -2760,6 +3009,8 @@ def draw_calm(view: dict) -> str:
     parts = _calm_parts(view)
     today = next((rows for bid, rows in parts if bid == "do"), [])
     waiting_n = (by.get("waiting") or {}).get("total", len(next((rows for bid, rows in parts if bid == "waiting"), [])))
+    if isinstance(view.get("waiting_n"), int):
+        waiting_n = view["waiting_n"]
 
     out = [f"**{title.strip(', ')}**",
            ((labels["calm_off"] + " ") if view.get("off_today") else "")
@@ -2797,12 +3048,27 @@ def draw_calm(view: dict) -> str:
                 when = labels["calm_until"].format(date=_fmt_when(r["due"], now, labels))
             out.append(f"{r.get('nr') or n}. {when}{_calm_title(r, labels)}")
     shown = sum(len(rows) for _bid, rows in parts)
+    out += _github_lines(view)
+    hint = None
+    if view.get("collections"):
+        say = (view.get("answers") or {}).get("words") or {}
+        out += ["", f"**{labels['coll_title']}**"]
+        for c in view["collections"]:
+            word = say.get(f"say_{c.get('propose')}", "") if c.get("propose") else ""
+            line = labels["coll_line"].format(letter=c["letter"], title=c["title"], n=c["n"],
+                                              numbers=number_ranges(c["numbers"]), propose=word)
+            out.append(line if word else line.rsplit(",", 1)[0])
+        first_c = view["collections"][0]
+        hint = labels["coll_answer"].format(letter=first_c["letter"], nr=(first_c["numbers"] or [1])[0],
+                                            propose=say.get(f"say_{first_c.get('propose') or 'obsolete'}", "obsolete"))
     rest = max(0, total - shown) + (view.get("off_day") or 0) + (view.get("collapsed_n") or 0)
     tail = []
     if rest:
         tail.append(labels["calm_rest_off" if view.get("off_today") else "calm_rest"].format(n=rest))
     if first:
         tail.append(labels["calm_answer"].format(n=first))
+    if hint:
+        tail.append(hint)
     if _aside_line(view):
         tail.append(_aside_line(view))
     # view.rest: calm says no housekeeping, but what rests and what could go are one line each
