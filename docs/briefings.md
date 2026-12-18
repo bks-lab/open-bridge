@@ -12,6 +12,7 @@ related:
   - ../scripts/lib/briefing_view.py
   - ../scripts/tests/test_briefing_view.py
   - ../scripts/tests/test_briefing_rest.py
+  - ../scripts/tests/test_briefing_focus.py
   - ../trackers/README.md
   - ../skills/briefing/references/workflow.md
   - ../skills/briefing/references/control.md
