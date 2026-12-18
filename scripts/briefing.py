@@ -2436,7 +2436,9 @@ def settled_record(root: Path, now: dt.datetime) -> dict:
             "hidden": hidden, "hidden_done": done, "hidden_filed": sorted(filed)}
 
 
-SETTLE_KEY = re.compile(r"^(?:task:[a-z0-9][a-z0-9._-]{0,119}|ref:[\w.-]+/[\w.-]+#\d+)\Z")
+# a row's own ref: owner/repo#n for an issue or pull request, or the ref a section gives its row (an application
+# draft, a discussed meeting), which a collection's answer settles the same way (briefing_view._settled_key)
+SETTLE_KEY = re.compile(r"^(?:task:[a-z0-9][a-z0-9._-]{0,119}|ref:\S{1,200})\Z")
 
 
 def settle_row(root: Path, args) -> int:
@@ -2444,7 +2446,7 @@ def settle_row(root: Path, args) -> int:
     issue or pull request), written to the same record (work/cockpit/settled/), so "3 später" from the chat does
     what the cockpit's Later does. An inbox item is answered in the inbox (inbox.py defer, close, drop)."""
     if not SETTLE_KEY.match(args.key):
-        print(f"briefing: {args.key!r} is no task:<slug> or ref:<owner/repo#n>", file=sys.stderr)
+        print(f"briefing: {args.key!r} is no task:<slug> or ref:<the row's ref>", file=sys.stderr)
         return 2
     lib = str(ROOT / "scripts" / "lib")
     if lib not in sys.path:

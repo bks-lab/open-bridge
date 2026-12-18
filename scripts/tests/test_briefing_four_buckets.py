@@ -413,3 +413,18 @@ def test_a_stream_row_says_it_is_a_stream_and_its_answers_keep_it_running():
         row = got[title][1]
         assert answers.effect("done", row, today="2026-11-20")["cli"][0].startswith(f"briefing.py hide task:{row['task']}")
         assert "--stream" in answers.effect("obsolete", row)["cli"][0]
+
+
+def test_the_chat_settles_a_section_row_by_its_own_ref(tmp_path):
+    # a collection's answer ("A obsolete") runs answers.effect on every row it names; a section row (an application
+    # draft, a discussed meeting) carries its own ref, not owner/repo#n, and the CLI refused it while the view and
+    # the cockpit's record take any ref
+    root = _root(tmp_path)
+    (root / "bridge-config.yaml").write_text("{}\n", encoding="utf-8")
+    for key in ("ref:2026-12/2026-12-03-acme-tester-3081902", "ref:discussed:2026-12-16-alice-bob", "ref:hard-close"):
+        assert bf.main(["--root", str(root), "dismiss", key, "--outcome", "not_doing"]) == 0, key
+    rec = bf.settled_record(root, dt.datetime.combine(dt.date.today(), dt.time(8, 0)))
+    assert set(rec["dismissed"]) == {"ref:2026-12/2026-12-03-acme-tester-3081902",
+                                     "ref:discussed:2026-12-16-alice-bob", "ref:hard-close"}
+    for bad in ("ref:", "ref:two words", "inbox:20261120-0900-x", "note:x"):
+        assert bf.main(["--root", str(root), "dismiss", bad, "--outcome", "done"]) != 0, bad
