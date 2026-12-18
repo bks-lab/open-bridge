@@ -447,7 +447,12 @@ them under "Do every day". Apply these five rules before any `inbox.py add`:
 1. **Only the reader's own actions.** Facts, context and knowledge from the meeting stay
    in the protocol and summary, never in the inbox (knowledge is not a decision). Other
    people's tasks stay in the protocol, and in their tracker where 5c or the workflow
-   already says so.
+   already says so. **Check the owner before every `add`:** the owner column of the
+   protocol's action table, and the `next.who` of the task the item would name. When
+   either names someone else, a finding about that step (a risk, a gap, "not discussed")
+   is no item: write it into the task (`blocked_by`, or a note) where its owner reads it.
+   Only a step the reader takes (ask the owner, sign, decide) becomes an item, worded
+   as that step.
 2. **Waiting is waiting.** "Wait for X's answer", "X will send", "X will do" asks nothing
    of the reader. File it and defer it at once with the date the meeting named, or a
    check-in a week out: `inbox.py defer <id> --until <YYYY-MM-DD> --on "<who>"` (add

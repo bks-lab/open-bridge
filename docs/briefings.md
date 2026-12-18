@@ -12,6 +12,7 @@ related:
   - ../scripts/lib/briefing_view.py
   - ../scripts/tests/test_briefing_view.py
   - ../scripts/tests/test_briefing_rest.py
+  - ../scripts/tests/test_briefing_focus.py
   - ../trackers/README.md
   - ../skills/briefing/references/workflow.md
   - ../skills/briefing/references/control.md
@@ -358,6 +359,46 @@ view:
     lift: 2                           # an agent may lift this many by judgment, each with its reason
     announce_max: 8                   # rows the announce block prints, then "+N more"
 ```
+
+**Whose step it is.** An inbox report (`finding`, `result`) about a task whose next step
+is someone else's (`next.who`, or what it is blocked by) asks nothing of the reader: it
+stands under Waiting on others with that name, not in Do. A decision or question about
+such a task stays the reader's ("approve the draft" is yours even when the task waits on
+someone). A weekly once filed "the contract goes out Friday, a resolution is missing" as
+only-you for today while its task said `next.who: bob`; the reader had nothing to do.
+
+**Collections: tick off at once.** Asked for "only the relevant ones", the reader got the
+five rows that were theirs and dated, out of 38, and asked for the rest as categories to
+tick off in one go. `view.collections` names them: a row a collection takes leaves its
+bucket and the collection stands as one line with a letter, a count, the numbers its rows
+keep and a proposal. The first collection that matches a row takes it; an empty one is
+not shown. `calm`, `triage` and `report` honour it; the view carries `collections`
+(`letter`, `title`, `n`, `numbers`, `propose`) for every renderer.
+
+```yaml
+view:
+  collections:
+    - {title: "Application drafts", match: {section: applications}, propose: obsolete}
+    - {title: "Waiting on others", match: {bucket: waiting}, propose: later}
+    - {title: "Ideas from the weekly", match: {from: weekly, announce: true}, propose: done}
+```
+
+`match` takes `section` (one of the row's sections), `bucket`, `kind` (the inbox kind),
+`title` (a word in the title), `from` (the start of who filed it) and `announce` (named
+once today, `view.rest`); a list means any of, every key given must hold. `propose` is one
+of the four answers. A letter answers the whole collection: "A veraltet", with exceptions
+"A veraltet außer 14 und 15", next to numbered answers in one line ("A veraltet, B später
+montag, 3 mach"); a row answered by its own number keeps that answer
+(`answers.parse(text, today, groups={letter: numbers})`).
+
+**GitHub in one block.** `view.github: {}` adds what is assigned to you: issues counted by
+the status of their board card (the card wins over the bare issue), how many are on no
+board, your open pull requests, the reviews asked of you, the boards with the most, and
+one item to start with and why. The start is a review someone asked of you, else the card
+that waits longest for your acceptance (In Review assigned to you), else what is in
+progress, ready, new; a priority field (`P0` first) orders within each. `sections` names
+the tracker sections to read (default: every `github` and `github-board` section),
+`start: false` leaves the pick out. The view carries it as `github`; `calm` draws it.
 
 **The four answers.** Every numbered row takes the same four answers, in every style and in
 the cockpit: **do** ("mach": the Bridge takes the next step), **later** ("später", with an
