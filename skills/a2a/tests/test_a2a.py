@@ -184,6 +184,43 @@ def test_without_wait_the_send_blocks(monkeypatch):
     assert "configuration" not in rec.calls[0]["body"]["params"]
 
 
+def test_ask_cli_always_sends_return_immediately_and_waits_10s_by_default(monkeypatch, bridge, capsys):
+    monkeypatch.setattr(a2a, "repo_root", lambda start=None: bridge)
+    monkeypatch.setattr(a2a, "fetch_card", lambda url: v1_card())
+    seen = {}
+    real = a2a.ask
+
+    def spy(*a, **kw):
+        seen.update(kw)
+        return real(*a, **kw)
+    monkeypatch.setattr(a2a, "ask", spy)
+    rec = Recorder([(200, v1_task())])
+    monkeypatch.setattr(a2a, "http_json", rec)
+    a2a.main(["ask", "open", "Frage?"])
+    assert seen["wait"] == 10 and seen["nonblocking"] is True
+    assert rec.calls[0]["body"]["params"]["configuration"] == {"returnImmediately": True}
+
+
+def test_ask_cli_wait_0_sends_return_immediately_and_does_not_poll(monkeypatch, bridge, capsys):
+    monkeypatch.setattr(a2a, "repo_root", lambda start=None: bridge)
+    monkeypatch.setattr(a2a, "fetch_card", lambda url: v1_card())
+    rec = Recorder([(200, v1_task(state="TASK_STATE_WORKING", text="", task_id="t-3"))])
+    monkeypatch.setattr(a2a, "http_json", rec)
+    monkeypatch.setattr(a2a.time, "sleep", lambda s: None)
+    assert a2a.main(["ask", "open", "Frage?", "--wait", "0"]) == 1
+    assert len(rec.calls) == 1
+    assert rec.calls[0]["body"]["params"]["configuration"] == {"returnImmediately": True}
+    assert "t-3" in capsys.readouterr().out
+
+
+def test_polling_stops_on_an_interrupted_state(monkeypatch):
+    rec = Recorder([(200, v1_task(state="TASK_STATE_INPUT_REQUIRED", text="mehr?", task_id="t-4"))])
+    monkeypatch.setattr(a2a, "http_json", rec)
+    monkeypatch.setattr(a2a.time, "sleep", lambda s: None)
+    task = a2a.ask(v1_card(), "Frage?", token="x" * 40, wait=60)
+    assert a2a._state(task) == "input_required" and len(rec.calls) == 1
+
+
 def test_without_wait_a_held_task_is_returned_as_is(monkeypatch):
     monkeypatch.setattr(a2a, "http_json", Recorder([(200, v1_task(state="TASK_STATE_WORKING", text=""))]))
     assert a2a._state(a2a.ask(v1_card(), "Frage?", token="x" * 40)) == "working"
@@ -397,7 +434,7 @@ def test_a_held_answer_prints_its_task_id(monkeypatch, bridge, capsys):
     monkeypatch.setattr(a2a, "fetch_card", lambda url: v1_card())
     rec = Recorder([(200, v1_task(state="TASK_STATE_WORKING", text="", task_id="t-held"))])
     monkeypatch.setattr(a2a, "http_json", rec)
-    a2a.main(["ask", "open", "Stand?"])
+    a2a.main(["ask", "open", "Stand?", "--wait", "0"])
     assert "t-held" in capsys.readouterr().out
 
 
