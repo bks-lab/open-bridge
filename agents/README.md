@@ -101,6 +101,8 @@ curl -s localhost:8011/health
   Optional `approval.auto_approve` lets a small model release small answers
   (ping, greeting, general knowledge) unasked; peer requests, long answers and
   any triage failure still go to the owner.
+  `auto_approve.peers` sets this per asking peer (first match wins, `mode: off`
+  always asks, a peer on no entry is asked).
 - **Peer auth**: `trust: peer` needs `auth:`: `bearer` (one token per listed
   peer) or `derived` (any peer a relay vouches for: sender header plus an HMAC
   token from one shared secret, `peers: open` or a list; `access.peer_template`
@@ -126,6 +128,23 @@ curl -s localhost:8011/health
   block network/keychain with the mechanism the host supports (container-as-`nobody`
   on Linux; a `sandbox-exec` profile or dedicated low-priv user on macOS, which keeps
   the keychain/calendar the agent legitimately needs).
+
+## Current work from coordination claims
+
+A peer agent can answer "what are you working on right now" from the claims the
+owner's sessions report to the connector (work-coordination extension), instead of
+a written status. Add `work_claims:` to `agent.yaml` (needs `access:`); the fields
+are in [`_runtime/work_claims.py`](_runtime/work_claims.py).
+
+- Read on **every request**, opened read-only, appended to that turn's prompt.
+  Nothing is written into a peer folder.
+- Only claims of the own bridge, only for the listed peer ids, only for issues of
+  the listed repositories. Both lists are maintained by hand and should mirror the
+  peer's status release in the instance's access rules.
+- Never hosts, file names or session ids: those columns are not selected.
+- In a container, mount the connector's state **folder** read-only (the store runs
+  in WAL mode and needs its `-wal` and `-shm` files) and point
+  `AGENT_WORK_CLAIMS_DB` at it. A store that cannot be read adds nothing.
 
 ## Latency & the answer contract
 
