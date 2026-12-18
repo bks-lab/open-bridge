@@ -64,15 +64,36 @@ that fails or answers anything unreadable asks the owner as before. With ``notif
 the command receives the released answer plus ``"kind": "notice"`` and ``reason``;
 its output and exit code are ignored, so an approver that sets ``notify`` must
 recognise the notice instead of asking the owner about it.
+
+Per-peer answer modes, so each asking peer gets its own triage, or none::
+
+    approval:
+      auto_approve:
+        model: "<small model id>"
+        peers:
+          - match: "*-e2e"                 # exact peer id or fnmatch glob
+            mode: off                      # never triage this peer, always ask
+          - match: michael-boiman
+            criteria: status_from_knowledge_base   # preset name or free text
+            max_answer_chars: 3000
+
+Without ``peers`` every peer is triaged with the block's own values, as before. With
+``peers`` the FIRST entry whose ``match`` fits the authenticated peer id decides:
+``mode: off`` asks the owner without triage, any other entry triages with its own
+``criteria``, ``model``, ``max_answer_chars`` and ``notify``, each falling back to the
+block's value. A peer no entry matches, and a caller with no peer id, is asked: the
+list fails closed. ``criteria`` (here and on the block) may name a preset from
+``CRITERIA_PRESETS`` instead of carrying text.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import fnmatch
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +110,24 @@ DEFAULT_CRITERIA = (
     "price on the owner's behalf; it touches no access, rights, tokens or requests to the "
     "owner. Anything else is LARGE. When in doubt, LARGE."
 )
+STATUS_FROM_KNOWLEDGE_BASE_CRITERIA = (
+    "SMALL means all of the following hold: it is a test, a greeting, small talk, a general "
+    "technical question answered from general knowledge, or a status answer that only reports "
+    "what is done, under way, next or blocked in work the agent shares with the asking peer; "
+    "it adds no personal details, no customer contract terms, prices or money figures, and "
+    "nothing that reads as private or confidential; it makes no commitment, date or price on "
+    "the owner's behalf; it touches no access, rights, tokens or requests to the owner. "
+    "Anything else is LARGE. When in doubt, LARGE."
+)
+# Named criteria an agent.yaml may give instead of text (the BKS a2a skill writes names).
+CRITERIA_PRESETS = {
+    "default": DEFAULT_CRITERIA,
+    "status_from_knowledge_base": STATUS_FROM_KNOWLEDGE_BASE_CRITERIA,
+}
+# Present when the runtime reads ``auto_approve.peers``; tools detect support by this name.
+AUTO_APPROVE_PEER_MODES = 1
+_PEER_KEYS = frozenset({"match", "mode", "criteria", "model", "max_answer_chars", "notify"})
+_PEER_MODES = frozenset({"triage", "off"})
 _TRIAGE_TIMEOUT_SEC = 90.0
 _NOTICE_TIMEOUT_SEC = 30.0
 _TRIAGE_DISALLOWED = "Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit"
@@ -98,11 +137,43 @@ _GRANTS = frozenset({"once", "always"})
 
 
 @dataclass(frozen=True)
+class PeerAnswerMode:
+    """One ``auto_approve.peers`` entry; ``None`` fields fall back to the block."""
+    match: str
+    mode: str = "triage"                 # triage | off
+    criteria: str | None = None
+    model: str | None = None
+    max_answer_chars: int | None = None
+    notify: bool | None = None
+
+    def fits(self, peer: str) -> bool:
+        return peer == self.match or fnmatch.fnmatchcase(peer, self.match)
+
+
+@dataclass(frozen=True)
 class AutoApproveConfig:
     model: str
     max_answer_chars: int = 1500
     criteria: str = DEFAULT_CRITERIA
     notify: bool = False
+    peers: tuple[PeerAnswerMode, ...] | None = None   # None: every peer, as before
+
+    def for_peer(self, peer: str | None) -> AutoApproveConfig | None:
+        """The triage settings for ``peer``, or None when the owner must be asked."""
+        if self.peers is None:
+            return self
+        if not peer:
+            return None
+        entry = next((e for e in self.peers if e.fits(peer)), None)
+        if entry is None or entry.mode == "off":
+            return None
+        return replace(
+            self, peers=None,
+            model=entry.model or self.model,
+            criteria=entry.criteria or self.criteria,
+            max_answer_chars=entry.max_answer_chars or self.max_answer_chars,
+            notify=self.notify if entry.notify is None else entry.notify,
+        )
 
 
 @dataclass(frozen=True)
@@ -160,9 +231,63 @@ def _parse_auto_approve(instance: str, spec) -> AutoApproveConfig | None:
     notify = spec.get("notify", False)
     if not isinstance(notify, bool):
         raise ValueError(f"{where}.notify must be true or false")
-    criteria = str(spec.get("criteria") or DEFAULT_CRITERIA).strip()
+    criteria = _criteria(str(spec.get("criteria") or DEFAULT_CRITERIA))
     return AutoApproveConfig(model=model.strip(), max_answer_chars=max_chars,
-                             criteria=criteria, notify=notify)
+                             criteria=criteria, notify=notify,
+                             peers=_parse_peers(where, spec.get("peers")))
+
+
+def _criteria(text: str) -> str:
+    text = text.strip()
+    return CRITERIA_PRESETS.get(text, text)
+
+
+def _parse_peers(where: str, spec) -> tuple[PeerAnswerMode, ...] | None:
+    if spec is None:
+        return None
+    if not isinstance(spec, list):
+        raise ValueError(f"{where}.peers must be a list of entries with match")
+    return tuple(_parse_peer(f"{where}.peers[{i}]", e) for i, e in enumerate(spec))
+
+
+def _parse_peer(where: str, spec) -> PeerAnswerMode:
+    if not isinstance(spec, dict):
+        raise ValueError(f"{where} must be a mapping with match")
+    unknown = sorted(set(spec) - _PEER_KEYS)
+    if unknown:
+        raise ValueError(f"{where}: unknown key {', '.join(map(str, unknown))} "
+                         f"(allowed: {', '.join(sorted(_PEER_KEYS))})")
+    match = spec.get("match")
+    if not isinstance(match, str) or not match.strip():
+        raise ValueError(f"{where}.match must name a peer id or a glob")
+    mode = spec.get("mode", "triage")
+    if mode is False:   # YAML 1.1 reads a bare `off` as false
+        mode = "off"
+    if mode not in _PEER_MODES:
+        raise ValueError(f"{where}.mode must be triage or off")
+    if mode == "off":
+        given = sorted(set(spec) - {"match", "mode"})
+        if given:
+            raise ValueError(f"{where}: mode off never triages, drop {', '.join(given)}")
+    criteria = spec.get("criteria")
+    if criteria is not None and (not isinstance(criteria, str) or not criteria.strip()):
+        raise ValueError(f"{where}.criteria must be a preset name or text")
+    model = spec.get("model")
+    if model is not None and (not isinstance(model, str) or not model.strip()):
+        raise ValueError(f"{where}.model must name a model")
+    max_chars = spec.get("max_answer_chars")
+    if max_chars is not None and (isinstance(max_chars, bool) or not isinstance(max_chars, int)
+                                  or max_chars <= 0):
+        raise ValueError(f"{where}.max_answer_chars must be a positive whole number")
+    notify = spec.get("notify")
+    if notify is not None and not isinstance(notify, bool):
+        raise ValueError(f"{where}.notify must be true or false")
+    return PeerAnswerMode(
+        match=match.strip(), mode=mode,
+        criteria=_criteria(criteria) if criteria is not None else None,
+        model=model.strip() if model is not None else None,
+        max_answer_chars=max_chars, notify=notify,
+    )
 
 
 class ModelTriage:
@@ -219,8 +344,8 @@ class CommandApprover:
 
     def __init__(self, cfg: ApprovalConfig, *, binary: str = "claude", triage=None):
         self._cfg = cfg
-        auto = cfg.auto_approve
-        self._triage = triage or (ModelTriage(auto, binary=binary) if auto else None)
+        self._binary = binary
+        self._triage = triage   # injected for tests; else one ModelTriage per peer's settings
 
     async def __call__(self, request: dict) -> Decision:
         released = await self._released_unasked(request)
@@ -231,12 +356,16 @@ class CommandApprover:
     async def _released_unasked(self, request: dict) -> Decision | None:
         """A Decision when triage releases the answer, else None (ask the owner)."""
         auto = self._cfg.auto_approve
-        if auto is None or self._triage is None or request.get("kind") in _NEVER_TRIAGED:
+        if auto is None or request.get("kind") in _NEVER_TRIAGED:
+            return None
+        auto = auto.for_peer(request.get("peer"))
+        if auto is None:   # mode off, or a peer list this peer is not on
             return None
         if len(str(request.get("answer", ""))) > auto.max_answer_chars:
             return None
+        triage = self._triage or ModelTriage(auto, binary=self._binary)
         try:
-            small, reason = await self._triage(request)
+            small, reason = await triage(request)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001, any triage failure asks the owner

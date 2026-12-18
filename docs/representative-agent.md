@@ -94,6 +94,17 @@ command is told afterwards (`"kind": "notice"` plus `reason`, its output ignored
 so it must recognise a notice rather than ask about it; `scripts/inbox-approve.py`
 does not, so leave `notify` off with it.
 
+Different peers can get different answer modes. `approval.auto_approve.peers` is an
+ordered list, and the first entry whose `match` (an exact peer id or an fnmatch glob)
+fits the authenticated caller decides. `mode: off` never triages that peer, so the
+owner is always asked. Any other entry triages with its own `criteria`, `model`,
+`max_answer_chars` and `notify`, each falling back to the block's value. `criteria`
+may name a preset instead of carrying text: `default` (the conservative default
+above) or `status_from_knowledge_base` (status and progress answers may leave as
+well). Once the list exists, a peer that matches no entry is asked, the list fails
+closed. Without `peers` every peer is triaged alike, as before. Peer requests,
+access requests and notices are never triaged, whatever the list says.
+
 ## 2. Instance anatomy
 
 Copy the template to start an instance:

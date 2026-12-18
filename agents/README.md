@@ -101,6 +101,8 @@ curl -s localhost:8011/health
   Optional `approval.auto_approve` lets a small model release small answers
   (ping, greeting, general knowledge) unasked; peer requests, long answers and
   any triage failure still go to the owner.
+  `auto_approve.peers` sets this per asking peer (first match wins, `mode: off`
+  always asks, a peer on no entry is asked).
 - **Peer auth**: `trust: peer` needs `auth:`: `bearer` (one token per listed
   peer) or `derived` (any peer a relay vouches for: sender header plus an HMAC
   token from one shared secret, `peers: open` or a list; `access.peer_template`
