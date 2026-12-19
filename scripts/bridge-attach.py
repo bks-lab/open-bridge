@@ -332,7 +332,9 @@ def render(root: Path, cwd: Path, max_chars: int = DEFAULT_MAX_CHARS, tag: str |
     ]
     if mem:
         head.append(f"- The Bridge's memory is {mem} (MEMORY.md is its index).")
-    if lang:
+    if lang.lower() == "auto":
+        head.append("- Conversation language: auto, reply in the language of the user's latest message.")
+    elif lang:
         head.append(f"- Conversation language: {lang}.")
 
     items = inbox_items(root)

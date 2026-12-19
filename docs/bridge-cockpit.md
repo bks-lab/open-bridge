@@ -77,7 +77,7 @@ their defaults:
 | `relay` | `false` | `true`: the control session takes questions from the page as prompts; needs the `cockpit-relay` mod (below), so it stays off unless asked for |
 | `profile` | `briefing.default` | which briefing profile the page shows |
 | `tabs_seconds` | `10` | how often the agent tabs are re-read while a page is shown; below 5 counts as 5. A page left in a background browser tab stops the full pass and the ticker, and the tabs are re-read only once a minute until it is shown again |
-| `language` | `language.conversation`, else `en` | `de` or `en` for the page's own words |
+| `language` | `language.conversation`, else `language.artifacts`, else `en` (`auto` is skipped: a page cannot follow a conversation) | `de` or `en` for the page's own words |
 | `full_minutes` | `10` | while a page is open, the full briefing runs again when the last one is older |
 | `voice` | `false` | the browser also speaks a tab that starts waiting for you |
 | `launch.target` | `area` | where Let AI do it opens a tab: `area`, `tab`, `workspace` or `auto` ([`workplace.md`](workplace.md)) |

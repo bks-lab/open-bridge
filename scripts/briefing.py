@@ -385,9 +385,9 @@ def load_profiles(root: Path) -> list:
 
 
 def conversation_language(cfg: dict) -> str:
-    """bridge-config.yaml language.conversation (a mapping or a plain code); en when unset."""
-    lang = cfg.get("language")
-    return str((lang.get("conversation") if isinstance(lang, dict) else lang) or "en").strip().lower()
+    """The code the briefing's words follow: language.conversation, else language.artifacts, else en.
+    `auto` follows the conversation, which a printed briefing cannot, so it is skipped (lib/bridge_language)."""
+    return _load_module("bridge_language", ROOT / "scripts" / "lib" / "bridge_language.py").fixed_code(cfg)
 
 
 def builtin_profile(cfg: dict) -> dict:

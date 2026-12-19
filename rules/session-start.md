@@ -204,15 +204,18 @@ here to do. Short, confident, oriented around *them*.
 
 ### Rules
 
-- **Default to English; mirror only a *clear* non-English signal.**
-  open-bridge is the international OSS default, so the first greeting is
-  English unless the user's message is unmistakably in another language.
-  An ambiguous one-word greeting ("hi", "hallo", "hey", "moin", "ok",
-  "servus") is NOT a language signal — greet in English and offer to
-  switch ("Prefer another language? Just say so."), never silently commit
-  to another language from it. Once the user writes a clearly non-English
-  sentence, switch and keep mirroring. The template below is English;
-  translate it on the fly, keep the structure.
+- **Reply language: `language.conversation`; mirror only a *clear* signal.**
+  A code (`en`, `de`, ...) is the Bridge's own language: greet and answer in
+  it; a sentence unmistakably in another language is mirrored, an ambiguous
+  message returns to the code. `auto` is no language of its own: every reply
+  follows the user's latest message, an ambiguous one keeps the language of
+  the previous reply. No config yet (NEW USER): English, the international
+  OSS default. An ambiguous one-word greeting ("hi", "hallo", "hey", "moin",
+  "ok", "servus") is NOT a signal — greet in the Bridge's language and offer
+  to switch ("Prefer another language? Just say so."), never silently commit
+  to another language from it. The template below is English; translate it
+  on the fly, keep the structure. Programs and `auto`:
+  [`rules/language-policy.md`](language-policy.md) § Axis B values.
 - Keep it tight (~18 lines: reflect-line + four lanes + invite), punchy,
   not a README. No dumping all sub-agents, standing orders, or commands,
   the onboarding covers that. No marketing language ("powerful",

@@ -249,6 +249,10 @@ test('config: language from the block, else language.conversation; de... is Germ
   assert.equal(relay.parseRelayConfig({ cockpit: { language: 'de' }, language: 'en' }).language, 'de')
   assert.equal(relay.parseRelayConfig({ cockpit: {}, language: 'de-DE' }).language, 'de')
   assert.equal(relay.parseRelayConfig({ cockpit: {}, language: 'fr' }).language, 'en')
+  // `auto` follows the conversation, which a note cannot: the artifacts language, else English
+  assert.equal(relay.parseRelayConfig({ cockpit: {}, language: 'auto', artifacts: 'de' }).language, 'de')
+  assert.equal(relay.parseRelayConfig({ cockpit: {}, language: 'auto' }).language, 'en')
+  assert.equal(relay.parseRelayConfig({ cockpit: { language: 'de' }, language: 'auto' }).language, 'de')
 })
 
 test('surface: cmux first, else a tmux pane id, else null', () => {

@@ -111,6 +111,7 @@ searches again.
 | How does a held answer or another urgent inbox item reach my phone, and how do I approve it there? | [`skills/inbox-notify/SKILL.md`](../skills/inbox-notify/SKILL.md) |
 | What does my briefing show, from which trackers, and how do I change it? | [`docs/briefings.md`](briefings.md) |
 | How do I choose the cockpit's tabs, columns, marks and language? | [`docs/bridge-cockpit.md`](bridge-cockpit.md) § 8 |
+| Which language does my Bridge answer in, and what does `language.conversation: auto` mean? | [`rules/language-policy.md`](../rules/language-policy.md#axis-b-values) |
 | How do I see and steer the whole Bridge in a browser (inbox, tasks, agent tabs, machines)? | [`docs/bridge-cockpit.md`](bridge-cockpit.md) (early version) |
 | What still keeps my cockpit from working well, and which features can I still switch on? | the cockpit's Settings, Setup: [`docs/bridge-cockpit.md`](bridge-cockpit.md) "The Setup page" (`scripts/bridge-setup.py`) |
 | What is in `mods/`, and how do I install or test a mod? | [`mods/README.md`](../mods/README.md) |

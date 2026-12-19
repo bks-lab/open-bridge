@@ -205,6 +205,17 @@ def test_models_and_language_come_from_bridge_config(repo):
     assert "German" in calls[0][1]
 
 
+def test_auto_lets_the_prompt_fall_back_to_the_artifacts_language(repo):
+    # `auto` follows the conversation, which a prompt cannot: the artifacts language is asked for instead,
+    # and the word auto never reaches the model
+    add(repo, "alpha")
+    (repo / "bridge-config.yaml").write_text("language: {conversation: auto, artifacts: de}\n", encoding="utf-8")
+    fake = Fake(answers={HAIKU: verdicts(["alpha"])})
+    review(repo, fake)
+    (_, prompt), *_ = fake.model_calls()
+    assert "German" in prompt and "in auto" not in prompt
+
+
 def test_the_command_is_a_configurable_template(repo):
     add(repo, "alpha")
     (repo / "bridge-config.yaml").write_text(

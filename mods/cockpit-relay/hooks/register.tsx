@@ -44,7 +44,8 @@ const READ_CONFIG = [
   'c = c if isinstance(c, dict) else {}',
   "l = c.get('language')",
   "print(json.dumps({'cockpit': c.get('cockpit'),",
-  "  'language': l.get('conversation') if isinstance(l, dict) else l}, default=str))",
+  "  'language': l.get('conversation') if isinstance(l, dict) else l,",
+  "  'artifacts': l.get('artifacts') if isinstance(l, dict) else None}, default=str))",
 ].join('\n')
 
 /** The interpreters tried in turn for the config reader */

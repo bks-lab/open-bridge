@@ -55,6 +55,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from lib import bridge_language as bl  # noqa: E402  (path set above)
 CACHE = Path(".bridge") / "triage.json"
 PROMPT_VERSION = 7              # 2: the level for the model an agent starts with; 3: the topic, a gist beyond the title;
                                 # 4: the person's rules, a task's waiting line; 5: on and until of a wait;
@@ -485,9 +488,9 @@ WHY = {
 
 
 def why_words(cfg: dict) -> dict:
-    lang = cfg.get("language")
-    code = str((lang.get("conversation") if isinstance(lang, dict) else lang) or "en").strip().lower()
-    return WHY["de" if code.startswith("de") else "en"]
+    """The reason words: language.conversation, else language.artifacts, else English; `auto` follows the
+    conversation, which a stored reason cannot (lib/bridge_language)."""
+    return WHY["de" if bl.fixed_code(cfg).startswith("de") else "en"]
 
 
 def _rules(item: dict, got: dict, words: dict | None = None) -> dict:

@@ -65,7 +65,7 @@ catch-all "anything else worth noting?". Empty answer → done.
 | 6 | Concrete improvement? | proposal file + body |
 
 Use the conversation language from `bridge-config.yaml.language.conversation`
-(default `en`). EN fallback if missing.
+(default `en`; `auto`: the language the conversation is held in). EN fallback if missing.
 
 ## Frontmatter write rules
 

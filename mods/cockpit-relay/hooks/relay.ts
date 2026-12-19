@@ -118,13 +118,15 @@ export function relayBlock(raw: unknown): unknown {
 
 /**
  * The relay's settings: enabled and relay each only when true (the server's rule), and the language
- * of its notes: the block's own, else language.conversation.
+ * of its notes: the block's own, else language.conversation, else language.artifacts, `auto` skipped
+ * (a note cannot follow a conversation; the chain of scripts/lib/bridge_language.py).
  */
 export function parseRelayConfig(raw: unknown): RelaySettings {
   const r = isObject(raw) ? raw : {}
   const w = relayBlock(r)
   const b = isObject(w) ? w : {}
-  const lang = [b.language, r.language].find(v => typeof v === 'string' && v !== '')
+  const lang = [b.language, r.language, r.artifacts]
+    .find(v => typeof v === 'string' && v.trim() !== '' && v.trim().toLowerCase() !== 'auto')
   return { enabled: b.enabled === true, relay: b.relay === true,
     language: typeof lang === 'string' && lang.toLowerCase().startsWith('de') ? 'de' : 'en' }
 }

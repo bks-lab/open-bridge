@@ -86,6 +86,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from lib.bridge_cockpit.card_fields import validate_brief  # noqa: E402  (the one shape of a brief)
 from lib.inbox_verbs import ARTS, TERMINAL, art_of_kind  # noqa: E402  (shared with the cockpit and the briefing)
+from lib import bridge_language as bl  # noqa: E402
 
 SCHEMA_VERSION = 1
 
@@ -507,7 +508,8 @@ def title_lint(summary: str, language: str | None) -> list[str]:
 
 
 def _language(root: Path) -> str | None:
-    """The Bridge's language as the cockpit reads it: cockpit.language, else language.conversation"""
+    """The Bridge's language as the cockpit reads it: cockpit.language, else language.conversation, else
+    language.artifacts, `auto` skipped (lib/bridge_language); None when the config does not parse"""
     path = root / "bridge-config.yaml"
     try:
         data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.is_file() else {}
@@ -516,9 +518,7 @@ def _language(root: Path) -> str | None:
     if not isinstance(data, dict):
         return None
     own = (data.get("cockpit") or {}).get("language") if isinstance(data.get("cockpit"), dict) else None
-    conv = data.get("language")
-    conv = conv.get("conversation") if isinstance(conv, dict) else conv
-    return next((v for v in (own, conv) if isinstance(v, str) and v), None)
+    return bl.fixed_code(data, own)
 
 
 _NO_TIME = dt.datetime.min.replace(tzinfo=dt.timezone.utc)

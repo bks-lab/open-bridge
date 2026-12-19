@@ -145,6 +145,11 @@ def test_the_reason_of_a_hard_rule_comes_in_the_bridges_language():
     german = triage._rules(item, got, triage.why_words({"language": {"conversation": "de"}}))
     english = triage._rules(item, got, triage.why_words({}))
     assert german["why"] == triage.WHY["de"]["outbound"] and english["why"] == triage.WHY["en"]["outbound"]
+    # `auto` follows the conversation, which a stored reason cannot: the artifacts language steps in
+    fallback = triage._rules(item, got, triage.why_words({"language": {"conversation": "auto", "artifacts": "de"}}))
+    assert fallback["why"] == triage.WHY["de"]["outbound"]
+    assert triage._rules(item, got, triage.why_words({"language": {"conversation": "auto"}}))["why"] == \
+        triage.WHY["en"]["outbound"]
 
 
 # ---------------------------------------------------------------- the model an agent would start with
