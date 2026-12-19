@@ -95,7 +95,11 @@ def _config(root: Path) -> tuple[dict, int | None]:
     data = data or {}
     advise_cfg = {**DEFAULTS, **(((data.get("briefing") or {}).get("advise")) or {})}
     lang = data.get("language")
-    code = str((lang.get("conversation") if isinstance(lang, dict) else lang) or "en").strip().lower()
+    codes = (lang.get("conversation"), lang.get("artifacts")) if isinstance(lang, dict) else (lang,)
+    # language.conversation, else language.artifacts, each skipped while empty or `auto` (a finding cannot
+    # follow a conversation): the chain of scripts/lib/bridge_language.py, kept local so the skill runs alone
+    code = next((c.strip().lower() for c in codes
+                 if isinstance(c, str) and c.strip() and c.strip().lower() != "auto"), "en")
     advise_cfg["_words"] = TEXTS.get(code, TEXTS["en"])
     return advise_cfg, (data.get("work") or {}).get("max_active")
 

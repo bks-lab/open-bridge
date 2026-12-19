@@ -178,6 +178,20 @@ def test_a_finding_speaks_the_configured_language(repo):
     assert wip["summary"] == "4 Aufgaben aktiv, Grenze 3: eine schließen oder auf die Merkliste setzen"
 
 
+def test_auto_lets_a_finding_fall_back_to_the_artifacts_language(repo):
+    # `auto` follows the conversation, which a finding cannot: the artifacts language, else English
+    cfg = repo / "bridge-config.yaml"
+    base = cfg.read_text(encoding="utf-8")
+    cfg.write_text(base + "language:\n  conversation: auto\n  artifacts: de\n", encoding="utf-8")
+    for i in range(4):
+        task(repo, f"t{i}", last_updated="2026-10-05")
+    wip = next(f for f in advise.advise(repo, now=NOW) if f["check"] == "wip")
+    assert wip["summary"].startswith("4 Aufgaben aktiv")
+    cfg.write_text(base + "language:\n  conversation: auto\n", encoding="utf-8")
+    wip = next(f for f in advise.advise(repo, now=NOW) if f["check"] == "wip")
+    assert wip["summary"].startswith("4 tasks active")
+
+
 def test_a_task_that_runs_on_is_quiet_until_its_day(repo):
     # task.py wait: blocked_by + quiet_until; no "blocked" and no "quiet" advice before that day, both after it
     task(repo, "vendor-wait", blocked_by="vendor answers", last_updated="2026-09-10", quiet_until="2026-10-20")

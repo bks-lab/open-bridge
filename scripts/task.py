@@ -111,6 +111,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from lib import ai_services as ai
+from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 PRIORITIES = ("P0", "P1", "P2", "P3")      # work/templates/_schema.status.yaml: priority.enum
 
@@ -1398,8 +1399,7 @@ TIER_ONE_MAX_SEC = 150
 DIRECTED_CALL_USD = 0.021
 PROMPT_VERSION = 4          # raise when the prompt changes: cached verdicts of an older prompt are asked again
 _clock = time.monotonic
-LANGUAGE_NAMES = {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian",
-                  "nl": "Dutch", "pt": "Portuguese", "pl": "Polish"}
+LANGUAGE_NAMES = bl.NAMES   # the names a prompt asks for; the table lives in lib/bridge_language
 CLIP = {"origin": 200, "headline": 160, "blocked_by": 240}
 GH_REF = re.compile(r"(?<![\w/.-])([A-Za-z0-9][\w.-]*/[\w.-]+)#(\d+)\b")
 REVIEW_PROMPT = """You review the open tasks of a work tracker and recommend one verdict per task. Today is {today}.
@@ -1451,10 +1451,9 @@ def tier_model(cfg: dict, tier: str) -> str:
 
 
 def _language(cfg: dict) -> str:
-    lang = cfg.get("language")
-    code = lang.get("conversation") if isinstance(lang, dict) else lang
-    code = str(code or "en").strip()
-    return LANGUAGE_NAMES.get(code.lower(), code or "English")
+    """The language the prompt asks for, named: language.conversation, else language.artifacts, else English.
+    `auto` follows the conversation, which a prompt cannot, so it is skipped (lib/bridge_language)."""
+    return bl.name_of(bl.fixed_code(cfg))
 
 
 def _review_cfg(cfg: dict) -> dict:

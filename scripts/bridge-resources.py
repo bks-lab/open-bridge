@@ -43,6 +43,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from lib import bridge_language as bl  # noqa: E402  (path set above)
 RESOURCES = Path(".bridge") / "resources"     # what the dashboard showed last, under the Bridge root
 
 # a worker state as a tone, the same table as WORKER_TONE in scripts/web/logic.js; anything else is warn. Red is an
@@ -157,9 +160,8 @@ def language(root: Path) -> str:
         data = yaml.safe_load((root / "bridge-config.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return "en"
-    lang = data.get("language")
-    lang = lang.get("conversation") if isinstance(lang, dict) else lang
-    return "de" if isinstance(lang, str) and lang.lower().startswith("de") else "en"
+    # language.conversation, else language.artifacts, `auto` skipped: a table cannot follow a conversation
+    return "de" if bl.fixed_code(data).startswith("de") else "en"
 
 
 def declarations(root: Path, family: str) -> list[dict]:

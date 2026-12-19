@@ -300,6 +300,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/inbox.py",
     "scripts/work-sync.py",
     "scripts/lib/inbox_verbs.py",   # the verbs that end an item, shared with the cockpit
+    "scripts/lib/bridge_language.py",   # language.conversation / .artifacts, `auto`, the one chain every program walks
+    "scripts/tests/test_bridge_language.py",
     "scripts/learning-ledger.py",
     "scripts/memory-location.py",
     "scripts/no-scrub-leak.py",
