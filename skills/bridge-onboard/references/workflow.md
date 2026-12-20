@@ -888,7 +888,20 @@ exists" pointer, not a second survey.
    `pre-commit` framework refuses when `core.hooksPath` is set, and
    `.pre-commit-config.yaml` is for CI / manual `pre-commit run --all-files` only.
 
-5. **Commit** all generated files on `user/{name}` branch:
+5. **Arm the backup again, then commit** on the `user/{name}` branch.
+   `bin/setup` armed it before `bridge-config.yaml` and `ecosystem.yaml` existed,
+   and a private home may have been added since. Without a second run both files
+   stay ignored and the private repo never receives them:
+   ```bash
+   python3 scripts/user-data.py arm      # private origin: stages the root files
+   python3 scripts/user-data.py check    # must exit 0; otherwise it names what is left out
+   ```
+   On a public or unknown origin `arm` stages nothing and the instance data stays
+   local, as intended; tell the user so in one line. Never `git add -f` around it.
+
+   Then stage the other generated files by path, including the four
+   `.gitignore` files `arm` wrote (`identity/`, `infra/`, `workflow/`, `work/`),
+   and commit:
    ```
    chore: bridge onboarding for {name}
 
