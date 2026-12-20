@@ -267,6 +267,20 @@ def test_marker_write_keeps_the_shipped_comment_header():
         )
 
 
+# --- the onboarding commit carries the root files on a private origin -------
+
+
+def test_phase_f_arms_and_checks_the_backup_before_it_commits():
+    """bin/setup arms before onboarding writes bridge-config.yaml and
+    ecosystem.yaml, so Phase F has to arm again or both stay ignored (#753)."""
+    phase_f = section(read("skills/bridge-onboard/references/workflow.md"), "## Phase F")
+    lines = code_lines(phase_f)
+    arm = first_index(lines, "scripts/user-data.py arm")
+    check = first_index(lines, "scripts/user-data.py check")
+    commit = first_index(lines, "chore: bridge onboarding for")
+    assert arm < check < commit
+
+
 # --- D4 only creates the identity files, it never writes an import ---------
 
 
