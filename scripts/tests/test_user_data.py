@@ -314,6 +314,24 @@ def test_root_files_created_after_setup_need_a_second_arm(bridge):
     assert set(late) <= set(tracked)
 
 
+@pytest.mark.parametrize("origin", ["public", "private"])
+def test_arm_and_check_survive_a_legacy_output_encoding(bridge, origin):
+    """Windows writes redirected output in the ANSI code page (cp1252), not
+    UTF-8. bin/setup.ps1 run by an agent or in CI is redirected, and an arrow in
+    a message crashed arm there (open-bridge#759), so the backup was never armed."""
+    repo, env = bridge
+    _set_origin(repo, PRIVATE if origin == "private" else PUBLIC, env,
+                private_marker=origin == "private")
+    (repo / "ecosystem.yaml").unlink()
+    env = dict(env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+    for command in ("check", "arm"):
+        out = _run(repo, command, env=env)
+        assert "Traceback" not in out.stderr, out.stderr
+        assert out.returncode in (0, 1), (command, out.returncode, out.stderr)
+    out = _run(repo, "arm", env=env)
+    assert out.returncode == 0, out.stderr
+
+
 def test_check_is_quiet_on_a_public_clone(bridge):
     repo, env = bridge
     _set_origin(repo, PUBLIC, env)
