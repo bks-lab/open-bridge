@@ -116,8 +116,10 @@ if (Test-Path "scripts\hooks") {
     $ok = $false
 }
 
-# Instance data follows the origin (scripts/user-data.py).
-# Detect Python 3 using the same order as the pre-commit hook.
+# Instance data follows the origin (scripts/user-data.py). The shipped .gitignore
+# keeps it out of every clone; a PRIVATE origin gets identity/ infra/ workflow/
+# work/.gitignore negations and its root files staged once, so everything is
+# backed up. It finds the sh Git for Windows bundles on its own.
 $pythonCandidates = @(
     @{ Name = 'python3'; Args = @() },
     @{ Name = 'python'; Args = @() },
@@ -163,7 +165,9 @@ if (-not $pythonReady) {
     }
 }
 
-# PyYAML is a hard requirement.
+# PyYAML is a hard requirement: the Bridge's own scripts read YAML from the first
+# session on (bridge-config.py, context-index.py, validate-bridge.py). Check and
+# explain, never install. Mirrors bin/setup.
 $yamlAvailable = $false
 
 if ($pythonReady) {
@@ -182,11 +186,8 @@ if ($pythonReady) {
 
         Write-Host "     Install PyYAML for that interpreter, then re-run the setup script."
 
-        if ($pyArgs.Count -gt 0) {
-            Write-Host "       py -3 -m pip install --user pyyaml"
-        } else {
-            Write-Host "       $($py.Source) -m pip install --user pyyaml"
-        }
+        $pythonCommand = @($py.Name) + $pyArgs
+        Write-Host "       $($pythonCommand -join ' ') -m pip install --user pyyaml"
     }
 }
 # Claude Code loads AGENTS.md as this repo's entry file from 2.1.277 on
