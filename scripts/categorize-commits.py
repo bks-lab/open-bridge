@@ -576,6 +576,9 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/user-data.py",
     "scripts/tests/test_user_data.py",
     "scripts/tests/test_push_guard_paths.py",
+    # open-bridge#755: the shell entry points (pre-commit, bin/setup,
+    # bin/bridge-attach) driven past a fake Windows Store alias.
+    "scripts/tests/test_python_resolution.py",
     # Registered with the guarded auto-merge (upstream-autoupdate.sh + its
     # installer). Same reason as scripts/upstream-monitor.sh above, which is
     # the reporting half of the same pair: the allowlist is deliberate, so a

@@ -90,17 +90,20 @@ fi
 # the same code.
 # ─────────────────────────────────────────────────────────────────────────────
 _ud="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/user-data.py"
-# A python that can actually run, probed: python.org on Windows ships no
-# python3.exe, and the Store alias `python3` exits 9009 instead of running.
-_py=""
-for _cand in python3 python "py -3"; do
-  if $_cand -c 'import sys' >/dev/null 2>&1; then _py=$_cand; break; fi
-done
+# A python that can actually run, from the one resolver every entry point shares
+# (scripts/lib/bridge-python.sh): python.org on Windows ships no python3.exe, and
+# the Store alias `python3` exits 9009 instead of running. $PY_ANY runs this
+# scan, which needs only the standard library; $PY, which can import yaml, runs
+# the checks further down. Without the resolver (an older fork) python3 is used.
+_lib="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/lib/bridge-python.sh"
+PY=""; PY_ANY=""
+if [ -f "$_lib" ]; then . "$_lib" || :; else PY=python3; PY_ANY=python3; fi
+_py=$PY_ANY
 if [ -f "$_ud" ]; then
   if [ -z "$_py" ]; then
     printf '%s\n' "⚠ pre-commit: no python found, staged instance files were NOT scanned for credentials" >&2
   else
-    _scan=$($_py "$_ud" scan-staged 2>&1)
+    _scan=$("$_py" "$_ud" scan-staged 2>&1)
     _rc=$?
     case $_rc in
       0) : ;;
@@ -131,12 +134,20 @@ esac
 STAGED=$(git diff --cached --name-only 2>/dev/null)
 [ -n "$STAGED" ] || exit 0
 
+# The checks below are Python. Without a Python that can import yaml they would
+# each fail and warn about a problem that does not exist, so say it once and let
+# `:` stand in for them; the reminders that need no Python still run.
+if [ -z "$PY" ]; then
+  printf '%s\n' "⚠ pre-commit: no Python with PyYAML found, the instance checks were skipped (scripts/lib/bridge-python.sh)" >&2
+  PY=:
+fi
+
 # (g) BACKUP gate: instance data this clone ignores although its origin is
 # private. The failure is silent by nature: a file that is ignored is never
 # staged, so no other gate ever sees it. Asked on every instance commit, because
 # the file that matters is the one NOT in it.
 if [ -f "$_ud" ] && [ -n "$_py" ]; then
-  _gap=$($_py "$_ud" check 2>&1) ||
+  _gap=$("$_py" "$_ud" check 2>&1) ||
     { printf '%s\n' "⚠ BACKUP (warn-only):" >&2; printf '%s\n' "$_gap" | sed 's/^/  /' >&2; }
 fi
 
@@ -183,13 +194,13 @@ if [ -n "$max" ] && [ "${active:-0}" -gt "$max" ]; then
 fi
 
 # (d) STATUS-enum gate — only if the validator exists (FIX 6).
-if [ -x scripts/validate-status.py ]; then
-  echo "$STAGED" | grep -q 'work/.*/STATUS.md' && scripts/validate-status.py --staged 2>&1 | sed 's/^/  /' >&2
+if [ -f scripts/validate-status.py ]; then
+  echo "$STAGED" | grep -q 'work/.*/STATUS.md' && "$PY" scripts/validate-status.py --staged 2>&1 | sed 's/^/  /' >&2
 fi
 
 # (e) BOARD-drift gate — only if gen-board supports a check mode.
 if echo "$STAGED" | grep -Eq '^work/(tasks|streams|done)/' && [ -f scripts/gen-board.py ]; then
-  python3 scripts/gen-board.py --check >/dev/null 2>&1 || warn "⚠ BOARD: work/ changed — regenerate with python3 scripts/gen-board.py"
+  "$PY" scripts/gen-board.py --check >/dev/null 2>&1 || warn "⚠ BOARD: work/ changed — regenerate with $PY scripts/gen-board.py"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -215,24 +226,24 @@ fi
 SURFACE='^(context-budget.*\.yaml|docs/families\.md|docs/data-model\.yaml|ecosystem.*\.yaml|CLAUDE\.md|AGENTS\.md|identity/|infra/|workflow/|protocols/standing-orders/|skills/|\.claude/agents/)'
 EDGE_SURFACE='^work/(tasks|streams|done)/'
 if ! echo "$STAGED" | grep -Eq "$SURFACE" && echo "$STAGED" | grep -Eq "$EDGE_SURFACE"; then
-  [ -f scripts/check-edges.py ] && { python3 scripts/check-edges.py >/dev/null 2>&1 ||
-    warn "⚠ EDGES: a moved or deleted task/stream left a reference dangling: python3 scripts/check-edges.py (--fix rewrites a KIND move)"; }
+  [ -f scripts/check-edges.py ] && { "$PY" scripts/check-edges.py >/dev/null 2>&1 ||
+    warn "⚠ EDGES: a moved or deleted task/stream left a reference dangling: $PY scripts/check-edges.py (--fix rewrites a KIND move)"; }
 fi
 if echo "$STAGED" | grep -Eq "$SURFACE"; then
   # Each is skipped when absent: a fork that has not adopted one is not failing
   # a check about a file it never took.
-  [ -f scripts/measure-context.py ] && python3 scripts/measure-context.py >/dev/null 2>&1 ||
-    { [ -f scripts/measure-context.py ] && warn "⚠ BUDGET: an always-on item is over cap or undeclared — python3 scripts/measure-context.py"; }
-  [ -f scripts/context-index.py ] && python3 scripts/context-index.py --check >/dev/null 2>&1 ||
-    { [ -f scripts/context-index.py ] && warn "⚠ INDEX: a declared card no longer matches its source — python3 scripts/context-index.py --check"; }
-  [ -f scripts/check-reachability.py ] && python3 scripts/check-reachability.py >/dev/null 2>&1 ||
-    { [ -f scripts/check-reachability.py ] && warn "⚠ REACH: a config family is named in nothing a session loads — python3 scripts/check-reachability.py"; }
-  [ -f scripts/check-reachability.py ] && python3 scripts/check-reachability.py --surface subagent >/dev/null 2>&1 ||
-    { [ -f scripts/check-reachability.py ] && warn "⚠ REACH: a config family is named in nothing a sub-agent loads: python3 scripts/check-reachability.py --surface subagent"; }
-  [ -f scripts/check-edges.py ] && python3 scripts/check-edges.py >/dev/null 2>&1 ||
-    { [ -f scripts/check-edges.py ] && warn "⚠ EDGES: a reference between entries no longer resolves — python3 scripts/check-edges.py"; }
-  [ -f scripts/standing-orders.py ] && python3 scripts/standing-orders.py --check >/dev/null 2>&1 ||
-    { [ -f scripts/standing-orders.py ] && warn "⚠ ORDERS: a standing order is unreadable or defers with no trigger — python3 scripts/standing-orders.py --check"; }
+  [ -f scripts/measure-context.py ] && "$PY" scripts/measure-context.py >/dev/null 2>&1 ||
+    { [ -f scripts/measure-context.py ] && warn "⚠ BUDGET: an always-on item is over cap or undeclared — $PY scripts/measure-context.py"; }
+  [ -f scripts/context-index.py ] && "$PY" scripts/context-index.py --check >/dev/null 2>&1 ||
+    { [ -f scripts/context-index.py ] && warn "⚠ INDEX: a declared card no longer matches its source — $PY scripts/context-index.py --check"; }
+  [ -f scripts/check-reachability.py ] && "$PY" scripts/check-reachability.py >/dev/null 2>&1 ||
+    { [ -f scripts/check-reachability.py ] && warn "⚠ REACH: a config family is named in nothing a session loads — $PY scripts/check-reachability.py"; }
+  [ -f scripts/check-reachability.py ] && "$PY" scripts/check-reachability.py --surface subagent >/dev/null 2>&1 ||
+    { [ -f scripts/check-reachability.py ] && warn "⚠ REACH: a config family is named in nothing a sub-agent loads: $PY scripts/check-reachability.py --surface subagent"; }
+  [ -f scripts/check-edges.py ] && "$PY" scripts/check-edges.py >/dev/null 2>&1 ||
+    { [ -f scripts/check-edges.py ] && warn "⚠ EDGES: a reference between entries no longer resolves — $PY scripts/check-edges.py"; }
+  [ -f scripts/standing-orders.py ] && "$PY" scripts/standing-orders.py --check >/dev/null 2>&1 ||
+    { [ -f scripts/standing-orders.py ] && warn "⚠ ORDERS: a standing order is unreadable or defers with no trigger — $PY scripts/standing-orders.py --check"; }
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -254,9 +265,9 @@ fi
 #
 # Costs 323 ms measured, and only when a declaration is actually staged.
 if echo "$STAGED" | grep -Eq '^workflow/workloads/[^_/]+\.yaml$' && [ -f scripts/validate-bridge.py ]; then
-  if ! python3 scripts/validate-bridge.py --check --surface workload >/dev/null 2>&1; then
+  if ! "$PY" scripts/validate-bridge.py --check --surface workload >/dev/null 2>&1; then
     warn "⚠ WORKLOAD: a declaration does not match workflow/workloads/_schema.yaml."
-    warn "  see →  python3 scripts/validate-bridge.py --surface workload"
+    warn "  see →  $PY scripts/validate-bridge.py --surface workload"
   fi
 fi
 
@@ -276,8 +287,8 @@ if echo "$STAGED" | grep -Eq '^scripts/(web|lib/bridge_cockpit)/|^scripts/catego
     "$PYTEST" -q scripts/tests/test_bridge_cockpit_core.py >/dev/null 2>&1 ||
       warn "⚠ COCKPIT: a dashboard file is outside the CORE allowlist: pytest -q scripts/tests/test_bridge_cockpit_core.py"
   fi
-  [ -f scripts/build-cockpit-demo.py ] && { python3 scripts/build-cockpit-demo.py --check >/dev/null 2>&1 ||
-    warn "⚠ COCKPIT: docs/cockpit-demo/ drifted from scripts/web: python3 scripts/build-cockpit-demo.py --write"; }
+  [ -f scripts/build-cockpit-demo.py ] && { "$PY" scripts/build-cockpit-demo.py --check >/dev/null 2>&1 ||
+    warn "⚠ COCKPIT: docs/cockpit-demo/ drifted from scripts/web: $PY scripts/build-cockpit-demo.py --write"; }
 fi
 
 warn "───────────────────────────────────────────────────────────────────"

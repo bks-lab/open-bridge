@@ -79,10 +79,21 @@ fi
 # work/.gitignore negations (committed with the instance) and its root files
 # staged once, so everything is backed up. Re-run on every session start, so
 # re-homing origin to a private repo takes effect without anyone editing a list.
-if [ -f "scripts/user-data.py" ] && command -v python3 >/dev/null 2>&1; then
-    python3 scripts/user-data.py arm || { echo "WARN user-data arm failed, instance data may be not backed up"; rc=1; }
+#
+# The interpreter comes from the resolver every entry point shares
+# (scripts/lib/bridge-python.sh): on Windows `python3` can be the Store alias,
+# which exits 9009, while `python` or `py -3` work. $PY_ANY is the first Python 3
+# that runs; whether it can import yaml is checked below.
+PY_ANY=""
+if [ -f scripts/lib/bridge-python.sh ]; then
+    . scripts/lib/bridge-python.sh || :
+elif command -v python3 >/dev/null 2>&1; then
+    PY_ANY=python3
+fi
+if [ -f "scripts/user-data.py" ] && [ -n "$PY_ANY" ]; then
+    "$PY_ANY" scripts/user-data.py arm || { echo "WARN user-data arm failed, instance data may be not backed up"; rc=1; }
 else
-    echo "WARN python3 missing, instance data is not backed up (scripts/user-data.py)"
+    echo "WARN no Python 3 found (tried python3, python, py -3), instance data is not backed up (scripts/user-data.py)"
     rc=1
 fi
 
@@ -90,15 +101,15 @@ fi
 # session on (bridge-config.py, context-index.py, validate-bridge.py), and the
 # system Python on macOS ships without it. Check and explain, never install:
 # which install path is right depends on how this Python was installed.
-if command -v python3 >/dev/null 2>&1; then
-    if python3 -c "import yaml" >/dev/null 2>&1; then
+if [ -n "$PY_ANY" ]; then
+    if "$PY_ANY" -c "import yaml" >/dev/null 2>&1; then
         echo "OK  PyYAML importable"
     else
-        echo "ERR PyYAML missing for $(command -v python3); the Bridge's scripts cannot read their YAML."
+        echo "ERR PyYAML missing for $(command -v "$PY_ANY"); the Bridge's scripts cannot read their YAML."
         echo "    Install it with one of these, then re-run bin/setup:"
-        echo "      python3 -m pip install --user pyyaml"
+        echo "      $PY_ANY -m pip install --user pyyaml"
         echo "      sudo apt install python3-yaml                                 # Debian / Ubuntu"
-        echo "      python3 -m pip install --user --break-system-packages pyyaml  # Homebrew Python"
+        echo "      $PY_ANY -m pip install --user --break-system-packages pyyaml  # Homebrew Python"
         rc=1
     fi
 fi
