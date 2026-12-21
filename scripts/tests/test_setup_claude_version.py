@@ -111,7 +111,7 @@ def test_parent_claude_md_warns_without_changing_the_exit_code(tmp_path, shim):
 # static check that it probes PyYAML and fails without it, like bin/setup.
 def test_bash_setup_checks_pyyaml() -> None:
     text = (ROOT / "bin" / "setup").read_text(encoding="utf-8")
-    assert 'python3 -c "import yaml"' in text
+    assert '"$PY_ANY" -c "import yaml"' in text
     assert "ERR PyYAML missing" in text
 
 

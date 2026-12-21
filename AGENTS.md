@@ -51,6 +51,9 @@ from `docs/data-model.yaml`. All four reach sub-agents.
    Phase 1; it runs that command itself. `ecosystem.example.yaml` is the template
    onboarding copies; do not hand-copy it.
 
+**Commands here say `python3`.** Where it does not run (on Windows it can be the
+Store alias, exit 9009), use `python` or `py -3`, the order the hooks probe.
+
 **A question and no idea which file answers it?** Look it up in
 [`docs/where-things-live.md`](docs/where-things-live.md) first; not there,
 answer it, then propose the row.

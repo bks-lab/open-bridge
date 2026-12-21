@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # bridge-python.sh — resolve an interpreter that can actually RUN this repo's
-# Python, and set $PY to it. Source it; do not execute it.
+# Python: $PY can import yaml, $PY_ANY is any Python 3 that runs. Source it;
+# do not execute it.
 #
 #   . "$(dirname "$0")/lib/bridge-python.sh" || exit 1
 #
@@ -23,13 +24,27 @@
 # to hand one in from a declaration.
 
 _bp="${BRIDGE_PYTHON:-}"; _bp="${_bp#file://}"
-PY=""
-for _c in "$_bp" python3 "$HOME/.pyenv/shims/python3" /opt/homebrew/bin/python3 \
-          /usr/local/bin/python3 /usr/bin/python3; do
+# On Windows `python3` can be the Microsoft Store alias, which exits 9009 instead
+# of running, while `python` or the `py -3` launcher work (open-bridge#259, #755).
+# The launcher is asked which interpreter it would start, so $PY stays one path a
+# caller can quote.
+_bl=""
+if command -v py >/dev/null 2>&1; then
+  # Forward slashes: Git Bash reads C:/... reliably, a backslash path less so.
+  _bl=$(py -3 -c 'import sys; print(sys.executable.replace(chr(92), "/"))' 2>/dev/null) || _bl=""
+fi
+# PY_ANY: the first Python 3 that runs at all, for scripts that need only the
+# standard library (user-data.py, bridge-attach.py). PY: the first that can also
+# import yaml, for everything else.
+PY=""; PY_ANY=""
+for _c in "$_bp" python3 python "$_bl" "$HOME/.pyenv/shims/python3" \
+          /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
   [ -n "$_c" ] || continue
   command -v "$_c" >/dev/null 2>&1 || continue
+  "$_c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1 || continue
+  [ -n "$PY_ANY" ] || PY_ANY="$_c"
   "$_c" -c 'import yaml' >/dev/null 2>&1 || continue
   PY="$_c"; break
 done
-unset _bp _c
+unset _bp _bl _c
 [ -n "$PY" ]   # the caller decides what a failure means; it must not be silent
