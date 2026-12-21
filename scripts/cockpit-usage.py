@@ -33,6 +33,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from lib import bridge_language as bl  # noqa: E402
 from lib.bridge_cockpit.text import T  # noqa: E402
 
 FIRST_DAYS = 14          # the first run, with no run before it, looks back this far
@@ -56,18 +57,14 @@ def default_state(root: Path) -> Path:
 
 
 def language(root: Path) -> str:
-    """cockpit.language, else language.conversation, as the cockpit chooses it"""
+    """cockpit.language, else language.conversation, else language.artifacts, as the cockpit chooses it;
+    `auto` is skipped (lib/bridge_language)"""
     try:
         raw = yaml.safe_load((Path(root) / "bridge-config.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return "en"
     cockpit = raw.get("cockpit") if isinstance(raw.get("cockpit"), dict) else {}
-    conv = raw.get("language")
-    conv = conv.get("conversation") if isinstance(conv, dict) else conv
-    for value in (cockpit.get("language"), conv):
-        if isinstance(value, str) and value:
-            return value
-    return "en"
+    return bl.fixed_code(raw, cockpit.get("language"))
 
 
 def place_of(page: str, view: str | None) -> str:

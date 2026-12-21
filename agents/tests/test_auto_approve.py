@@ -213,3 +213,193 @@ def test_a_bad_auto_approve_block_refuses_to_start(auto):
 def test_the_default_criteria_are_conservative():
     text = AutoApproveConfig(model="m").criteria.lower()
     assert "in doubt" in text and "large" in text
+
+
+# --- per-peer answer modes (auto_approve.peers) -------------------------------------
+
+def _peers_cfg(peers, **auto):
+    spec = {"model": "small-model", "max_answer_chars": 10, **auto, "peers": peers}
+    return parse_approval("x", {"command": ["python3", "a.py"], "auto_approve": spec},
+                          tools_dir="/t")
+
+
+def _peer_approver(command, peers, *, triage, **auto):
+    cfg = _peers_cfg(peers, **auto)
+    return CommandApprover(ApprovalConfig(command=command, timeout_sec=5,
+                                          auto_approve=cfg.auto_approve), triage=triage)
+
+
+def test_the_runtime_announces_per_peer_modes():
+    from _runtime import approval
+    assert approval.AUTO_APPROVE_PEER_MODES == 1
+
+
+def test_without_peers_every_peer_is_triaged_as_before(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    cfg = parse_approval("x", {"command": ["python3", "a.py"],
+                               "auto_approve": {"model": "m"}}, tools_dir="/t")
+    assert cfg.auto_approve.peers is None
+    assert cfg.auto_approve.for_peer("anyone") == cfg.auto_approve
+    assert cfg.auto_approve.for_peer(None) == cfg.auto_approve
+    got = _run(CommandApprover(ApprovalConfig(command=command, timeout_sec=5,
+                                              auto_approve=cfg.auto_approve),
+                               triage=_small(seen)), peer="anyone")
+    assert got.auto and len(seen) == 1 and _calls(log) == []
+
+
+def test_mode_off_never_triages_and_asks_the_owner(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "peer-alice", "mode": "off"}],
+                              triage=_small(seen))
+    got = _run(approver, peer="peer-alice")
+    assert seen == [] and not got.auto and len(_calls(log)) == 1
+
+
+def test_a_peer_matching_no_entry_is_asked(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "peer-alice"}], triage=_small(seen))
+    _run(approver, peer="someone-else")
+    _run(approver)                                   # no authenticated peer at all
+    assert seen == [] and len(_calls(log)) == 2
+
+
+def test_an_empty_peers_list_asks_everyone(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    _run(_peer_approver(command, [], triage=_small(seen)), peer="peer-alice")
+    assert seen == [] and len(_calls(log)) == 1
+
+
+def test_a_matching_peer_is_triaged(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    got = _run(_peer_approver(command, [{"match": "peer-alice"}], triage=_small(seen)),
+               peer="peer-alice")
+    assert got.auto and len(seen) == 1 and _calls(log) == []
+
+
+def test_a_glob_matches(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "*-e2e", "mode": "off"}, {"match": "team-*"}],
+                              triage=_small(seen))
+    _run(approver, peer="team-bob")
+    _run(approver, peer="team-test-e2e")
+    assert len(seen) == 1 and seen[0]["peer"] == "team-bob" and len(_calls(log)) == 1
+
+
+def test_the_first_matching_entry_wins():
+    auto = _peers_cfg([{"match": "test-*", "mode": "off"},
+                       {"match": "test-a", "criteria": "Only pings."}]).auto_approve
+    assert auto.for_peer("test-a") is None
+    auto = _peers_cfg([{"match": "test-a", "criteria": "Only pings."},
+                       {"match": "test-*", "mode": "off"}]).auto_approve
+    assert auto.for_peer("test-a").criteria == "Only pings."
+
+
+def test_a_peer_entry_overrides_criteria_and_max_chars(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "peer-alice", "max_answer_chars": 3000}],
+                              triage=_small(seen))
+    got = _run(approver, peer="peer-alice", answer="x" * 200)    # global cap is 10
+    assert got.auto and len(seen) == 1
+    _run(approver, peer="peer-alice", answer="x" * 3001)
+    assert len(seen) == 1 and len(_calls(log)) == 1
+
+
+def test_a_peer_entry_inherits_the_global_values():
+    auto = _peers_cfg([{"match": "a"}], criteria="Global text.", notify=True).auto_approve
+    eff = auto.for_peer("a")
+    assert eff.criteria == "Global text." and eff.max_answer_chars == 10
+    assert eff.model == "small-model" and eff.notify is True and eff.peers is None
+
+
+def test_criteria_presets_resolve_by_name_and_free_text_stays():
+    from _runtime.approval import CRITERIA_PRESETS, DEFAULT_CRITERIA
+    auto = _peers_cfg([{"match": "a", "criteria": "status_from_knowledge_base"},
+                       {"match": "b", "criteria": "default"},
+                       {"match": "c", "criteria": "Only greetings."}],
+                      criteria="Global text.").auto_approve
+    assert auto.for_peer("a").criteria == CRITERIA_PRESETS["status_from_knowledge_base"]
+    assert auto.for_peer("b").criteria == DEFAULT_CRITERIA
+    assert auto.for_peer("c").criteria == "Only greetings."
+    status = CRITERIA_PRESETS["status_from_knowledge_base"].lower()
+    assert "status" in status and "in doubt" in status and "large" in status
+
+
+def test_the_model_triage_uses_the_peers_criteria(tmp_path, monkeypatch):
+    from _runtime import approval
+    used = []
+
+    class Fake:
+        def __init__(self, cfg, *, binary="claude"):
+            used.append(cfg)
+
+        async def __call__(self, request):
+            return True, "status"
+
+    monkeypatch.setattr(approval, "ModelTriage", Fake)
+    command, _log = _recording(tmp_path)
+    cfg = _peers_cfg([{"match": "a", "criteria": "Only pings.", "model": "other-model"}])
+    approver = CommandApprover(ApprovalConfig(command=command, timeout_sec=5,
+                                              auto_approve=cfg.auto_approve))
+    assert _run(approver, peer="a").auto
+    assert used[-1].criteria == "Only pings." and used[-1].model == "other-model"
+
+
+def test_a_peer_request_or_access_is_never_triaged_even_when_matched(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "*"}], triage=_small(seen))
+    _run(approver, peer="a", kind="request")
+    _run(approver, peer="a", kind="access")
+    assert seen == [] and len(_calls(log)) == 2
+
+
+@pytest.mark.parametrize("peers, key", [
+    ("all", "peers"),
+    ([{"match": "a", "colour": "red"}], "colour"),
+    (["a"], "peers[0]"),
+    ([{"match": ""}], "match"),
+    ([{"mode": "off"}], "match"),
+    ([{"match": "a", "mode": "sometimes"}], "mode"),
+    ([{"match": "a", "max_answer_chars": 0}], "max_answer_chars"),
+    ([{"match": "a", "max_answer_chars": -5}], "max_answer_chars"),
+    ([{"match": "a", "max_answer_chars": "many"}], "max_answer_chars"),
+    ([{"match": "a", "criteria": ""}], "criteria"),
+    ([{"match": "a", "model": ""}], "model"),
+    ([{"match": "a", "notify": "yes"}], "notify"),
+    ([{"match": "a", "mode": "off", "criteria": "default"}], "criteria"),
+])
+def test_a_bad_peers_entry_refuses_to_start(peers, key):
+    with pytest.raises(ValueError) as exc:
+        parse_approval("inst", {"command": ["python3", "a.py"],
+                                "auto_approve": {"model": "m", "peers": peers}}, tools_dir="/t")
+    assert "agent 'inst'" in str(exc.value) and key in str(exc.value)
+
+
+def test_the_block_a_setup_skill_writes_parses():
+    import yaml
+    spec = yaml.safe_load(
+        'command: ["python3", "a.py"]\n'
+        "auto_approve:\n"
+        '  model: "sonnet"\n'
+        "  max_answer_chars: 1500\n"
+        "  notify: false\n"
+        "  peers:\n"
+        '    - match: "*-e2e"\n'
+        '      mode: "off"\n'
+        "    - match: bare-off\n"
+        "      mode: off\n"                 # YAML 1.1 reads this as false
+        '    - match: "peer-alice"\n'
+        '      criteria: "status_from_knowledge_base"\n'
+        "      max_answer_chars: 3000\n"
+    )
+    auto = parse_approval("x", spec, tools_dir="/t").auto_approve
+    assert auto.for_peer("x-e2e") is None and auto.for_peer("bare-off") is None
+    eff = auto.for_peer("peer-alice")
+    assert eff.max_answer_chars == 3000 and "status" in eff.criteria.lower()

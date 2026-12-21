@@ -799,6 +799,10 @@ def test_config_resolution(tmp_path):
     assert (cfg.tabs_seconds, cfg.language, cfg.full_minutes, cfg.voice, cfg.target, cfg.control) == \
         (5, "de", 1, True, "area", "Control")
     assert load_web_config(tmp_path, {"language": {"conversation": "de-DE"}}).language == "de"
+    # `auto` has no page words: the artifacts language, else English; the cockpit's own key still wins
+    assert load_web_config(tmp_path, {"language": {"conversation": "auto", "artifacts": "de"}}).language == "de"
+    assert load_web_config(tmp_path, {"language": {"conversation": "auto"}}).language == "en"
+    assert load_web_config(tmp_path, {"language": {"conversation": "auto"}, "cockpit": {"language": "de"}}).language == "de"
     # the daily triage is a model call: never without asking for it
     assert cfg.triage_daily is False and load_web_config(tmp_path, {"cockpit": {"triage_daily": True}}).triage_daily
     assert load_web_config(tmp_path, {"language": "en", "cockpit": {"enabled": "yes"}}).enabled is False

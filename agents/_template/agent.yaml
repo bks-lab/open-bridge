@@ -112,6 +112,16 @@ trust: "public"
 #     model: "<small model id>"
 #     max_answer_chars: 1500
 #     notify: false
+#     # Optional, per asking peer. The first entry whose match (peer id or glob)
+#     # fits decides. A peer on no entry is always asked. Without peers, every
+#     # peer is triaged alike. criteria may be a preset (default,
+#     # status_from_knowledge_base) or free text.
+#     peers:
+#       - match: "*-e2e"
+#         mode: "off"                # never triage, always ask the owner
+#       - match: "<peer id>"
+#         criteria: "status_from_knowledge_base"
+#         max_answer_chars: 3000
 
 # Grounding = the PUBLIC content the agent may read. This is ALSO the agent's cwd
 # for a `public` agent (see trust: above), which confines Read/Glob/Grep to public

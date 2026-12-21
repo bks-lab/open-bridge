@@ -15,6 +15,7 @@ import re
 
 import yaml
 
+from .. import bridge_language as bl
 from .. import model_route as mr
 from .. import work_find as wf
 from . import activity as act
@@ -888,14 +889,9 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
     profile = w.get("profile") if isinstance(w.get("profile"), str) and w.get("profile") else None
     tabs_seconds = max(5, w["tabs_seconds"]) if _is_int(w.get("tabs_seconds")) else 10
 
-    lang_value = None
-    conv = raw.get("language")
-    conversation = _dict(conv).get("conversation") if isinstance(conv, dict) else conv
-    for candidate in (w.get("language"), conversation):
-        if isinstance(candidate, str) and candidate:
-            lang_value = candidate
-            break
-    language = language_of(lang_value)
+    # the page's own key, else language.conversation, else language.artifacts; `auto` is skipped, a page
+    # cannot follow a conversation (lib/bridge_language)
+    language = language_of(bl.fixed_code(raw, w.get("language")))
 
     full_minutes = max(1, w["full_minutes"]) if _is_number(w.get("full_minutes")) else 10
     snapshot_minutes = max(0, w["snapshot_minutes"]) if _is_number(w.get("snapshot_minutes")) else 60

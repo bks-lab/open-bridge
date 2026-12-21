@@ -100,7 +100,10 @@ advisories) fire only after `[go]`, once the branch exists.
    - With org → `~/Developer/{org}`
    - Without GitHub → `~/Developer` or `~/Code` (offer both, pick what exists)
 4. **Language** — auto-detected from the user's first message; confirm
-   only if ambiguous. Sets `language.conversation` and `language.artifacts`.
+   only if ambiguous. Sets `language.conversation` and `language.artifacts`
+   to that code. A user who writes in more than one language gets
+   `conversation: auto`: every reply follows the latest message
+   (`rules/language-policy.md` § Axis B values).
 5. **Purpose — already captured at the front door.** In the common path the user
    reached Phase A by describing what they're here to do (front-door lane `[2]`, or a
    free-text answer to the opener). **Do not re-ask.** Write that sentence verbatim to
@@ -555,7 +558,7 @@ Themes change user-facing vocabulary only — never tools or goals.
 ```
 
 Auto-pick from Phase A language: German → `professional-de`,
-French → `professional-fr`, Spanish → `professional-es`, Chinese → `professional-zh-cn`, else → `professional`. One-question confirm.
+French → `professional-fr`, Spanish → `professional-es`, Chinese → `professional-zh-cn`, else (`auto` included) → `professional`. One-question confirm.
 
 ### D3 — Agents (Sub-agents)
 
@@ -885,7 +888,20 @@ exists" pointer, not a second survey.
    `pre-commit` framework refuses when `core.hooksPath` is set, and
    `.pre-commit-config.yaml` is for CI / manual `pre-commit run --all-files` only.
 
-5. **Commit** all generated files on `user/{name}` branch:
+5. **Arm the backup again, then commit** on the `user/{name}` branch.
+   `bin/setup` armed it before `bridge-config.yaml` and `ecosystem.yaml` existed,
+   and a private home may have been added since. Without a second run both files
+   stay ignored and the private repo never receives them:
+   ```bash
+   python3 scripts/user-data.py arm      # private origin: stages the root files
+   python3 scripts/user-data.py check    # must exit 0; otherwise it names what is left out
+   ```
+   On a public or unknown origin `arm` stages nothing and the instance data stays
+   local, as intended; tell the user so in one line. Never `git add -f` around it.
+
+   Then stage the other generated files by path, including the four
+   `.gitignore` files `arm` wrote (`identity/`, `infra/`, `workflow/`, `work/`),
+   and commit:
    ```
    chore: bridge onboarding for {name}
 

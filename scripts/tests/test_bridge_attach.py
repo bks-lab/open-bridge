@@ -280,6 +280,14 @@ def test_render_memory_line_names_the_bridge_memory(tmp_path):
     assert str(root / "work/memory") in text
 
 
+def test_render_names_the_conversation_language_and_explains_auto(tmp_path):
+    root = make_bridge(tmp_path)
+    assert "- Conversation language: de." in ba.render(root, make_repo(tmp_path / "w"))
+    (root / "bridge-config.yaml").write_text("identity:\n  name: tester\nlanguage:\n  conversation: auto\n")
+    text = ba.render(root, make_repo(tmp_path / "w2"))
+    assert "- Conversation language: auto, reply in the language of the user's latest message." in text
+
+
 # ---------------------------------------------------------------- plan
 
 def run_plan(tool, root, cwd, tmp_path, args=(), env=None):

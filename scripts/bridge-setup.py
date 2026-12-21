@@ -52,7 +52,8 @@ CODE = Path(__file__).resolve().parents[1]
 if str(CODE / "scripts") not in sys.path:
     sys.path.insert(0, str(CODE / "scripts"))
 
-from lib import briefing_view as bv  # noqa: E402  (path set above)
+from lib import bridge_language as bl  # noqa: E402  (path set above)
+from lib import briefing_view as bv  # noqa: E402
 from lib.bridge_cockpit import autostart  # noqa: E402
 
 CATALOG = CODE / "skills" / "bridge-onboard" / "references" / "features.yaml"
@@ -85,9 +86,9 @@ def read_config(root: Path) -> dict:
 
 
 def words_for(cfg: dict) -> dict:
-    """The Bridge's language (language.conversation), the way briefing.py picks the words of its sections."""
-    lang = cfg.get("language")
-    return bv.labels_for(str((lang.get("conversation") if isinstance(lang, dict) else lang) or "en"))
+    """The Bridge's language the way briefing.py picks the words of its sections: language.conversation,
+    else language.artifacts, else en, `auto` skipped (lib/bridge_language)."""
+    return bv.labels_for(bl.fixed_code(cfg))
 
 
 def load_catalog() -> list:

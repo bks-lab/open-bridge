@@ -291,6 +291,29 @@ def test_check_is_quiet_once_armed(bridge):
     assert out.returncode == 0, out.stdout
 
 
+def test_root_files_created_after_setup_need_a_second_arm(bridge):
+    """Onboarding's order (open-bridge#753): bin/setup arms the clone first, the
+    root files appear later. The second arm before the commit picks them up."""
+    repo, env = bridge
+    _set_origin(repo, PRIVATE, env, private_marker=True)
+    late = {n: (repo / n).read_text() for n in ("bridge-config.yaml", "ecosystem.yaml")}
+    for name in late:
+        (repo / name).unlink()
+    _run(repo, "arm", env=env)                       # bin/setup, before onboarding
+    for name, text in late.items():
+        (repo / name).write_text(text)               # onboarding writes them
+
+    gap = _run(repo, "check", env=env)
+    assert gap.returncode == 1 and all(n in gap.stdout for n in late), gap.stdout
+
+    _run(repo, "arm", env=env)                       # Phase F, before its commit
+    out = _run(repo, "check", env=env)
+    assert out.returncode == 0, out.stdout
+    _git(repo, "commit", "-qm", "onboarding", "--no-verify", env=env)
+    tracked = _git(repo, "ls-files", env=env).stdout.split()
+    assert set(late) <= set(tracked)
+
+
 def test_check_is_quiet_on_a_public_clone(bridge):
     repo, env = bridge
     _set_origin(repo, PUBLIC, env)

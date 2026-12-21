@@ -79,8 +79,8 @@ theme: professional
 
 # ─── Language ─────────────────────────────────────────────────────────
 language:
-  conversation: en           # en | de | es | fr | ...
-  artifacts: en              # en | de | ...
+  conversation: en           # en | de | es | fr | ... | auto = reply in the language of each message
+  artifacts: en              # en | de | ... | auto = the language of the conversation that produced it
 
 # ─── Work System ──────────────────────────────────────────────────────
 # Daily log, task board, weekly archives. Central to The Bridge — the
@@ -204,7 +204,7 @@ work:
 #   served: {}           # serve --served behind a sign-in gateway: access: {team_domain, aud, host}, ask: {auth, key_ref, claude, model, daily_questions}, docs/bridge-cockpit.md
 #   snapshot_minutes: 60   # save the cmux layout (only on change) while the cockpit runs; 0 = only on Save
 #   idle_minutes: 10       # a waiting tab still this long that asks nothing counts as done, not waiting; 0 = off
-#   language: en           # de | en for the page's words; default language.conversation, else en
+#   language: en           # de | en for the page's words; default language.conversation, then language.artifacts (auto skipped), else en
 #   chat_layout: classic   # classic | workspaces = the Chat tab as cmux shows it
 #   chat_keep_hours: 24    # an untouched quick chat leaves the list into the archive after this many hours; 0 = only the limit of 30
 #   a2a_sources: []       # further A2A peers from a skill's script (broker, access proxy), docs/bridge-cockpit.md

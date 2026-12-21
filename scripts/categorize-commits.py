@@ -300,6 +300,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/inbox.py",
     "scripts/work-sync.py",
     "scripts/lib/inbox_verbs.py",   # the verbs that end an item, shared with the cockpit
+    "scripts/lib/bridge_language.py",   # language.conversation / .artifacts, `auto`, the one chain every program walks
+    "scripts/tests/test_bridge_language.py",
     "scripts/learning-ledger.py",
     "scripts/memory-location.py",
     "scripts/no-scrub-leak.py",
@@ -477,6 +479,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_briefing_truthful_rows.py",
     "scripts/tests/test_briefing_view.py",
     "scripts/tests/test_briefing_rest.py",
+    "scripts/tests/test_briefing_focus.py",
     "scripts/tests/test_briefing_buckets.py",
     "scripts/tests/test_briefing_activity.py",
     "scripts/tests/test_briefing_pages.py",

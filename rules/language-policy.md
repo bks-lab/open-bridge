@@ -20,9 +20,10 @@ Three things that all sound like "language" but never couple:
 - **(B) OUTPUT** — what the orchestrator *speaks/writes for the user*.
   Per fork, via the box's locale plus `bridge-config.yaml`
   `language.conversation` / `language.artifacts`. A German user gets
-  German conversation while every CORE file stays English. The output
-  rule is [`rules/session-start.md`](session-start.md) ("Mirror the
-  user's message language. German in → German out").
+  German conversation while every CORE file stays English. The reply
+  rule is [`rules/session-start.md`](session-start.md) § Rules; the
+  values, `auto` among them, and what a program makes of them:
+  § Axis B values below.
 - **(C) DATE-DISPLAY** — weekday/month tokens in rendered output. Driven
   by the OS locale (`LC_TIME` / `LANG`) through `date '+%a'` and
   `strftime`. `date '+%a'` yields `Mon` on en, `Mo` on de, `lun.` on fr.
@@ -30,6 +31,30 @@ Three things that all sound like "language" but never couple:
 The three never depend on each other: authoring is fixed English, output
 is per-fork config, date-display is OS locale. Changing one does not
 touch the others.
+
+### Axis B values
+
+`language.conversation` and `language.artifacts` each take a language code (`en`, `de`,
+`fr`, ...) or `auto`.
+
+| Value | The orchestrator | A program that needs one code |
+|---|---|---|
+| a code | its own language: greets and answers in it, mirrors a sentence unmistakably in another language, returns to the code on an ambiguous message | uses the code |
+| `auto` | no language of its own: every reply follows the user's latest message, an ambiguous message keeps the language of the previous reply, a session opens in English | skips it and walks on |
+| unset | English | English |
+
+`language.artifacts: auto` means an artifact is written in the language of the
+conversation that produced it.
+
+A program cannot follow a conversation, so it walks one chain, `fixed_code()` in
+`scripts/lib/bridge_language.py`: its own key (`cockpit.language`), then
+`language.conversation`, then `language.artifacts`, each skipped while empty or `auto`,
+else `en`. The cockpit's words, the briefing's labels, the inbox title lint, the triage
+and review prompts and the relay's notes read it; `bridge-attach` writes `auto` with its
+meaning into the attached session's context. A program that parses the config without
+the library (the briefing skill's `advise.py`, the relay's TypeScript) walks the same
+chain and says so in a comment. No value is validated: an unknown code falls back to
+English wherever a table decides, and reaches a prompt as written.
 
 ## 2. What MUST be English (CORE)
 
@@ -89,7 +114,8 @@ Everything in the `core` tier:
     identical keys (a test asserts the key sets match and no value is empty);
   - English is the default and the fallback for any language without a table;
   - the language is chosen at run time from config (the program's own key,
-    else `language.conversation`), never by editing the file;
+    else `language.conversation`, else `language.artifacts`, `auto` skipped:
+    § Axis B values), never by editing the file;
   - structure, key names and comments stay English; only the values of a
     non-English table are in that language.
 
@@ -135,7 +161,8 @@ locale-driven and out of the vocabulary layer.
 A fork localizes by configuration and overlay, never by editing CORE:
 
 1. Set `bridge-config.yaml` `language.conversation` / `language.artifacts`
-   on the `user/*` branch — drives OUTPUT (axis B).
+   on the `user/*` branch — drives OUTPUT (axis B). `auto` lets every reply
+   follow the user's message instead of one fixed language.
 2. Set the box's OS locale (`LC_TIME`) — drives DATE-DISPLAY (axis C).
 3. Optionally add a custom theme `extends: professional` for translated
    vocabulary — see [`CONTRIBUTING.md`](../CONTRIBUTING.md) (Themes).
