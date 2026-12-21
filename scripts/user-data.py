@@ -278,7 +278,7 @@ def command_arm(root: Path) -> int:
             print("  Left as they are. The push guard still refuses USER content to any")
             print("  remote that is not confirmed private.")
         else:
-            print(f"user-data: origin {state} → instance data stays out of git (shipped .gitignore)")
+            print(f"user-data: origin {state} -> instance data stays out of git (shipped .gitignore)")
         if state == "unknown":
             print("  If origin IS your private repo, say so and re-run bin/setup: add its")
             print("  owner/repo to push_guard.private_remotes in bridge-config.yaml, or let")
@@ -286,7 +286,7 @@ def command_arm(root: Path) -> int:
         return 0
 
     changed = write_negations(root)
-    print("user-data: origin private → instance data is committed and backed up")
+    print("user-data: origin private -> instance data is committed and backed up")
     if changed:
         print(f"  wrote {', '.join(changed)} (commit them: they carry the backup to every clone)")
     branch = _git(root, "symbolic-ref", "--short", "HEAD", text=True).stdout.strip()
@@ -316,7 +316,7 @@ def command_check(root: Path) -> int:
     print("user-data: this repo's origin is private, and these instance files are ignored.")
     print("  They are left out of every commit and every backup:")
     for path, rule in hits:
-        print(f"  {path}  ← {rule}")
+        print(f"  {path}  <- {rule}")
     print("  Run bin/setup (writes the negation files, stages the root files), then commit.")
     return 1
 
@@ -380,6 +380,11 @@ def main(argv=None) -> int:
     for name in ("patterns", "arm", "check", "scan-staged"):
         sub.add_parser(name)
     args = parser.parse_args(argv)
+    # Redirected output on Windows is written in the ANSI code page, not UTF-8.
+    # A path that code page cannot spell must not crash arm (open-bridge#759).
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     if args.command == "patterns":
         print("\n".join(shipped_patterns()))
         return 0

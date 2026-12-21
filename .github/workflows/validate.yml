@@ -902,6 +902,112 @@ jobs:
           bash skills/onboard-sim/assets/run-scripted-newcomer.sh "$SBX/newcomer" || true
           bash skills/onboard-sim/assets/assert-no-leak.sh "$SBX"
 
+  # bin/setup.ps1 run on a real Windows runner, not only read as text (#759).
+  # Windows PowerShell 5.1 and PowerShell 7 each run it as a child process in
+  # three cases: a working Python, the Microsoft Store alias in front of it,
+  # and a Python without PyYAML. The checkout keeps core.symlinks=false, as a
+  # default Git for Windows clone does, so the committed skill links arrive as
+  # text files and the script has to repair them. Every case first checks that
+  # its own setup holds (the alias really comes first, the venv really lacks
+  # PyYAML), so a green run cannot come from a case that tested nothing.
+  windows-setup:
+    name: Windows Setup (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Turn symlinks off before the checkout
+        run: git config --global core.symlinks false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Skill links arrive as text files
+        run: |
+          foreach ($t in '.claude\skills', '.agents\skills', '.github\skills') {
+            $item = Get-Item $t -Force
+            if ($item.LinkType -or $item.PSIsContainer) {
+              Write-Host "::error::$t was checked out as a link or folder, so the repair path is not tested"
+              exit 1
+            }
+          }
+
+      - name: Prepare a Store alias and a Python without PyYAML
+        run: |
+          python -m pip install --quiet pyyaml
+          $fake = Join-Path $env:RUNNER_TEMP 'store-alias'
+          New-Item -ItemType Directory -Force $fake | Out-Null
+          # The Microsoft Store alias prints a hint and exits 9009.
+          Set-Content -Encoding ascii (Join-Path $fake 'python3.cmd') "@echo Python was not found; run without arguments to install from the Microsoft Store.`r`n@exit /b 9009"
+          python -m venv (Join-Path $env:RUNNER_TEMP 'no-yaml')
+
+      - name: Run the setup script in three cases
+        env:
+          PS_HOST: ${{ matrix.shell }}
+        run: |
+          $fake = Join-Path $env:RUNNER_TEMP 'store-alias'
+          $noYaml = Join-Path $env:RUNNER_TEMP 'no-yaml\Scripts'
+          $basePath = $env:PATH
+          $script:failed = @()
+
+          function Expect($cond, [string]$msg) {
+            if (-not $cond) { Write-Host "::error::$msg"; $script:failed += $msg }
+          }
+
+          function Invoke-Setup([string]$label, [string]$prefix) {
+            $env:PATH = if ($prefix) { "$prefix;$basePath" } else { $basePath }
+            $out = & $env:PS_HOST -NoProfile -ExecutionPolicy Bypass -File bin\setup.ps1 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $env:PATH = $basePath
+            Write-Host "::group::$label (exit $code)"
+            Write-Host $out
+            Write-Host "::endgroup::"
+            return @{ Out = $out; Code = $code }
+          }
+
+          # 1. A working Python with PyYAML.
+          $r = Invoke-Setup 'working Python' ''
+          Expect ($r.Code -eq 0) "working Python: setup exited $($r.Code), expected 0"
+          Expect ($r.Out -like '*OK   PyYAML importable*') 'working Python: PyYAML not reported as importable'
+          Expect ($r.Out -like '*Setup complete.*') 'working Python: no "Setup complete."'
+
+          # 2. The Store alias answers to python3 first.
+          $env:PATH = "$fake;$basePath"
+          $first = (Get-Command python3 -ErrorAction SilentlyContinue).Source
+          $env:PATH = $basePath
+          Expect ("$first" -like "$fake*") "Store alias case: python3 resolves to '$first', not the fake alias"
+          $r = Invoke-Setup 'Store alias first' $fake
+          Expect ($r.Code -eq 0) "Store alias: setup exited $($r.Code), expected 0"
+          Expect ($r.Out -like '*OK   PyYAML importable*') 'Store alias: setup did not fall through to a working Python'
+
+          # 3. The alias, then a Python without PyYAML.
+          & (Join-Path $noYaml 'python.exe') -c 'import yaml' 2>$null
+          Expect ($LASTEXITCODE -ne 0) 'no-PyYAML case: the venv can import yaml, so the case tests nothing'
+          $r = Invoke-Setup 'Python without PyYAML' "$fake;$noYaml"
+          Expect ($r.Code -ne 0) 'no PyYAML: setup exited 0, expected a failure'
+          Expect ($r.Out -like '*PyYAML missing*') 'no PyYAML: no "PyYAML missing" line'
+          Expect ($r.Out -like '*-m pip install --user pyyaml*') 'no PyYAML: no install hint'
+
+          # After the runs: the links resolve and the hooks are armed.
+          foreach ($t in '.claude\skills', '.agents\skills', '.github\skills') {
+            $item = Get-Item $t -Force
+            Expect ($item.LinkType -in @('SymbolicLink', 'Junction')) "$t is not a link after setup"
+            Expect (Test-Path "$t\bridge-onboard\SKILL.md") "$t does not resolve to skills\"
+          }
+          Expect ((git config core.hooksPath) -eq 'scripts/hooks') 'core.hooksPath is not scripts/hooks'
+
+          if ($script:failed.Count -gt 0) { exit 1 }
+          Write-Host 'All Windows setup cases passed.'
+          exit 0
+
   # One check that stands for all of them, so branch protection has a single
   # name to require and a job added later cannot be forgotten there. It runs
   # even when a dependency failed (a failed need would otherwise SKIP it, and
@@ -930,6 +1036,7 @@ jobs:
       - frontmatter-check
       - leak-roster-guard
       - onboard-safety
+      - windows-setup
     runs-on: ubuntu-latest
     steps:
       - name: Every needed job passed or was skipped by its own condition
