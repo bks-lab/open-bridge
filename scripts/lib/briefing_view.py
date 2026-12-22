@@ -628,7 +628,8 @@ PAGE_STEPS = ("menu", "buttons")
 # board: the table, its rows under their group; agenda: a calendar by day, with figures and a timeline;
 # log: a log under its hours, each row its time, glyph, context and text, the contexts as topic chips beside it;
 # taskboard: a tasks section as cards in four columns by who has the next move (task_board), streams as a band
-PAGE_VIEWS = ("table", "tiles", "mosaic", "groups", "board", "agenda", "log", "taskboard")
+# checkoff: a block of command rows gone through at once, a suggested step each, booked by one click (check_of)
+PAGE_VIEWS = ("table", "tiles", "mosaic", "groups", "board", "agenda", "log", "taskboard", "checkoff")
 BOARD_STATES = ("new", "ready", "in_progress", "review", "blocked")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # An id that names its repository is the same thing wherever it comes from; any
@@ -3283,11 +3284,14 @@ def _page_row(kind: str, item: dict, entry: dict, now: dt.datetime, labels: dict
     if iid:      # the source's own id: the cockpit keys the row by it, the inbox item it files too
         row["id"] = iid[:200]
     # a command row's own steps (docs/briefings.md, actions_argv); the row id says which row they act on
-    steps = [{"id": a["id"], "label": a["label"].strip()[:40]} for a in item.get("actions") or []
+    steps = [{"id": a["id"], "label": a["label"].strip()[:40], **({"text": True} if a.get("text") is True and kind == "command" else {})}
+             for a in item.get("actions") or []
              if isinstance(item.get("actions"), list) and isinstance(a, dict) and isinstance(a.get("id"), str)
              and ACTION_ID_RE.match(a["id"]) and isinstance(a.get("label"), str) and a["label"].strip()][:8]
     if kind in ("command", "calendar", "tracker") and steps and isinstance(item.get("id"), str):
         row["actions"], row["row_id"] = steps, item["id"][:200]
+        if kind == "command":
+            row["check"] = check_of(item, steps)
     if kind == "tracker" and isinstance(item.get("id"), str) and (
             re.match(r"^[\w.-]+/[\w.-]+#\d+\Z", item["id"]) or item.get("type") == "draft"):
         row["row_id"] = item["id"]           # a GitHub row: the dashboard asks for its detail by it (not a draft's)
@@ -3309,6 +3313,22 @@ def _page_row(kind: str, item: dict, entry: dict, now: dt.datetime, labels: dict
 
 
 ACTION_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}\Z")      # the same rule as briefing.py ACTION_RE
+# the record a row opens: a task or stream, an inbox item, or one file of a task's or stream's folder
+RECORD_RE = re.compile(r"^(?:task:[A-Za-z0-9][\w.-]*|inbox:[A-Za-z0-9][\w.-]*|file:[A-Za-z0-9][\w.-]*/[^\x00-\x1f]+)\Z")
+CHECK_FACTS = 8
+
+
+def check_of(item: dict, steps: list) -> dict | None:
+    """What `view: checkoff` draws beside a command row's steps: `suggest` (the step picked beforehand, one the
+    row offers), `record` (where its title leads) and `facts` [{label, text}] shown when it is opened."""
+    suggest = item.get("suggest") if any(s["id"] == item.get("suggest") for s in steps) else None
+    record = item.get("record")
+    record = record if isinstance(record, str) and len(record) <= 300 and RECORD_RE.match(record) else None
+    facts = [{"label": _text(f["label"])[:40], "text": _text(f["text"])[:600]}
+             for f in (item.get("facts") if isinstance(item.get("facts"), list) else [])
+             if isinstance(f, dict) and _text(f.get("label")) and _text(f.get("text"))][:CHECK_FACTS]
+    return {"suggest": suggest, "record": record, "facts": facts} if suggest or record or facts else None
+
 BOARD_STATES = ("new", "ready", "in_progress", "review", "blocked")
 BOARD_MODES = ("off", "mine", "all")
 QUIET_DAYS = 14
@@ -3603,6 +3623,8 @@ def _page_section(section: dict, entry: dict, now: dt.datetime, labels: dict, ro
     return {"id": section["id"], "kind": kind, "title": section.get("title") or section["id"],
             "status": section.get("status") or "ok", "reason": _text(section.get("reason")),
             "alarm": entry.get("alarm") is True,
+            # skipped by this run alone: it comes with the next full one, so a page never says this machine cannot run it
+            **({"left_out": True} if section.get("left_out") is True else {}),
             "empty": entry.get("empty") or labels["page_empty"], "items": rows,
             "total": section.get("total", len(rows)), "weight": weight,
             "bad": sum(1 for r in rows if r["tone"] == "bad"),

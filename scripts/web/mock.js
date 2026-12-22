@@ -432,7 +432,7 @@ function guideState(tabs, now, extra = {}) {
 // Settings, Features (features.py): the catalogue as the server sends it. Per row: id, group, kind, the values of a
 // choice (the first the default), the feature it requires, whether it calls a model, its store and its area
 const FEATURE_CATALOG = [
-  ['flow', 'work', 'switch'], ['flow_only', 'work', 'switch', null, 'flow'], ['flow_themes', 'work', 'switch', null, 'flow', true],
+  ['work_tab', 'work', 'switch'], ['flow', 'work', 'switch'], ['flow_only', 'work', 'switch', null, 'flow'], ['flow_themes', 'work', 'switch', null, 'flow', true],
   ['flow_summary', 'work', 'switch', null, 'flow', true], ['flow_instruct', 'work', 'switch', null, 'flow', true],
   ['flow_checkin', 'work', 'switch', null, 'flow', true], ['flow_prio_haiku', 'work', 'switch', null, 'flow', true],
   ['flow_seen', 'work', 'switch', null, 'flow'], ['flow_attach', 'work', 'switch', null, 'flow'], ['flow_buckets', 'work', 'switch', null, 'flow'],
@@ -1094,6 +1094,24 @@ export function buildState(now = Date.now(), opts = {}) {
         as_of: null, more: 0, items: [rows.badges, ...deferred].map(inboxItem) },
       { id: 'tasks', kind: 'tasks', title: 'Tasks', status: 'ok', reason: '', alarm: false, empty: 'nothing', count: 4, total: 4, weight: 4, bad: 0,
         as_of: null, more: 0, items: [rows.polish, rows.cleanup, rows.reword, rows.quiet].map(taskItem) },
+    ] })
+  }
+
+  // the check-off page (a `kind: command` section with `view: checkoff`). Only with ?checkoff=1, for the smoke test
+  if (!empty && opts.checkoff === true) {
+    const actions = [{ id: 'done', label: 'Done' }, { id: 'outdated', label: 'Outdated' }, { id: 'later', label: 'Later' },
+      { id: 'other', label: 'Something else …', text: true }]
+    const co = (i, id, title, detail, suggest, check = {}) => item(i, { title, detail, actions, row_id: id, ask: true, key: `item:checkoff/block/${id}`,
+      check: { suggest, record: null, facts: [], ...check } })
+    pages.push({ id: 'checkoff', title: 'Check off', badge: { kind: 'none' }, sections: [
+      { id: 'block', kind: 'command', view: 'checkoff', title: 'Go through', status: 'ok', reason: '', alarm: false, empty: 'nothing to go through',
+        count: 4, total: 4, weight: 0, bad: 0, as_of: null, more: 0, items: [
+          co(0, 'task:docs-refresh', 'Docs index', 'The pull request it waited for is merged', 'done', { record: 'task:docs-refresh',
+            facts: [{ label: 'Next step', text: 'Merge the pull request' }, { label: 'Goal', text: 'Every page grouped by topic' }] }),
+          co(1, 'task:vendor-quote', 'Vendor quote', 'The day to look again was five days ago', 'later'),
+          co(2, 'inbox:old-hint', 'Hint about the old export', 'Its issue was closed as not planned', 'outdated'),
+          co(3, 'task:pricing-call', 'Pricing call', 'The call was planned for last week', 'later'),
+        ] },
     ] })
   }
 
@@ -3163,7 +3181,16 @@ export function createMockTransport(opts = {}) {
         }
         if (verb === 'inbox_unmute') mockMutes.splice(0, mockMutes.length, ...mockMutes.filter(r => r.id !== args.id))
         if (verb === 'snapshot_list') result.note = 'Mock: 3 snapshots, latest 09:00'
-        if (verb === 'row_action') result.note = `Mock: the step ${args.action} would start an agent tab on this row`
+        if (verb === 'row_action' && args.row) {
+          // a check-off point leaves its block, as it does once its source is asked again
+          const sec = state.model.pages.find(p => p.id === args.page)?.sections.find(x => x.id === args.section)
+          if (!sec?.items.some(it => it.row_id === args.row)) return fail(409, 'stale_row', 'the page item is no longer in the model')
+          const items = sec.items.filter(it => it.row_id !== args.row).map((it, index) => ({ ...it, index }))
+          Object.assign(sec, { items, count: items.length, total: items.length })
+          state.model = { ...state.model, seq }
+          result.note = `Mock: ${args.text ?? args.action}`
+          emit('view', state.model)
+        } else if (verb === 'row_action') result.note = `Mock: the step ${args.action} would start an agent tab on this row`
         if (verb === 'worker_advise') result.note = `Mock: ${args.id} on ${args.host} would be analysed in an advising tab`
         if (verb === 'launch_settings' || verb === 'launch_settings_reset') {
           const next = verb === 'launch_settings' ? { ...state.launch.settings, ...(args.settings ?? {}) } : LAUNCH_CONFIG

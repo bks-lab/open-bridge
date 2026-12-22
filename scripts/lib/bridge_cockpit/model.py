@@ -161,7 +161,8 @@ def parse_info(i: dict) -> dict:
             "group": as_text_or_null(i.get("group")), "icon": as_text_or_null(i.get("icon")),
             "tags": {k: v for k, v in _dict(i.get("tags")).items() if isinstance(k, str) and isinstance(v, str)} or None,
             "inbox": as_text_or_null(i.get("inbox")),
-            "actions": [{"id": a["id"], "label": a["label"]} for a in _list(i.get("actions"))
+            "actions": [{"id": a["id"], "label": a["label"], **({"text": True} if a.get("text") is True else {})}
+                        for a in _list(i.get("actions"))
                         if isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("label"), str)] or None,
             "row_id": as_text_or_null(i.get("row_id")),
             "flags": [f for f in _list(i.get("flags")) if isinstance(f, str) and len(f) <= 24][:12] or None,
@@ -181,7 +182,18 @@ def parse_info(i: dict) -> dict:
             # a log row's glyph, its activity type (view: log)
             "glyph": i["glyph"][:8] if isinstance(i.get("glyph"), str) and i["glyph"] else None,
             # what a taskboard card of a task row says (briefing_view.task_board)
-            "board": parse_board(i.get("board"))}
+            "board": parse_board(i.get("board")),
+            # what the check-off block draws beside a row's steps (briefing_view.check_of)
+            "check": parse_check(i.get("check"))}
+
+
+def parse_check(value: Any) -> dict | None:
+    """A check-off row's suggested step, record and facts (briefing_view.check_of), checked again"""
+    if not isinstance(value, dict):
+        return None
+    return {"suggest": as_text_or_null(value.get("suggest")), "record": as_text_or_null(value.get("record")),
+            "facts": [{"label": f["label"], "text": f["text"]} for f in _list(value.get("facts"))
+                      if isinstance(f, dict) and isinstance(f.get("label"), str) and isinstance(f.get("text"), str)][:8]}
 
 
 BOARD_LANES = ("me", "bridge", "waiting", "none")
@@ -380,7 +392,7 @@ def parse_pages(data: dict, tx: dict = EN) -> list[dict]:
                 "total": int(_number(x.get("total"), len(items))),
                 "weight": _number(x.get("weight")), "bad": _number(x.get("bad")),
                 "as_of": as_text_or_null(x.get("as_of")),
-                "view": x.get("view") if x.get("view") in ("tiles", "mosaic", "groups", "board", "agenda", "log", "taskboard") else None,
+                "view": x.get("view") if x.get("view") in ("tiles", "mosaic", "groups", "board", "agenda", "log", "taskboard", "checkoff") else None,
                 # the page's right column beside the main one (views/logpage.js), else the main column
                 "place": "rail" if x.get("place") == "rail" else None,
                 "cal_figures": parse_cal_figures(x.get("cal_figures")),

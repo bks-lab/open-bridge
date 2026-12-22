@@ -211,6 +211,7 @@ work:
 #   #   - {name: broker, script: skills/<skill>/scripts/<name>.py}
 #   work_view: due         # the view the work tab opens on: due | source | jev | flow (files: the files tab; a click on its switch still picks another)
 #   work_views: [due, source, jev, files, flow]   # the views on offer; files is the files tab beside Work, always kept
+#   work_tab: true                 # false: the work tab leaves the bar, a page with a check-off block stands in its place
 #   focus_to_files: false  # true: when the start page's focus runs out, it leads on into the files view of the work tab
 #   files_scope: active    # active | all = every task and stream is a file, the backlog behind the queue on chips
 #   files_search:          # the files tab's "Ask AI": one model call over the records shown, only on a click

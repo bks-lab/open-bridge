@@ -15,6 +15,7 @@ export * from './files.js'
 export * from './flow.js'
 export * from './point.js'
 export * from './taskboard.js'
+export * from './checkoff.js'
 export * from './buckets.js'
 
 /** The words of one language (text.js, rules/language-policy.md section 3); English for any other */
@@ -2763,9 +2764,10 @@ export function workViewGo(s, view) {
 /** Whether the live sessions stand in Running now of Work through rather than on a tab of their own (round 6): the
  *  work tab offers Work through (cockpit.flow.enabled, kept by cockpit.work_views), whose Running now lists every
  *  live session as a card, with a terminal driver or without one. Then the bar has no Sessions tab and every way to
- *  it leads there (flowPageFor); a Bridge without Work through keeps the tab */
+ *  it leads there (flowPageFor); a Bridge without Work through, or with the work tab out of the bar
+ *  (cockpit.work_tab), keeps the tab */
 export function sessionsInFlow(s) {
-  return workViews(workPageOf(s?.model?.pages), s?.jev, s?.work?.flow?.enabled === true, s?.work?.views ?? null).includes('flow')
+  return s?.work?.tab !== false && workViews(workPageOf(s?.model?.pages), s?.jev, s?.work?.flow?.enabled === true, s?.work?.views ?? null).includes('flow')
 }
 
 /** Whether the task check stands in Work through rather than on a tab of its own (round 6 c): the same rule as the

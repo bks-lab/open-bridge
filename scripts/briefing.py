@@ -610,8 +610,8 @@ def _section_types(s: dict) -> list:
         if not (_is_str_list(aa) and aa):
             out.append("actions_argv must be a list of text")
         elif not ({"{id}", "{action}"} <= set(aa)) or \
-                any(("{id}" in a or "{action}" in a) and a not in ("{id}", "{action}") for a in aa):
-            out.append("actions_argv needs {id} and {action}, each as a whole argument of its own")
+                any(x in a and a != x for a in aa for x in ("{id}", "{action}", "{text}")):
+            out.append("actions_argv needs {id} and {action}, each as a whole argument of its own ({text} too, where it stands)")
     if ("event_steps" in s or "prepare" in s) and s.get("kind") != "calendar":
         out.append("event_steps and prepare belong to a calendar section")
     if "prepare" in s and not isinstance(s["prepare"], bool):
@@ -2639,7 +2639,8 @@ ROW_ID_RE = re.compile(r"^[A-Za-z0-9][^\x00-\x1f]{0,199}\Z")
 ACT_TIMEOUT = 60
 
 
-def act(root: Path, cfg: dict, profile: dict, section_ref: str, row_id: str, action: str) -> tuple[int, str]:
+def act(root: Path, cfg: dict, profile: dict, section_ref: str, row_id: str, action: str,
+        text: str = "") -> tuple[int, str]:
     """Run one step of one row: the section must declare actions_argv, and the row, asked for again,
     must still offer the step. An undo token a step returned goes to the command unchecked here
     (the row may be gone by then); the command checks it. Returns (exit code, output or reason)."""
@@ -2665,7 +2666,9 @@ def act(root: Path, cfg: dict, profile: dict, section_ref: str, row_id: str, act
         offered = {a.get("id") for a in (row or {}).get("actions") or [] if isinstance(a, dict)}
         if action not in offered:
             return 2, f"row {row_id} does not offer {action}"
-    argv = [row_id if a == "{id}" else action if a == "{action}" else a for a in section["actions_argv"]]
+    # the person's words on a step with `text: true`; no leading dash, so the command never reads them as an option
+    said = " ".join(text.split()).lstrip("- ")
+    argv = [{"{id}": row_id, "{action}": action, "{text}": said}.get(a, a) for a in section["actions_argv"]]
     try:
         res = subprocess.run(_own_python(argv), cwd=str(root), capture_output=True, text=True, timeout=ACT_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -2909,6 +2912,7 @@ def main(argv=None) -> int:
     p_act.add_argument("section")
     p_act.add_argument("row")
     p_act.add_argument("action")
+    p_act.add_argument("--text", default="", help="the words for a step the row offers with text: true ({text})")
     p_commits = sub.add_parser("commits", help="own commits of a range per repository, as times in JSON (the cockpit's "
                                                "log page): the profile's commits section, by --section or its first")
     p_commits.add_argument("id", nargs="?")
@@ -2996,7 +3000,7 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "act":
-        code, text = act(root, cfg, profile, args.section, args.row, args.action)
+        code, text = act(root, cfg, profile, args.section, args.row, args.action, args.text)
         print(text, file=sys.stdout if code == 0 else sys.stderr)
         return code
 

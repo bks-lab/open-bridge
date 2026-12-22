@@ -522,6 +522,60 @@ def test_the_right_column_stays_whole_and_an_asking_point_keeps_its_tabs_in_view
     assert not problems, "\n".join(problems)
 
 
+# what runs past the right edge of the check-off block, by name; empty while nothing does
+CO_OVER = """() => { const c = document.querySelector('.co'); if (c.scrollWidth <= c.clientWidth + 1) return []
+  const right = c.getBoundingClientRect().right
+  return [`${c.scrollWidth} in ${c.clientWidth}`, ...[...c.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > right + 1)
+    .map(e => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right - right)}`)] }"""
+
+
+@pytest.mark.parametrize("width", [390, 1500])
+def test_the_check_off_block_books_what_is_not_left_out(base_url, browser, width):
+    """?checkoff=1 adds the check-off page: a point left out stays, the others are booked by one button; Record
+    leads into the task and back to the same block; nothing runs past the screen on a phone"""
+    problems: list[str] = []
+    ctx = browser.new_context(viewport={"width": width, "height": 900})
+    page = ctx.new_page()
+    _watch(page, problems, ["checkoff"])
+    page.goto(f"{base_url}?lang=en&checkoff=1")
+    page.wait_for_selector(".pagebar-tabs [role=tab]")
+    page.set_default_timeout(10_000)
+    _steady(page)
+    tab = page.locator(".pagebar-tabs [role=tab]", has_text="Check off")
+    if tab.count():
+        tab.first.click()
+    else:
+        page.locator(".ptab-more > [role=tab]").click()
+        page.locator(".more-menu [role=menuitem]", has_text="Check off").first.click()
+    page.wait_for_selector("#main .co-point")
+    assert page.evaluate(CO_OVER) == []
+    page.locator(".co-title").first.click()
+    assert page.locator(".co-facts").count() == 1
+    # the chat bar: words become the answer, a question is answered in the point, and no chat window opens
+    bar = page.locator(".co-own input")
+    bar.fill("Ben has it, ask again in January")
+    bar.press("Enter")
+    assert "Ben has it" in page.locator(".co-words").inner_text()
+    bar.fill("What is still open here?")
+    bar.press("Enter")
+    page.wait_for_selector(".co-chat .qmeta")
+    assert page.locator(".tabview").count() == 0
+    assert page.evaluate(CO_OVER) == []
+    if shot := os.environ.get("SMOKE_SHOT"):
+        page.screenshot(path=f"{shot}-{width}.png")
+    page.locator(".co-point").first.get_by_role("button", name="Record").click()
+    page.locator(".flow-back").first.click()
+    page.wait_for_selector("#main .co-point")
+    page.locator(".co > .co-say input").fill("2 leave out")
+    page.locator(".co > .co-say button").click()
+    page.get_by_role("button", name="Fine, book 3").click()
+    page.wait_for_selector(".co-last")
+    assert page.locator(".co-point").count() == 1
+    assert "Vendor quote" in page.locator(".co-point").inner_text()
+    ctx.close()
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.parametrize("width", [1400, 900])
 def test_the_taskboard_panel_closes_and_leaves_the_right_columns_in_view(base_url, browser, width):
     """?taskboard=1 adds the taskboard page. A card opens its panel; the Close button is the element under its own

@@ -10,6 +10,7 @@
 import { HOME } from './text-areas.js'
 import { CARD } from './text-card.js'
 import { TASKBOARD } from './text-taskboard.js'
+import { CHECKOFF } from './text-checkoff.js'
 import { FILES } from './text-files.js'
 import { FLOW } from './text-flow.js'
 import { CHAT } from './text-chat.js'
@@ -1945,13 +1946,14 @@ const en = {
       page: { title: 'Page', intro: 'What the page itself does.' },
     },
     label: {
-      flow: 'Work through', flow_only: 'Only Work through', flow_themes: 'Themes', flow_summary: 'Summary of the activity',
+      work_tab: 'Work tab', flow: 'Work through', flow_only: 'Only Work through', flow_themes: 'Themes', flow_summary: 'Summary of the activity',
       flow_instruct: 'Instruction line', flow_checkin: 'Look before a check-in', flow_prio_haiku: 'Read in with Haiku',
       flow_seen: 'Read marks', flow_attach: 'Attach a document', flow_buckets: 'By the briefing\'s buckets', describe: 'Briefs by themselves', triage_daily: 'Daily sort',
       chat_layout: 'Chat layout', files_scope: 'Which tasks are files', files_search: 'Ask AI in Files',
       launch_model: 'Model choice', ticker: 'News ticker', session_guide: 'Decision guide', voice: 'Voice',
     },
     explain: {
+      work_tab: 'The work tab stands in the bar. Off, a page with a check-off block takes its place, and the start page still leads into it.',
       flow: 'Everything open once, point by point, on a page of its own.',
       flow_only: 'The work tab shows Work through alone, the Files beside it. The other views go.',
       flow_themes: 'A small model groups the points by theme across the areas and suggests a decision for each.',
@@ -1988,6 +1990,7 @@ const en = {
   chatArea: CHAT.en,
   card: CARD.en,
   taskboard: TASKBOARD.en,
+  checkoff: CHECKOFF.en,
   logic: {
     days: { MO: 'Mon', TU: 'Tue', WE: 'Wed', TH: 'Thu', FR: 'Fri', SA: 'Sat', SU: 'Sun' },
     sched: { every: 'every', daily: 'daily', to: 'to', continuous: 'runs continuously', watched: n => `watches ${n} ${n === 1 ? 'path' : 'paths'}` },
@@ -3853,13 +3856,14 @@ const de = {
       page: { title: 'Seite', intro: 'Was die Seite selbst tut.' },
     },
     label: {
-      flow: 'Abarbeiten', flow_only: 'Nur Abarbeiten', flow_themes: 'Themen', flow_summary: 'Zusammenfassung der Aktivität',
+      work_tab: 'Arbeitstab', flow: 'Abarbeiten', flow_only: 'Nur Abarbeiten', flow_themes: 'Themen', flow_summary: 'Zusammenfassung der Aktivität',
       flow_instruct: 'Anweisungszeile', flow_checkin: 'Vor der Nachfrage nachsehen', flow_prio_haiku: 'Mit Haiku einlesen',
       flow_seen: 'Gelesen-Marken', flow_attach: 'Dokument anhängen', flow_buckets: 'Nach den Fächern des Briefings', describe: 'Beschreibungen von selbst', triage_daily: 'Täglich einschätzen',
       chat_layout: 'Chat-Ansicht', files_scope: 'Welche Aufgaben Akten sind', files_search: 'KI fragen in den Akten',
       launch_model: 'Modellwahl', ticker: 'Nachrichtenband', session_guide: 'Entscheidungshilfe', voice: 'Sprachausgabe',
     },
     explain: {
+      work_tab: 'Der Arbeitstab steht in der Leiste. Aus tritt eine Seite mit einem Block zum Abhaken an seine Stelle, die Startseite führt weiter hinein.',
       flow: 'Alles Offene genau einmal, Punkt für Punkt, auf einer eigenen Seite.',
       flow_only: 'Der Arbeitstab zeigt nur Abarbeiten, daneben die Akten. Die anderen Ansichten fallen weg.',
       flow_themes: 'Ein kleines Modell ordnet die Punkte über die Bereiche hinweg nach Themen und schlägt je eine Entscheidung vor.',
@@ -3896,6 +3900,7 @@ const de = {
   chatArea: CHAT.de,
   card: CARD.de,
   taskboard: TASKBOARD.de,
+  checkoff: CHECKOFF.de,
   logic: {
     days: { MO: 'Mo', TU: 'Di', WE: 'Mi', TH: 'Do', FR: 'Fr', SA: 'Sa', SU: 'So' },
     sched: { every: 'alle', daily: 'täglich', to: 'bis', continuous: 'läuft dauernd', watched: n => `beobachtet ${n} ${n === 1 ? 'Pfad' : 'Pfade'}` },

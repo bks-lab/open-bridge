@@ -1130,3 +1130,30 @@ def test_a_step_for_you_and_someone_else_is_yours_and_names_the_others():
         {"lane": "waiting", "who": "Ana und Ben", "until": "2026-11-20"}
     assert bv.task_who({"next": {"what": "go", "who": "Samantha"}}, you)["lane"] == "waiting", "a name is matched whole"
     assert bv.task_who({"next": {"what": "go", "who": "Sam"}}, you) == {"lane": "me", "who": None, "until": None}
+
+
+# ---------------------------------------------------------------- the check-off block (view: checkoff)
+
+def test_checkoff_is_a_view_and_its_rows_carry_suggestion_record_and_facts():
+    steps = [{"id": "done", "label": "Done"}, {"id": "later", "label": "Later"}]
+    result = _result()
+    result["sections"].append(_sec("block", "command", [
+        {"id": "task:a", "title": "A", "actions": steps, "suggest": "done", "record": "task:a",
+         "facts": [{"label": "Goal", "text": "x"}, {"label": "", "text": "dropped"}, "junk"]},
+        {"id": "b", "title": "B", "actions": steps, "suggest": "delete", "record": "../etc/passwd"},
+        {"id": "c", "title": "C", "actions": steps, "record": "file:apps/2026-11/x/STATUS.md"}]))
+    view = {"pages": [{"id": "tidy", "sections": [{"id": "block", "view": "checkoff"}]}], "page_rest": "hide"}
+    assert not [p for p in bv.problems({"pages": view["pages"]}, []) if "view must be" in p]
+    sec = _section(bv.pages(result, _profile(view)), "block")
+    assert sec["view"] == "checkoff"
+    a, b, c = sec["items"]
+    assert a["check"] == {"suggest": "done", "record": "task:a", "facts": [{"label": "Goal", "text": "x"}]}
+    assert b["check"] is None, "a step the row does not offer and a path that is no record are dropped"
+    assert c["check"]["record"] == "file:apps/2026-11/x/STATUS.md"
+
+
+def test_a_page_section_a_partial_run_left_out_says_so():
+    result = _result()
+    result["sections"].append({**_sec("block", "command", []), "status": "skipped", "reason": "left out", "left_out": True})
+    view = {"pages": [{"id": "tidy", "sections": [{"id": "block"}]}], "page_rest": "hide"}
+    assert _section(bv.pages(result, _profile(view)), "block")["left_out"] is True

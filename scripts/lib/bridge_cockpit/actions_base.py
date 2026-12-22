@@ -230,7 +230,7 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "task_reopen": {"slug": ("slug", True), "as": ("restore_as", False), "note": ("text", False), "last_updated": ("day", False),
                     "drop": ("notes", False)},
     "row_action": {"page": ("page_id", True), "section": ("page_id", True), "index": ("index", True),
-                   "action": ("row_step", True)},
+                   "action": ("row_step", True), "row": ("row_ref", False), "text": ("text", False)},
     "row_undo": {"section": ("page_id", True), "row": ("row_ref", True), "action": ("undo_token", True)},
     # a background job of the workers view filed under worker:<host>:<id> and started as an advising tab
     "worker_advise": {"host": ("worker_ref", True), "id": ("worker_ref", True)},

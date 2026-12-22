@@ -31,6 +31,7 @@ properties:
     if: {properties: {flow_only: {const: true}}, required: [flow_only]}
     then: {properties: {flow: {const: true}}, required: [flow]}
     properties:
+      work_tab: {type: boolean}
       flow: {type: boolean}
       flow_only: {type: boolean}
       flow_themes: {type: boolean}

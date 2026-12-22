@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: MIT */
+/* The check-off block (views/checkoff.js): points with their answers, one button under them. Only the cockpit's
+   tokens (tokens.css, colors.css), so light and dark follow the page. */
+
+.co { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+.co p { margin: 0; }
+.co-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.co-point { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--border); align-items: start; }
+.co-n { color: var(--on-surface-muted); padding-top: 3px; text-align: right; }
+.co-text { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 2px; min-width: 0; }
+.co-text > * { max-width: 100%; }
+.co-text > .co-facts, .co-text > .co-own { justify-self: stretch; }
+.co-title { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.co-title:hover { text-decoration: underline; }
+.co-why { font-size: var(--text-sm); color: var(--on-surface-muted); overflow-wrap: anywhere; }
+.co-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 4px; font-size: var(--text-sm); }
+.co-facts dd { margin: 0; overflow-wrap: anywhere; }
+.co-acts { display: grid; gap: 4px; justify-items: end; }
+.co-answers { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.co-answer { font: inherit; font-size: var(--text-sm); min-height: 30px; padding: 0 10px; border-radius: var(--radius-md); cursor: pointer;
+  background: var(--surface-raised); color: var(--on-surface); border: 1px solid var(--border); }
+.co-answer:hover:not(:disabled) { border-color: var(--border-strong); }
+.co-answer.is-on { background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised)); color: var(--ink); border-color: var(--accent); font-weight: 600; }
+.co-answer:disabled { cursor: default; opacity: 0.6; }
+.co-point.is-out .co-text { opacity: 0.6; }
+.co-foot, .co-last { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.co-last { padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-muted); }
+.co-book { min-height: 40px; padding: 0 18px; font-size: var(--text-body); }
+.co-failed { color: var(--danger); }
+.co-say { display: flex; gap: 8px; }
+.co-say input { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; font: inherit; color: var(--on-surface); background: var(--surface-raised);
+  border: 1px solid var(--border); border-radius: var(--radius-md); }
+.co-file pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.co-own { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.co-chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-left: 2px solid var(--border-strong); min-width: 0; overflow-wrap: anywhere; }
+.co-chat .btn-row, .co-words { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.co-own .btn-link { white-space: normal; text-align: left; }
+.co .co-words { margin: 0; font-size: var(--text-sm); color: var(--ink); overflow-wrap: anywhere; }
+.co-said { flex-basis: 100%; font-size: var(--text-sm); }
+
+@media (max-width: 900px) {
+  .co-point { grid-template-columns: 24px minmax(0, 1fr); }
+  .co-acts { grid-column: 2; justify-items: start; }
+  .co-answers { justify-content: flex-start; }
+  .co-facts { grid-template-columns: minmax(0, 1fr); }
+}

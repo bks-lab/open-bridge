@@ -245,6 +245,9 @@ export function headBadgeOf(s, page) {
 
 /** Every page with whether it stands behind More: the fixed pages, then the profile's. The system
  *  views (Workers, Agents, Check, Jev) and profile pages with `group: more` go behind More */
+/** Whether the work tab stands in the bar (cockpit.work_tab; the state names it only when it is off) */
+export const workTabOn = s => s.work?.tab !== false
+
 function pageList(s) {
   // In front the few tabs of every day: Start, Today, the files right after it (filesOn: a tab of their own since
   // round 6c), Chat and the profile's main pages (Work, Operations).
@@ -261,12 +264,17 @@ function pageList(s) {
   // a person (access.py): the tabs the server names, the rest would stand empty for them
   const person = personOf(s)
   if (person) return person.pages.map(id => ({ id }))
-  return [{ id: START_PAGE }, { id: 'briefing' }, ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
+  // cockpit.work_tab: false takes the work tab out of the bar (the start page still leads into it): a page with a
+  // check-off block stands in its place, and what Work through would hold (sessions, the check) has its tab again
+  const work = workTabOn(s)
+  const isBlock = p => !work && (p.sections ?? []).some(x => x.view === 'checkoff') && p.group === 'main'
+  const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && !parentOf(s, p.id))
+  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []),
     ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
     ...(s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? [{ id: JEV_PAGE, more: true }] : []),
-    ...(s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && !parentOf(s, p.id))
+    ...pages.filter(p => !isBlock(p))
       .map(p => ({ id: p.id, more: p.group === 'more' })),
     { id: SETTINGS_PAGE, more: true }]
 }

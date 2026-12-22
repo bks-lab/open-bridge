@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, workTabOn } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -497,7 +497,7 @@ function fixPage() {
   // the page @flow of an older cockpit: the work tab in its view; a Sessions page stored before round 6, where Running
   // now lists the sessions: Running now (meant for one release; after it the fallback below opens Today)
   else if (flowPageFor(s.ui.page, s)) ctl.setPage(s.ui.page)
-  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page)) setUi({ page: 'briefing' })
+  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing') setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
 }
 
 // the code this page runs, as the first hello named it (server.py web_stamp); a later other one is newer code
@@ -588,7 +588,9 @@ const handlers = {
       const was = before.find(b => b.id === c.id)
       const last = c.turns?.[c.turns.length - 1]
       // a suggested next step shows in its file, never as a chat answer
-      if (was?.running && !c.running && last?.a && c.place !== 'suggest' && !(inView && ui.quickConv === c.id)) answeredNote(last.q, { kind: 'ask', id: c.id })
+      if (was?.running && !c.running && last?.a && c.place !== 'suggest' && !(inView && ui.quickConv === c.id)
+        // nor one that stands open in its point of a check-off block (views/checkoff.js)
+        && !document.querySelector(`.co-chat[data-conv="${c.id}"]`)) answeredNote(last.q, { kind: 'ask', id: c.id })
     }
   },
   triage(tr) {
@@ -1747,6 +1749,35 @@ const ctl = {
     if (n) pushNote({ text: calls.length === 1 && said ? said : T().flow.list.ran(n), tone: 'ok' }, { linger: 10000 })
     return { n, undo }
   },
+  // the check-off block's one button (views/checkoff.js): one row_action per point, each by its row's own id since
+  // the places move as points leave the list; the block says the result itself, so only a failure makes a note
+  async checkoffBook(page, section, picks, onStep) {
+    const done = []
+    const undo = []
+    const said = []
+    for (const [i, x] of picks.entries()) {
+      onStep?.(i + 1)
+      const r = await act('row_action', { page, section, index: x.index, action: x.action, row: x.id, ...(x.text ? { text: x.text } : {}) }, { quiet: true })
+      if (!r?.ok) continue
+      done.push(x.id)
+      // own words: the block says how the command understood them
+      if (x.text && typeof r.note === 'string') said.push(r.note)
+      undo.push(...(r.undo ?? []))
+    }
+    return { done, undo, said }
+  },
+  // a question about one point, answered in the point itself: no chat window opens. Its conversation id, null if refused
+  checkoffAsk: (id, text, { conv = null, context = '', task = null } = {}) => withBusy(`checkoff:${id}`, 'free', async () => {
+    const ui = store.get().ui
+    const args = { text, ...(context ? { context } : {}), ...(task && !conv ? { task } : {}) }
+    const res = await api.ask('free', args, { via: 'quick', model: ui.quickModel, ...(conv ? { conv } : {}), ...quickKeys(ui) })
+    if (res.ok && res.data?.conv) return res.data.conv
+    failNote(res)
+    return null
+  }, { refuse: true }),
+  async checkoffUndo(list) {
+    for (const u of list) await ctl.undo(u.undo)
+  },
   // the batch taken back, every point of it
   async flowBatchUndo() {
     const b = store.get().ui.flowBatch
@@ -2494,7 +2525,7 @@ async function boot() {
       lang: params.get('lang') || 'en', offline: params.get('offline') === '1', empty: params.get('empty') === '1',
       auth: params.get('auth') === '0' ? false : undefined, tour: params.get('tour') === '1',
       work: params.get('work'), focusToFiles: params.get('focus_to_files') === '1', filesScope: params.get('files_scope'),
-      flow: params.get('flow') !== '0', seen: params.get('seen') === '1', served: params.get('served') === '1', workPage: params.get('work_page') === '1', taskboard: params.get('taskboard') === '1', chat: params.get('chat'),
+      flow: params.get('flow') !== '0', seen: params.get('seen') === '1', served: params.get('served') === '1', workPage: params.get('work_page') === '1', taskboard: params.get('taskboard') === '1', checkoff: params.get('checkoff') === '1', chat: params.get('chat'),
       buckets: params.get('buckets') === '1',
       views: params.get('views') ? params.get('views').split(',').map(x => x.trim()).filter(Boolean) : null,
     })

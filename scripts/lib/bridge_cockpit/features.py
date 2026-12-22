@@ -57,6 +57,7 @@ class Feature:
 
 
 CATALOG: tuple[Feature, ...] = (
+    Feature("work_tab", "work", "switch", path=("work_tab",), on=True),
     Feature("flow", "work", "switch", path=("flow", "enabled")),
     Feature("flow_only", "work", "switch", requires="flow"),
     Feature("flow_themes", "work", "switch", requires="flow", ai=True, path=("flow", "themes", "enabled")),

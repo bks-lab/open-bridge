@@ -453,7 +453,7 @@ class PageVerbs:
 
     # ------------------------------------------------------------ a command row's own steps
 
-    def briefing_act(self, ctx: Ctx, section: str, row: str, action: str) -> dict | None:
+    def briefing_act(self, ctx: Ctx, section: str, row: str, action: str, text: str | None = None) -> dict | None:
         """`briefing.py act`: the profile's section runs the step after asking its rows again."""
         app = self.app
         view = app.collector.view or {}
@@ -461,7 +461,7 @@ class PageVerbs:
         if not profile:
             raise self.not_applicable("no briefing profile to act through", None)
         argv = [app.runner.python, app.runner.script("scripts/briefing.py"), "--root", str(app.root), "act",
-                profile, section, row, action]
+                profile, section, row, action, *([f"--text={text}"] if text else [])]
         key = f"{section}/{row}"
         with self.acting_lock:
             if key in self.acting:
@@ -488,8 +488,10 @@ class PageVerbs:
         """The section's cached answer is void after a step: the next pass asks it again."""
         self.app.collector.forget(section)
 
-    def v_row_action(self, ctx: Ctx, page: str, section: str, index: int, action: str) -> None:
-        found = self.app.collector.page_item(page, section, index)
+    def v_row_action(self, ctx: Ctx, page: str, section: str, index: int, action: str, row: str | None = None,
+                     text: str | None = None) -> None:
+        # `row` names the row itself (the check-off block books several in a row, and each one moves the places below it)
+        found = self.app.collector.page_item_by_row(page, section, row) if row else self.app.collector.page_item(page, section, index)
         if not found:
             raise ActionError(409, "stale_row", "the page item is no longer in the model", "index")
         it = found[1]
@@ -497,8 +499,11 @@ class PageVerbs:
         row = it.get("row_id")
         if action not in steps or not isinstance(row, str):
             raise self.not_applicable("the row does not offer this step", "action")
+        # the person's own words go with the step that asks for them, and with no other
+        if bool(text) != any(a.get("id") == action and a.get("text") for a in it.get("actions") or [] if isinstance(a, dict)):
+            raise self.not_applicable("this step takes no text" if text else "this step needs a text", "text")
         ctx.subject = f"{section}/{row}"
-        data = self.briefing_act(ctx, section, row, action)
+        data = self.briefing_act(ctx, section, row, action, text)
         if data is None:
             return
         label = str(data.get("did") or steps[action])
