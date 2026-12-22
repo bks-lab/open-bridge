@@ -354,6 +354,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test-workspace-registry.sh",
     "scripts/tests/test-workspace-skill.sh",
     "scripts/tests/test-workspace.sh",
+    "scripts/tests/test_daily_block.py",
     "scripts/tests/test_learning_ledger.py",
     "scripts/tests/test_skill_learnings.py",
     "scripts/tests/test_skill_size_warnings.py",
