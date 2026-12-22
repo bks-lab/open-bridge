@@ -2026,6 +2026,23 @@ def test_a_row_step_that_asks_for_rechecks_reads_its_section_again_then_stops(wo
     assert passes_after(400) == (0, True)
 
 
+def test_a_step_of_a_quick_section_asks_only_the_quick_pass(world):
+    # the block a person just booked is read again in seconds, not after the slowest section of a full pass
+    collector = world.app.collector
+    world.runner.handlers["briefing.act"] = act_answer(did="turned down")
+
+    def passes():
+        world.runner.calls.clear()
+        world.act("row_action", page="tasks", section="apps", index=0, action="turned_down")
+        collector.drain()
+        return ["quick" if "--skip" in c else "full" for c in world.runner.of("briefing.collect")]
+    assert passes() == ["full"]
+    for page in collector.view["pages"]:
+        for section in page["sections"]:
+            section["quick"] = section["id"] == "apps"
+    assert passes() == ["quick"]
+
+
 def test_a_row_step_that_returns_a_tab_files_it_and_starts_it(world):
     # a calendar step ("Prepare weekly") runs nothing itself: briefing.py act hands back the prompt, the
     # cockpit files it as a decision under the event's key and starts an agent tab on it, as Do it does
@@ -5747,6 +5764,7 @@ def test_autostart_is_a_login_item_that_restarts_only_after_a_crash(tmp_path):
     args = plist["ProgramArguments"]
     assert args[0] == "/usr/bin/python3" and args[-1] == "serve" and str(tmp_path / "bridge") in args
     assert plist["RunAtLoad"] is True and plist["KeepAlive"] == {"SuccessfulExit": False}   # `stop` stays stopped
+    assert plist["ProcessType"] == "Interactive"     # without it launchd throttles the server and all it starts
     assert plist["EnvironmentVariables"]["PATH"] == "/usr/bin:/bin" and plist["WorkingDirectory"] == str(tmp_path / "bridge")
     # what the process prints goes beside server.log, never into it: launchd holds that handle open, and the
     # rotation of server.log would leave it writing into the moved file (review C29)

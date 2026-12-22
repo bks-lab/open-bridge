@@ -580,6 +580,33 @@ def test_only_runs_the_named_kinds_and_marks_the_rest_skipped(tmp_path, capsys):
     assert tasks["reason"] == "left out in this run (--only command)"
 
 
+def test_a_quick_section_runs_though_its_kind_is_left_out(tmp_path, capsys):
+    root = tmp_path / "b"
+    (root / "work" / "inbox").mkdir(parents=True)
+    (root / "bridge-config.yaml").write_text("{}\n", encoding="utf-8")
+    path = root / "workflow" / "briefings" / "morning.yaml"
+    path.parent.mkdir(parents=True)
+    probe = {"kind": "command", "argv": [sys.executable, "-c", "print('[]')"]}
+    path.write_text(yaml.safe_dump({"schema_version": 1, "scope": "user", "id": "morning", "default": True,
+                                    "sections": [{**probe, "id": "block", "quick": True}, {**probe, "id": "slow"}],
+                                    "view": {"style": "triage", "pages": [{"id": "p", "title": "P",
+                                                                           "sections": ["block", "slow"]}]}}),
+                    encoding="utf-8")
+    run = ["--root", str(root), "collect", "--json", "--no-save"]
+    assert bf.main([*run, "--skip", "command"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert {s["id"]: s["status"] for s in data["sections"]} == {"block": "ok", "slow": "skipped"}
+    page = next(p for p in data["pages"] if p["id"] == "p")
+    assert [s.get("quick") for s in page["sections"]] == [True, None]
+    assert bf.main([*run, "--only", "inbox"]) == 0                 # a run of named kinds stays one of those kinds
+    assert {s["status"] for s in json.loads(capsys.readouterr().out)["sections"]} == {"skipped"}
+
+
+def test_quick_is_true_or_false():
+    assert any("quick" in p for p in bf._section_types({"kind": "command", "quick": "yes"}))
+    assert bf._section_types({"kind": "command", "quick": True}) == []
+
+
 def test_a_failed_section_tells_its_reason_on_the_page():
     result = _result()
     result["sections"][2] = _sec("mine", "tracker", [], status="error", reason="gh: token invalid")

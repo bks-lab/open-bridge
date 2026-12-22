@@ -376,6 +376,13 @@ $defs:
         description: |
           Playbook streams this section takes care of, so `briefing.py owed` stops
           naming them (a github tracker with others_prs covers prs by itself).
+      quick:
+        type: boolean
+        description: |
+          This section answers in a few seconds from local files: a run that leaves its kind
+          out for speed (`--skip`, the cockpit's quick pass) runs it all the same, and a step
+          on one of its rows reads it again without a full run. Leave it out for a source
+          that waits on a network or another program.
       report_ok:
         type: boolean
         description: |

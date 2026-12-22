@@ -1,7 +1,7 @@
 ---
 summary: "Briefing profiles: each person describes the briefing they want in workflow/briefings/<id>.yaml (sections, trackers, queries, inbox rules, and a view: how it is shown); scripts/briefing.py executes it and the agent advises on the result. Section kinds, provider query keys, selection, views (sources, triage, brevity, plan), change marks, inbox rules, org profiles."
 type: guide
-last_updated: 2026-12-06
+last_updated: 2026-12-22
 related:
   - bridge-cockpit.md
   - ../workflow/briefings/_schema.yaml
@@ -820,7 +820,7 @@ of the step to pick), `record` (where its title leads: `task:<slug>`, `inbox:<id
 (`{id: other, label: "Something else …", text: true}`) takes the person's own words instead of a
 fixed answer: `actions_argv` then holds `"{text}"` as one more whole argument, empty for every
 other step, and the command's `did` says how it understood them. Keep the command
-fast, since every step asks it again ([bridge-cockpit.md](bridge-cockpit.md#the-check-off-block)).
+fast and say so with `quick: true`, since every step asks it again ([bridge-cockpit.md](bridge-cockpit.md#the-check-off-block)).
 
 `view: log` draws a section (an `activity` section, whose rows carry the glyph
 of their activity type as `glyph` and the minute they were written as `at`) as a
@@ -942,6 +942,12 @@ its own; a page of its own with the id `setup` that names one of them takes the 
 reserved: `validate` refuses a profile section that takes one. `act <profile> setup-available <id>
 <step>` works whether or not the run collected the page. Model and safety: [`bridge-cockpit.md`](bridge-cockpit.md)
 § The Setup page.
+
+A section that answers from local files in a few seconds can say `quick: true`. A run that leaves
+its kind out for speed (`--skip command`) runs it all the same, and the cockpit reads it again
+after a step on one of its rows with the quick pass, not with a full one that lasts as long as the
+slowest section. Meant for a `command` section such as a check-off block; a run of named kinds
+(`--only`) still runs only those.
 
 A dashboard can load in two runs: first a run of its own with
 `--skip tracker --skip command` (the kinds that wait on a service; a few
