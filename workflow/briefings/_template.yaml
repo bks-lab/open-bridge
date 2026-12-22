@@ -104,6 +104,16 @@ sections:
   # through the configured driver (docs/workplace.md; cmux ships as skills/cmux).
   # - kind: workplace
 
+  # The daily block: a handful of due and stale points with a suggested answer, gone through in the
+  # cockpit on a page of its own (docs/briefings.md § The daily block has the page entry).
+  # - kind: command
+  #   id: daily-block
+  #   title: "Go through"
+  #   argv: ["python3", "scripts/daily-block.py", "rows"]
+  #   actions_argv: ["python3", "scripts/daily-block.py", "act", "{id}", "{action}", "{text}"]
+  #   bucket: none
+  #   quick: true
+
   # Anything else: a program printing a JSON list of normalized items.
   # - kind: command
   #   title: "My source"

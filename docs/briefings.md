@@ -821,6 +821,7 @@ of the step to pick), `record` (where its title leads: `task:<slug>`, `inbox:<id
 fixed answer: `actions_argv` then holds `"{text}"` as one more whole argument, empty for every
 other step, and the command's `did` says how it understood them. Keep the command
 fast and say so with `quick: true`, since every step asks it again ([bridge-cockpit.md](bridge-cockpit.md#the-check-off-block)).
+The Bridge ships such a command: [the daily block](#the-daily-block).
 
 `view: log` draws a section (an `activity` section, whose rows carry the glyph
 of their activity type as `glyph` and the minute they were written as `at`) as a
@@ -1039,6 +1040,68 @@ data; the cockpit draws them in the browser, and its tab actions go through
 the terminal driver of [`workplace.md`](workplace.md). Other agents (Codex,
 Gemini CLI, Copilot) and other terminals (WezTerm, kitty) have not been tried;
 that work is to be tracked as issues, one per combination.
+
+## The daily block
+
+`scripts/daily-block.py` picks the handful of points to go through today, so that nothing piles up. The
+chat (`/briefing`) and the cockpit show the same block; it is kept in `.bridge/daily-block.json`, on
+this machine only, and built once a day.
+
+**What comes in.** First what is due today or tomorrow or marked urgent (up to `due`, looked up on
+every call). Then what went stale (up to `size`), one topic a day, what was left out yesterday in front:
+
+| Evidence | Suggested answer |
+|---|---|
+| the date of a task's next step, or its `quiet_until`, passed more than `grace_days` ago | later, or "with <name>" when `blocked_by` or `next.who` names someone else |
+| an inbox item was due, or was to come back, more than `grace_days` ago | the same |
+| every issue and pull request an inbox item names is closed (asked through `gh`) | done |
+| the same for a task | none: a task can hold more than its pull request |
+
+The evidence is a hint, not a finding. Before the agent shows the block it checks each point at its
+source and writes down what it saw: `daily-block.py suggest <nr> <step|none> "<finding>"`. A point left out
+three times loses its suggestion and asks whether it can go.
+
+**What an answer does.** `done` and `outdated` close the task or item, `later` and `waiting` let it rest
+until the Monday after `later_days` (or the day named), `mine` and `bridge` only keep it out of the block for
+`rest_days`, and `bridge` also hands back an order for an agent tab. `text` takes a sentence of the person's own:
+a small model reads it as one of these steps (AI service `daily-block`), and what it cannot place
+goes to the Bridge as an order. Every booking can be taken back for 14 days.
+
+**Turn it on.** In the profile the cockpit uses:
+
+```yaml
+sections:
+  - kind: command
+    id: daily-block
+    title: Go through
+    argv: [python3, scripts/daily-block.py, rows]
+    actions_argv: [python3, scripts/daily-block.py, act, "{id}", "{action}", "{text}"]
+    bucket: none
+    quick: true
+view:
+  pages:
+    - id: tidy
+      title: Briefing
+      sections:
+        - {id: daily-block, view: checkoff, detail: why}
+```
+
+With `cockpit.work_tab: false` that page stands in place of Work. For one line in the briefing itself add a
+`command` section with `argv: [python3, scripts/daily-block.py, head]` and `report_ok: true`. The settings are in
+`bridge-config.yaml.template` under `briefing.daily_block`; the words follow `cockpit.language`, then the
+Bridge's language (English and German).
+
+**A source of your own.** A job tracker or a CRM joins with an entry in `sources`, `{id: jobs, argv: [...]}`. The
+command is called in the Bridge's root with these arguments added:
+
+- `rows` prints a JSON list of what should be gone through: `id` (begins with `jobs:`), `title`, `why`, and optional
+  `suggest` (a step), `topic`, `facts` (`[{label, text}]`), `record`, `labels` (`{done: "No answer"}`, its own words for
+  a step) and `path` (a file that exists while the point is open).
+- `act <id> <step> <until> <words>` books `done`, `outdated` or `later` (also `waiting`, when the person's words name someone) and
+  may print `{"undo": "<token>"}`. With that token it is called again as `act <id> restore:<token> "" ""`.
+
+An exit code other than 0 leaves the point in the block and shows the last line it printed. A source that
+cannot be read costs only its own rows.
 
 ## Change marks
 

@@ -43,6 +43,7 @@ SERVICES = {
     "cockpit-organize": {"providers": ("claude",), "code": "scripts/lib/bridge_cockpit/organize.py"},
     "cockpit-prio": {"providers": ("claude",), "code": "scripts/lib/bridge_cockpit/prio.py"},
     "cockpit-themes": {"providers": ("claude",), "code": "scripts/lib/bridge_cockpit/themes.py"},
+    "daily-block": {"providers": ("claude",), "code": "scripts/daily-block.py"},
 }
 GAP = "provider_unsupported"
 INVALID = "config_invalid"
