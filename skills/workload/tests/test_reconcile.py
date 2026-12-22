@@ -9,6 +9,7 @@ once wrongly declared overdue).
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import json
 import shlex
 import unittest
@@ -1375,6 +1376,41 @@ class TheTraceIsReadBackOrTheEvidenceIsDecoration(ReconcileBase):
                              {"calendar-export": self.trace_line("calendar-export")},
                              now="2026-08-23T08:05:00Z")
         self.assertNotIn(model.WorkloadState.overdue, states)
+
+    def cadence_states(self, silence_sec, *, every_sec, timeout_sec):
+        """The verdicts on a cadence run whose newest line is `silence_sec` old."""
+        wid = "calendar-export"
+        w = self.load(wid)
+        w = dataclasses.replace(
+            w, schedule=dataclasses.replace(w.schedule, every_sec=every_sec),
+            execution=dataclasses.replace(w.execution, timeout_sec=timeout_sec))
+        obs = dataclasses.replace(
+            self.host_obs([self.live(f"gui/{FIXTURE_UID}/bridge.{wid}", marker_id=wid)],
+                          {wid: self.stamp(wid)}),
+            traces={wid: self.trace_line(wid, when="2026-08-23T08:00:00Z")})
+        now = (dt.datetime(2026, 8, 23, 8) + dt.timedelta(seconds=silence_sec)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {f.state for f in reconcile.classify([w], obs, self.inv(), {}, now=now)
+                if f.workload_id == wid}
+
+    def test_a_run_still_inside_its_deadline_is_not_overdue(self):
+        # The line is written when a run ENDS, and launchd counts the interval
+        # from there. Measured: a 60 s cadence whose run polls for 50 s writes a
+        # line every 111 s, so a window of two bare cadences (120 s) called a
+        # healthy run missing whenever it took ten seconds longer.
+        for silence in (121, 337, 720):
+            with self.subTest(silence=silence):
+                self.assertNotIn(model.WorkloadState.overdue,
+                                 self.cadence_states(silence, every_sec=60, timeout_sec=600))
+
+    def test_a_short_cadence_past_its_deadline_is_overdue(self):
+        self.assertIn(model.WorkloadState.overdue,
+                      self.cadence_states(721, every_sec=60, timeout_sec=600))
+
+    def test_a_cadence_without_a_deadline_keeps_two_cadences(self):
+        self.assertNotIn(model.WorkloadState.overdue,
+                         self.cadence_states(120, every_sec=60, timeout_sec=None))
+        self.assertIn(model.WorkloadState.overdue,
+                      self.cadence_states(121, every_sec=60, timeout_sec=None))
 
     def test_a_translatable_recurrence_is_answered_rather_than_shrugged_at(self):
         """Rewritten 2026-08-24, and the old assertion is the point.
