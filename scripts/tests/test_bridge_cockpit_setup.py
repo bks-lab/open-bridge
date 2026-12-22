@@ -59,10 +59,13 @@ GOOD = {"work": {"enabled": True}, "inbox": {"runner": "homebox"}, "language": {
 
 
 class Probes:
-    """Stands in for the two probes that leave the Bridge's files: the terminal driver and the gh CLI."""
+    """Stands in for the probes that leave the Bridge's files: the terminal driver, the gh CLI and this Python."""
 
-    def __init__(self, launch=True, gh="ok"):
-        self._launch, self._gh, self.calls = launch, gh, []
+    def __init__(self, launch=True, gh="ok", fast_yaml=True):
+        self._launch, self._gh, self._fast_yaml, self.calls = launch, gh, fast_yaml, []
+
+    def fast_yaml(self):
+        return self._fast_yaml
 
     def launch(self):
         self.calls.append("launch")
@@ -152,6 +155,20 @@ def test_task_management_off_is_a_finding(tmp_path):
     rows = checks(root)
     assert ids(rows) == ["work-off"]
     assert rows[0]["tone"] == "warn" and "work.enabled" in rows[0]["detail"]
+
+
+def test_a_slow_yaml_package_is_a_finding_once_the_inbox_is_large(tmp_path):
+    root, slow = bridge(tmp_path), Probes(fast_yaml=False)
+    assert checks(root, slow) == []                                 # no inbox yet
+    box = root / "work" / "inbox"
+    for n in range(bs.SLOW_YAML_ITEMS - 1):
+        (box / f"2026-{n:04}").mkdir(parents=True)
+    (box / "_mutes").mkdir()
+    assert checks(root, slow) == []
+    (box / "2026-last").mkdir()
+    rows = checks(root, slow)
+    assert ids(rows) == ["slow-yaml"] and str(bs.SLOW_YAML_ITEMS) in rows[0]["detail"]
+    assert checks(root) == []                                       # built with libyaml
 
 
 def test_no_terminal_driver_is_a_finding_and_an_unknown_answer_is_none(tmp_path):
