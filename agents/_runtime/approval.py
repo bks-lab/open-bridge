@@ -134,6 +134,17 @@ _TRIAGE_DISALLOWED = "Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch,Task,Not
 _TRIAGE_MAX_FIELD = 2500
 _NEVER_TRIAGED = frozenset({"request", "access", "notice"})
 _GRANTS = frozenset({"once", "always"})
+# A page directive (``⟦ui:…⟧`` on a line of its own) is meant for the caller; the executor
+# already dropped the ones it cannot act on. Any other bracket is a note to the owner.
+_UI_LINE_RE = re.compile(r"^`?⟦\s*ui:[a-z0-9_-]+(?:\s[^⟦⟧]*)?\s*⟧`?\s*$", re.MULTILINE)
+
+
+def _has_owner_note(answer: str) -> bool:
+    """True when the model left a control line such as ``⟦review: …⟧`` in the answer.
+
+    Only the approver command reads and removes such a line. Released unasked, the
+    answer would skip the owner it was marked for, and carry the note to the peer."""
+    return "⟦" in _UI_LINE_RE.sub("", answer)
 
 
 @dataclass(frozen=True)
@@ -361,7 +372,8 @@ class CommandApprover:
         auto = auto.for_peer(request.get("peer"))
         if auto is None:   # mode off, or a peer list this peer is not on
             return None
-        if len(str(request.get("answer", ""))) > auto.max_answer_chars:
+        answer = str(request.get("answer", ""))
+        if len(answer) > auto.max_answer_chars or _has_owner_note(answer):
             return None
         triage = self._triage or ModelTriage(auto, binary=self._binary)
         try:

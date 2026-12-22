@@ -88,7 +88,11 @@ Not every answer needs the owner. `approval.auto_approve` names a small model th
 triages each finished answer first: a ping, a greeting or general knowledge leaves
 at once, everything else is asked about as before. A peer request is never
 triaged, an answer longer than `max_answer_chars` is not either, and a triage that
-fails or answers anything unreadable asks the owner. `criteria` overrides the
+fails or answers anything unreadable asks the owner. So does an answer that still
+carries a control line in `⟦…⟧`, whatever the model thinks of it: your system prompt
+can have the agent end an unusual answer with `⟦review: <reason>⟧`, and the approver
+command is where that note is read and removed. (`⟦ui:…⟧` lines are for a page and do
+not count.) `criteria` overrides the
 conservative default of what counts as small. With `notify: true` the approver
 command is told afterwards (`"kind": "notice"` plus `reason`, its output ignored),
 so it must recognise a notice rather than ask about it; `scripts/inbox-approve.py`
