@@ -75,6 +75,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -167,6 +168,24 @@ _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 def _yaml_load(text: str):
     return yaml.load(text, Loader=_YAML_LOADER)
+
+
+#: Every inbox file this process has parsed: path -> ((mtime, size), content). A briefing reads the inbox once
+#: per section, and the inbox keeps every closed item, so without this each run parses thousands of files
+#: several times over. Files are looked at on every read, only their parsing is spared.
+_PARSED: dict[str, tuple] = {}
+#: Sections run side by side: the first one parses, the others wait for it rather than parse the same files.
+_READING = threading.RLock()
+
+
+def _load_file(path: Path):
+    """The content of one inbox file, its top level the caller's own to change."""
+    stat = path.stat()
+    stamp, name = (stat.st_mtime_ns, stat.st_size), str(path)
+    known = _PARSED.get(name)
+    if known is None or known[0] != stamp:
+        known = _PARSED[name] = (stamp, _yaml_load(path.read_text(encoding="utf-8")) or {})
+    return dict(known[1]) if isinstance(known[1], dict) else known[1]
 
 
 def _local_date(value: dt.datetime) -> dt.date:
@@ -608,7 +627,7 @@ class Inbox:
         events = []
         for path in sorted((item_dir / "events").glob("*.yaml")):
             try:
-                data = _yaml_load(path.read_text(encoding="utf-8")) or {}
+                data = _load_file(path)
             except (OSError, yaml.YAMLError) as exc:
                 _warn(f"{item_dir.name}: skipping unreadable event {path.name} ({exc})")
                 continue
@@ -622,7 +641,7 @@ class Inbox:
 
     def get(self, item_id: str) -> Item:
         item_dir = self.root / item_id
-        data = _yaml_load((item_dir / "item.yaml").read_text(encoding="utf-8")) or {}
+        data = _load_file(item_dir / "item.yaml")
         if not isinstance(data, dict) or not data.get("kind"):
             raise ValueError(f"{item_id}: item.yaml is not an item")
         return Item(item_id, data, self._load_events(item_dir), _local_date(self.clock()))
@@ -633,13 +652,14 @@ class Inbox:
         if not self.root.is_dir():
             return []
         found = []
-        for path in sorted(self.root.iterdir()):
-            if path.name.startswith("_") or not (path.is_dir() and (path / "item.yaml").is_file()):
-                continue
-            try:
-                found.append(self.get(path.name))
-            except (OSError, ValueError, yaml.YAMLError) as exc:
-                _warn(f"skipping {path.name}: {exc}")
+        with _READING:
+            for path in sorted(self.root.iterdir()):
+                if path.name.startswith("_") or not (path.is_dir() and (path / "item.yaml").is_file()):
+                    continue
+                try:
+                    found.append(self.get(path.name))
+                except (OSError, ValueError, yaml.YAMLError) as exc:
+                    _warn(f"skipping {path.name}: {exc}")
         return found
 
     def open_items(self, include_hidden: bool = False) -> list:

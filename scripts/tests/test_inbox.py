@@ -1138,3 +1138,58 @@ def test_add_warns_about_a_probe_it_could_never_evaluate(box, capsys, tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "gh_pr must be the string owner/repo#N" in r.stderr
+
+
+# ---------------------------------------------------------------- one read per file and process
+
+def counted(monkeypatch):
+    seen = []
+    real = inbox._yaml_load
+    monkeypatch.setattr(inbox, "_yaml_load", lambda text: seen.append(text) or real(text))
+    return seen
+
+
+def test_a_file_is_parsed_once_however_often_the_inbox_is_read(box, monkeypatch):
+    # a briefing reads the inbox once per section, and the inbox keeps every closed item
+    first = add(box, summary="one")
+    box.note(first, "a note")
+    box.close(add(box, summary="two"))
+    seen = counted(monkeypatch)
+    before = [(i.id, i.state, i.summary, [(e.verb, e.by, e.at, e.data) for e in i.events]) for i in box.items()]
+    assert len(seen) <= 4
+    seen.clear()
+    again = inbox.Inbox(box.root, actor="other", clock=box.clock)
+    assert [(i.id, i.state, i.summary, [(e.verb, e.by, e.at, e.data) for e in i.events]) for i in again.items()] == before
+    assert seen == []
+
+
+def test_a_new_event_and_a_changed_file_are_read(box, monkeypatch):
+    item_id = add(box, summary="one")
+    assert box.get(item_id).state == "open"
+    box.close(item_id)
+    assert box.get(item_id).state == "done"
+    path = box.root / item_id / "item.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace("one", "another"), encoding="utf-8")
+    assert box.get(item_id).summary == "another"
+
+
+def test_what_a_caller_changes_stays_with_the_caller(box):
+    item_id = add(box, summary="one")
+    box.note(item_id, "kept")
+    item = box.get(item_id)
+    item.data["summary"] = "changed"
+    item.events[0].data.clear()
+    assert box.get(item_id).summary == "one"
+    assert box.get(item_id).events[0].data
+
+
+def test_sections_that_read_at_once_share_one_read(box, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    for n in range(20):
+        add(box, summary=f"thing {n}")
+    inbox._PARSED.clear()
+    seen = counted(monkeypatch)
+    with ThreadPoolExecutor(5) as pool:
+        got = list(pool.map(lambda _: [i.id for i in box.items()], range(5)))
+    assert all(ids == got[0] and len(ids) == 20 for ids in got)
+    assert len(seen) == 20

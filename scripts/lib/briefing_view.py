@@ -320,6 +320,10 @@ LABELS = {
     "setup_ai_config_invalid_detail": ("workflow/ai-services/{service}.yaml: {error}, so {service} stays off. Fix the "
                                        "file against workflow/ai-services/_schema.yaml, or remove it to run on Claude "
                                        "(docs/ai-services.md)."),
+    "setup_slow_yaml": "The YAML package of this Python is the slow one",
+    "setup_slow_yaml_detail": ("{python} has PyYAML without libyaml, so every refresh reads the {items} inbox items several "
+                               "times slower than it could. Install libyaml, then build PyYAML again with it "
+                               "(docs/inbox.md, A slow inbox)."),
     "setup_config_error": "The cockpit: block of bridge-config.yaml is invalid",
     "setup_config_error_detail": "{error}",
     "setup_activate": "{when} Switch it on: {command}",
@@ -573,6 +577,10 @@ LABELS_DE = {
     "setup_ai_config_invalid_detail": ("workflow/ai-services/{service}.yaml: {error}, darum bleibt {service} aus. "
                                        "Korrigiere die Datei nach workflow/ai-services/_schema.yaml, oder entferne sie, "
                                        "dann läuft der Dienst mit Claude (docs/ai-services.md)."),
+    "setup_slow_yaml": "Das YAML-Paket dieses Pythons ist das langsame",
+    "setup_slow_yaml_detail": ("{python} hat PyYAML ohne libyaml, darum liest jede Auffrischung die {items} Einträge des "
+                               "Posteingangs um ein Mehrfaches langsamer als nötig. Installiere libyaml und baue PyYAML "
+                               "damit neu (docs/inbox.md, A slow inbox)."),
     "setup_config_error": "Der cockpit:-Block in bridge-config.yaml ist ungültig",
     "setup_config_error_detail": "{error}",
     "setup_activate": "{when} Einschalten: {command}",

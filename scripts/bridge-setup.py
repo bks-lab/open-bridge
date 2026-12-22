@@ -59,6 +59,7 @@ from lib.bridge_cockpit import autostart  # noqa: E402
 CATALOG = CODE / "skills" / "bridge-onboard" / "references" / "features.yaml"
 TEMPLATE = CODE / "workflow" / "briefings" / "_template.yaml"
 STATE = Path("work") / "onboarding-state.yaml"
+SLOW_YAML_ITEMS = 300       # inbox items from which the pure Python YAML loader costs seconds per read
 PARTS = ("checks", "available", "on")
 ACTIONS = ("later", "silence")
 DEFER_DAYS = 30
@@ -175,7 +176,8 @@ def _date(value) -> dt.date | None:
 # ---------------------------------------------------------------- probes
 
 class Probes:
-    """The only two looks beyond this Bridge's files, each within PROBE_TIMEOUT. None means unknown: no finding."""
+    """The only looks beyond this Bridge's files, the two that ask a program within PROBE_TIMEOUT. None means
+    unknown: no finding."""
 
     def __init__(self, root: Path):
         self.root = Path(root)
@@ -198,6 +200,10 @@ class Probes:
         except (OSError, subprocess.SubprocessError):
             return None
         return "ok" if run.returncode == 0 else "signed_out"
+
+    def fast_yaml(self) -> bool:
+        """Whether this Python's PyYAML was built with libyaml, whose loader is several times faster."""
+        return hasattr(yaml, "CSafeLoader")
 
 
 # ---------------------------------------------------------------- the parts
@@ -290,6 +296,19 @@ def check_providers(root: Path, words: dict) -> list:
     return out
 
 
+def check_yaml(root: Path, probes, words: dict) -> list:
+    """A PyYAML without libyaml, once the inbox is large enough to feel it: a new Python for which no ready-made
+    package exists builds one without it and says nothing, and every pass reads the whole inbox"""
+    try:
+        items = sum(1 for p in (Path(root) / "work" / "inbox").iterdir() if not p.name.startswith(("_", ".")))
+    except OSError:
+        return []
+    if items < SLOW_YAML_ITEMS or probes.fast_yaml() is not False:
+        return []
+    return [_row("slow-yaml", words["setup_slow_yaml"],
+                 words["setup_slow_yaml_detail"].format(python=sys.executable, items=items), "warn", "docs/inbox.md")]
+
+
 def checks(root: Path, cfg: dict, probes, words: dict) -> list:
     """What actually keeps the cockpit from working well; nothing when all is well."""
     out = []
@@ -309,6 +328,7 @@ def checks(root: Path, cfg: dict, probes, words: dict) -> list:
             out.append(_row("gh-signed-out", words["setup_gh_signed_out"], words["setup_gh_signed_out_detail"], "bad"))
     out += check_cockpit_config(root, words)
     out += check_providers(root, words)
+    out += check_yaml(root, probes, words)
     return out
 
 

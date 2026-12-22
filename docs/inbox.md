@@ -1,7 +1,7 @@
 ---
 summary: "The inbox: one place per Bridge where everything that needs a person waits until it is done. Item and event layout, derived states, gates, closing probes, who writes and reads, CLI reference."
 type: guide
-last_updated: 2026-12-01
+last_updated: 2026-12-22
 related:
   - scripts/inbox.py
   - scripts/tests/test_inbox.py
@@ -428,6 +428,28 @@ an `only-you` item executes nothing at all, not even a `command` probe.
 **Time.** Events are stamped in UTC with an offset and ordered by that, so a
 laptop in one time zone and an always-on machine in another agree on what came
 first.
+
+## A slow inbox
+
+The inbox keeps every closed item, so the whole of it is read on every refresh. Within one process
+each file is parsed once (`inbox.py`, `_load_file`), however many briefing sections ask for it.
+
+How long that one read takes depends on PyYAML. Built with libyaml it is about four times faster. A
+new Python version for which no ready-made package exists yet builds PyYAML without libyaml and does
+not say so. The cockpit's Settings, Setup names it once the inbox holds 300 items. To check, and to
+build it again with libyaml (macOS with Homebrew; on Linux install the `libyaml` headers and leave
+the two flags out):
+
+```bash
+python3 -c "import yaml; print(yaml.__with_libyaml__)"     # False: the slow one
+
+brew install libyaml
+CFLAGS="-I$(brew --prefix)/include" LDFLAGS="-L$(brew --prefix)/lib" \
+  python3 -m pip install --user --force-reinstall --no-cache-dir --no-binary PyYAML \
+  --config-settings="--global-option=--with-libyaml" PyYAML
+```
+
+A Python that Homebrew manages asks for `--break-system-packages` as well.
 
 ## Relation to the approval runtime
 
