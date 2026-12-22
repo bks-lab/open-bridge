@@ -41,6 +41,7 @@ provider and is not listed.
 | `cockpit-organize` | claude | `scripts/lib/bridge_cockpit/organize.py` |
 | `cockpit-prio` | claude | `scripts/lib/bridge_cockpit/prio.py` |
 | `cockpit-themes` | claude | `scripts/lib/bridge_cockpit/themes.py` |
+| `daily-block` | claude | `scripts/daily-block.py` |
 <!-- ai-services:end -->
 
 The

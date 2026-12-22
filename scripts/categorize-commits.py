@@ -290,6 +290,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/check-site-links.py",
     "scripts/check-skill-learnings.py",
     "scripts/check-where-things-live.py",
+    "scripts/daily-block.py",
     "scripts/extract-bridge-state.py",
     "scripts/extract-frontmatter.py",
     "scripts/gen-board.py",

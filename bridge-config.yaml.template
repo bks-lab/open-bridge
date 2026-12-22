@@ -186,6 +186,15 @@ work:
 #     waiting_days: 2
 #     collision_minutes: 60
 #     customer_contexts: []
+#   daily_block:             # scripts/daily-block.py, docs/briefings.md § The daily block; every key is optional
+#     size: 8                # stale points per day; `due: 5` due or urgent ones may come on top
+#     grace_days: 3          # days after a date before it counts as passed
+#     later_days: 14         # "later" is the Monday after this many days
+#     rest_days: 7           # "stays with me" and "you do it" are not asked again for this long
+#     read_words: true       # a small model reads an answer in your own words; false: it goes to the Bridge as an order
+#     repos: {}              # {your-org: [portal, app-]}: where a bare "portal#12" lives (a trailing - is a prefix)
+#     topics: []             # [portal, acme]: task name prefixes that form one topic
+#     sources: []            # [{id: jobs, argv: [python3, scripts/my-jobs.py]}]: points from a tracker of your own
 
 # ─── Cockpit: the local web page that watches and steers the Bridge ───
 # scripts/bridge-cockpit.py, docs/bridge-cockpit.md; binds 127.0.0.1 only.

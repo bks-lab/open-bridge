@@ -3065,15 +3065,16 @@ first run after the update rates every item once again.
 A handful of points gone through together, for what would otherwise pile up: outdated tasks, inbox
 items nobody closed, applications without an answer. It is opt-in: a page names a `kind: command`
 section with `actions_argv` and draws it with `view: checkoff`. The command decides what is in the
-block and what each answer does; the cockpit draws it and books it ([briefings.md](briefings.md)).
+block and what each answer does; the cockpit draws it and books it. `scripts/daily-block.py` is
+the one that ships, for tasks and the inbox ([briefings.md](briefings.md#the-daily-block)); the example shows it.
 
 ```yaml
 sections:
   - kind: command
-    id: today
+    id: daily-block
     title: Go through
-    argv: [python3, scripts/my-block.py]
-    actions_argv: [python3, scripts/my-block.py, act, "{id}", "{action}"]
+    argv: [python3, scripts/daily-block.py, rows]
+    actions_argv: [python3, scripts/daily-block.py, act, "{id}", "{action}", "{text}"]
     bucket: none
     quick: true          # read in the quick pass too, and again right after a booking
 view:
@@ -3081,7 +3082,7 @@ view:
     - id: tidy
       title: Briefing
       sections:
-        - {id: today, view: checkoff}
+        - {id: daily-block, view: checkoff, detail: why}
 ```
 
 - **Answers**: each point shows its steps with the suggested one picked. One button books every
