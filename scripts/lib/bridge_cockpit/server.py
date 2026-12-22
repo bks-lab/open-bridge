@@ -688,6 +688,7 @@ class App:
         person = getattr(self.cfg, "person_name", None) if flow.get("enabled") is True else None
         return {"view": getattr(self.cfg, "work_view", "due"), "focus_to_files": bool(getattr(self.cfg, "focus_to_files", False)),
                 "files_scope": getattr(self.cfg, "files_scope", "active"), "flow": flow,
+                **({} if getattr(self.cfg, "work_tab", True) else {"tab": False}),     # cockpit.work_tab: not in the bar
                 "views": list(getattr(self.cfg, "work_views", None) or WORK_VIEWS),
                 "files_search": {"enabled": bool(act.block(self, "files").get("enabled")),
                                  "block": list(act.block(self, "files").get("block") or []),

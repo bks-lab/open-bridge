@@ -147,3 +147,15 @@ test('the chat bar: a question is asked in the point, anything else is its answe
   await waitFor(() => calls.some(x => x[0] === 'checkoffBook'))
   assert.equal(calls.find(x => x[0] === 'checkoffBook')[3][0].text, 'Ben has it, ask again in January')
 })
+
+test('without the work tab in the bar the page of the block stands in its place, and what Work through held has its tab', () => {
+  const page = (id, view, over = {}) => ({ id, title: id, group: 'main', sections: [{ id, kind: 'command', view, rows: [] }], ...over })
+  const model = { pages: [page('ops', 'list'), page('block', 'checkoff'), page('work', 'list', { group: 'work', sections: [{ id: 'tasks', kind: 'tasks', rows: [] }] })] }
+  const s = tab => cockpitState(undefined, { model, tabs: { tabs: [] }, sessions: { runs: [] }, work: { view: 'flow', views: ['files', 'flow'], flow: { enabled: true }, ...tab } })
+  const on = views.nav.pageOrder(s({})), off = views.nav.pageOrder(s({ tab: false }))
+  assert.deepEqual(on.slice(0, 2), ['@start', 'briefing'])
+  assert.ok(on.indexOf('block') > on.indexOf('ops') && !on.includes('@sessions'))
+  assert.deepEqual(off.slice(0, 2), ['@start', 'block'])
+  assert.ok(!off.includes('briefing') && off.includes('@files') && off.includes('@sessions'))
+  assert.equal(off.filter(x => x === 'block').length, 1)
+})

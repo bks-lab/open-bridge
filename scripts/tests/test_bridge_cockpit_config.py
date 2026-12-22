@@ -267,6 +267,16 @@ def test_the_state_hands_the_work_view_and_the_focus_switch_to_the_page(tmp_path
         w.close()
 
 
+def test_the_state_names_the_work_tab_only_when_it_is_off(tmp_path):
+    base = "cockpit:\n  enabled: true\n  language: en\n"
+    for name, line, want in (("a", "", None), ("b", "  work_tab: false\n", False), ("c", "  work_tab: true\n", None)):
+        w = World(tmp_path / name, config=base + line, serve=False, prepare=False)
+        try:
+            assert w.app.state_payload()["work"].get("tab") is want
+        finally:
+            w.close()
+
+
 def test_with_work_through_on_the_state_names_the_person_its_waiting_rule_reads(tmp_path):
     base = "cockpit:\n  enabled: true\n  language: en\n  person_name: Ada\n"
     w = World(tmp_path / "a", config=base + "  flow:\n    enabled: true\n", serve=False, prepare=False)

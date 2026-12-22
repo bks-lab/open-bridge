@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, CHAT_PAGE, CHECK_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, workTabOn } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -497,7 +497,7 @@ function fixPage() {
   // the page @flow of an older cockpit: the work tab in its view; a Sessions page stored before round 6, where Running
   // now lists the sessions: Running now (meant for one release; after it the fallback below opens Today)
   else if (flowPageFor(s.ui.page, s)) ctl.setPage(s.ui.page)
-  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page)) setUi({ page: 'briefing' })
+  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing') setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
 }
 
 // the code this page runs, as the first hello named it (server.py web_stamp); a later other one is newer code

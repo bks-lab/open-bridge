@@ -44,7 +44,7 @@ export { useHomeTitle } from './views/home.js'
 export { quickLive } from './views/chat.js'
 export {
   A2A_TRAFFIC_PAGE, AGENTS_PAGE, CHAT_PAGE, CHECK_PAGE, FILES_PAGE, FLOW_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces,
-  morePages, pageOrder, parentOf, workViewNow,
+  morePages, pageOrder, parentOf, workTabOn, workViewNow,
 } from './views/nav.js'
 
 // Jev is an optional integration (integrations.typesafe): its page and stylesheet load only once it is

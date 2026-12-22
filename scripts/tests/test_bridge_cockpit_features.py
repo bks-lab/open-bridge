@@ -44,6 +44,7 @@ BASE = {"cockpit": {"enabled": True, "language": "en"}}
 
 # the contract's table: id -> (group, kind, values, requires, ai, store, area), in the page's order
 TABLE = {
+    "work_tab": ("work", "switch", (), None, False, None, None),
     "flow": ("work", "switch", (), None, False, None, None),
     "flow_only": ("work", "switch", (), "flow", False, None, None),
     "flow_themes": ("work", "switch", (), "flow", True, None, None),
@@ -65,11 +66,12 @@ TABLE = {
     "voice": ("page", "switch", (), None, False, None, None),
 }
 STORES = {"launch_model", "ticker", "session_guide"}
-SWITCHES_ON = {"flow_buckets"}       # the switches a fresh cockpit has on
+SWITCHES_ON = {"flow_buckets", "work_tab"}       # the switches a fresh cockpit has on
 CONFIG_IDS = [i for i in TABLE if i not in STORES]
 
 # what each config feature is in the loaded config, read straight from the WebConfig (not through features.py)
 READ = {
+    "work_tab": lambda c: c.work_tab,
     "flow": lambda c: c.flow["enabled"],
     "flow_only": lambda c: (c.work_view == "flow" and c.work_views == ("files", "flow")) or
                            (False if c.work_views == WORK_VIEWS else None),
@@ -127,7 +129,7 @@ def test_the_catalogue_is_the_contract_table_in_order():
         group, kind, values, requires, ai, store, area = TABLE[f.id]
         assert (f.group, f.kind, tuple(f.values), f.requires, f.ai, f.store, f.area) == \
             (group, kind, values, requires, ai, store, area), f.id
-    assert ft.BY_ID["flow"] is ft.CATALOG[0]
+    assert ft.BY_ID["work_tab"] is ft.CATALOG[0]
 
 
 def test_requires_names_a_switch_of_the_catalogue():

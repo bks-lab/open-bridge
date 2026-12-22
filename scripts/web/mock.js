@@ -432,7 +432,7 @@ function guideState(tabs, now, extra = {}) {
 // Settings, Features (features.py): the catalogue as the server sends it. Per row: id, group, kind, the values of a
 // choice (the first the default), the feature it requires, whether it calls a model, its store and its area
 const FEATURE_CATALOG = [
-  ['flow', 'work', 'switch'], ['flow_only', 'work', 'switch', null, 'flow'], ['flow_themes', 'work', 'switch', null, 'flow', true],
+  ['work_tab', 'work', 'switch'], ['flow', 'work', 'switch'], ['flow_only', 'work', 'switch', null, 'flow'], ['flow_themes', 'work', 'switch', null, 'flow', true],
   ['flow_summary', 'work', 'switch', null, 'flow', true], ['flow_instruct', 'work', 'switch', null, 'flow', true],
   ['flow_checkin', 'work', 'switch', null, 'flow', true], ['flow_prio_haiku', 'work', 'switch', null, 'flow', true],
   ['flow_seen', 'work', 'switch', null, 'flow'], ['flow_attach', 'work', 'switch', null, 'flow'], ['flow_buckets', 'work', 'switch', null, 'flow'],

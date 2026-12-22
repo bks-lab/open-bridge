@@ -2,12 +2,14 @@
 /* The check-off block (views/checkoff.js): points with their answers, one button under them. Only the cockpit's
    tokens (tokens.css, colors.css), so light and dark follow the page. */
 
-.co { display: grid; gap: var(--space-md); }
+.co { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
 .co p { margin: 0; }
-.co-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.co-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .co-point { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--border); align-items: start; }
 .co-n { color: var(--on-surface-muted); padding-top: 3px; text-align: right; }
-.co-text { display: grid; gap: 2px; min-width: 0; }
+.co-text { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 2px; min-width: 0; }
+.co-text > * { max-width: 100%; }
+.co-text > .co-facts, .co-text > .co-own { justify-self: stretch; }
 .co-title { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .co-title:hover { text-decoration: underline; }
 .co-why { font-size: var(--text-sm); color: var(--on-surface-muted); overflow-wrap: anywhere; }
@@ -30,9 +32,10 @@
   border: 1px solid var(--border); border-radius: var(--radius-md); }
 .co-file pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.co-own { display: grid; gap: 8px; margin-top: 8px; }
-.co-chat { display: grid; gap: 8px; padding: 10px 12px; border-left: 2px solid var(--border-strong); min-width: 0; overflow-wrap: anywhere; }
-.co-chat .btn-link { justify-self: start; }
+.co-own { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.co-chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-left: 2px solid var(--border-strong); min-width: 0; overflow-wrap: anywhere; }
+.co-chat .btn-row, .co-words { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.co-own .btn-link { white-space: normal; text-align: left; }
 .co .co-words { margin: 0; font-size: var(--text-sm); color: var(--ink); overflow-wrap: anywhere; }
 .co-said { flex-basis: 100%; font-size: var(--text-sm); }
 
