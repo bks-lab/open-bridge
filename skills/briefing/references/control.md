@@ -50,6 +50,26 @@ calendar the collision check is skipped, everything else runs. Thresholds:
 
 Then `python3 scripts/inbox.py list --json` is the source for the top of the output.
 
+## The daily block: a handful of points, closed every day
+
+What nobody closes piles up, and a long list is read, not worked. After the inbox offer one block of at most
+eight points, not the whole backlog, and stop when the person stops.
+
+1. **Pick.** First what is due today or tomorrow, then what went stale: a date that passed three or more days ago,
+   an item a later decision overtook, an application or question without an answer. Group what belongs together.
+2. **Check each point at its source before it is shown**: the record, the mailbox (sent mail too), the calendar, the
+   file it names. A point the person has already done costs trust. Give simple lookups to a small model, one
+   per point. Say what you could not check.
+3. **Suggest one answer per point, with its reason**: done, outdated, later (with a date), lies with someone (name
+   them), the Bridge does it, stays with me. Outdated is a good answer: close it, do not defer it again.
+4. **Let the person answer the block in one sentence** ("fits, 3 is done, leave out 5"), book it at once, one log
+   row per change, then offer the next block. What lies with someone else rests until its date.
+5. **Keep the correction.** Where the suggestion was wrong, note which source would have told you, and read
+   that source next time.
+
+A profile can draw the block in the cockpit, where one button books it: a `command` section with
+`view: checkoff` (docs/briefings.md).
+
 ## Phase 4 with a view: the script's shape is the output, not the whole briefing
 
 When the profile has `view.style` other than `sources` (or the person asked for

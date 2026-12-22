@@ -522,6 +522,13 @@ def test_the_right_column_stays_whole_and_an_asking_point_keeps_its_tabs_in_view
     assert not problems, "\n".join(problems)
 
 
+# what runs past the right edge of the check-off block, by name; empty while nothing does
+CO_OVER = """() => { const c = document.querySelector('.co'); if (c.scrollWidth <= c.clientWidth + 1) return []
+  const right = c.getBoundingClientRect().right
+  return [`${c.scrollWidth} in ${c.clientWidth}`, ...[...c.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > right + 1)
+    .map(e => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right - right)}`)] }"""
+
+
 @pytest.mark.parametrize("width", [390, 1500])
 def test_the_check_off_block_books_what_is_not_left_out(base_url, browser, width):
     """?checkoff=1 adds the check-off page: a point left out stays, the others are booked by one button; Record
@@ -541,7 +548,7 @@ def test_the_check_off_block_books_what_is_not_left_out(base_url, browser, width
         page.locator(".ptab-more > [role=tab]").click()
         page.locator(".more-menu [role=menuitem]", has_text="Check off").first.click()
     page.wait_for_selector("#main .co-point")
-    assert page.evaluate("document.querySelector('.co').scrollWidth <= document.querySelector('.co').clientWidth + 1")
+    assert page.evaluate(CO_OVER) == []
     page.locator(".co-title").first.click()
     assert page.locator(".co-facts").count() == 1
     # the chat bar: words become the answer, a question is answered in the point, and no chat window opens
@@ -553,7 +560,7 @@ def test_the_check_off_block_books_what_is_not_left_out(base_url, browser, width
     bar.press("Enter")
     page.wait_for_selector(".co-chat .qmeta")
     assert page.locator(".tabview").count() == 0
-    assert page.evaluate("document.querySelector('.co').scrollWidth <= document.querySelector('.co').clientWidth + 1")
+    assert page.evaluate(CO_OVER) == []
     if shot := os.environ.get("SMOKE_SHOT"):
         page.screenshot(path=f"{shot}-{width}.png")
     page.locator(".co-point").first.get_by_role("button", name="Record").click()
