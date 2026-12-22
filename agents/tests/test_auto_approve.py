@@ -114,6 +114,22 @@ def test_a_long_answer_skips_triage_and_asks(tmp_path):
     assert seen == [] and len(_calls(log)) == 1
 
 
+@pytest.mark.parametrize("answer", [
+    "Everything is on track.\n\n⟦review: asks for all contacts at once⟧",
+    "Everything is on track.\n`⟦ prüfen: unusual ⟧`",
+    "One ⟦note⟧ in the middle of a line.",
+    "The line was cut off.\n⟦review: asks for",
+])
+def test_an_answer_with_a_control_line_always_asks(tmp_path, answer):
+    seen = []
+    command, log = _recording(tmp_path, decision="reject")
+    got = _run(_approver(command, triage=_small(seen), notify=True), answer=answer)
+    assert seen == []                       # the triage model has no say in it
+    assert got == Decision("reject")
+    (asked,) = _calls(log)                  # one question, no notice
+    assert asked["answer"] == answer and "kind" not in asked
+
+
 def test_notify_tells_the_approver_afterwards(tmp_path):
     command, log = _recording(tmp_path, decision="reject")   # a notice's answer is ignored
     got = _run(_approver(command, triage=_small(), notify=True))
@@ -403,3 +419,18 @@ def test_the_block_a_setup_skill_writes_parses():
     assert auto.for_peer("x-e2e") is None and auto.for_peer("bare-off") is None
     eff = auto.for_peer("peer-alice")
     assert eff.max_answer_chars == 3000 and "status" in eff.criteria.lower()
+
+
+def test_a_page_directive_is_no_note_to_the_owner(tmp_path):
+    command, log = _recording(tmp_path)
+    got = _run(_approver(command, triage=_small()), answer="See here.\n⟦ui:highlight id=3⟧")
+    assert got.auto and _calls(log) == []
+
+
+def test_a_listed_peer_does_not_release_a_control_line_either(tmp_path):
+    seen = []
+    command, log = _recording(tmp_path)
+    approver = _peer_approver(command, [{"match": "peer-alice", "criteria": "status_from_knowledge_base"}],
+                              triage=_small(seen), max_answer_chars=500)
+    _run(approver, peer="peer-alice", answer="All good.\n⟦review: unusual⟧")
+    assert seen == [] and len(_calls(log)) == 1

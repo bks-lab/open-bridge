@@ -102,7 +102,8 @@ trust: "public"
 # becomes an only-you draft in the inbox; docs/inbox.md).
 # Optional triage (auto_approve): a small model releases small answers (ping,
 # greeting, general knowledge) without asking. Peer requests, answers longer than
-# max_answer_chars and any triage failure still ask. notify: true tells the command
+# max_answer_chars, answers with a control line (⟦review: ...⟧) and any triage
+# failure still ask. notify: true tells the command
 # afterwards with "kind": "notice" (output ignored); leave it off unless your
 # command recognises notices (scripts/inbox-approve.py does not).
 # approval:
