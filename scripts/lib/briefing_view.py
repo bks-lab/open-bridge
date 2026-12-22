@@ -3633,6 +3633,8 @@ def _page_section(section: dict, entry: dict, now: dt.datetime, labels: dict, ro
             "alarm": entry.get("alarm") is True,
             # skipped by this run alone: it comes with the next full one, so a page never says this machine cannot run it
             **({"left_out": True} if section.get("left_out") is True else {}),
+            # runs in the quick pass too: a dashboard reads it again after a step without a full run
+            **({"quick": True} if section.get("quick") is True else {}),
             "empty": entry.get("empty") or labels["page_empty"], "items": rows,
             "total": section.get("total", len(rows)), "weight": weight,
             "bad": sum(1 for r in rows if r["tone"] == "bad"),

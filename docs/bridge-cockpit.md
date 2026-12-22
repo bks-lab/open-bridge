@@ -1,7 +1,7 @@
 ---
 summary: "The Bridge cockpit, a local web page that watches and steers the whole Bridge: switch it on in bridge-config.yaml (cockpit:), open it with /cockpit or scripts/bridge-cockpit.py, decide rows, steer agent tabs and ask Claude or Codex from the browser. Covers the three columns, the Files tab, the news ticker, the status pages and their folders, the task check, the GitHub filters, a page's search over every day before with Ask AI, the keyboard, the safety model, the Setup page, the relay mod cockpit-relay, the files under .bridge/cockpit/, how to build the briefing profile it shows, and what to do when something is off."
 type: guide
-last_updated: 2026-11-16
+last_updated: 2026-12-22
 related:
   - bridge-cockpit-dev.md
   - briefings.md
@@ -256,6 +256,9 @@ computer restarts. `autostart on` (macOS) installs a LaunchAgent
 `serve` at login and again after a crash, never after `stop`; it keeps the
 PATH of the shell that switched it on, since the cockpit calls cmux, gh, git
 and claude. `autostart off` removes it. It is off unless you switch it on.
+The LaunchAgent is of the type `Interactive`: macOS gives a job without a type less processor time
+and disk throughput, and the cockpit's refreshes with it. A login item from before 2026-12-22 has no
+type: run `autostart on` once more if refreshes are slow or end with a timeout.
 
 Since the Setup page lists **Cockpit at login** on a Mac with the cockpit on, it shows
 whether the login item is there (the LaunchAgent file, not a config value), and Let AI
@@ -3072,6 +3075,7 @@ sections:
     argv: [python3, scripts/my-block.py]
     actions_argv: [python3, scripts/my-block.py, act, "{id}", "{action}"]
     bucket: none
+    quick: true          # read in the quick pass too, and again right after a booking
 view:
   pages:
     - id: tidy

@@ -74,7 +74,7 @@ SECTION_KEYS = {"kind", "id", "title", "max", "to_inbox", "provider", "query", "
                 "status", "contexts", "days", "path", "argv", "exclude_calendars", "info_calendars", "own_calendars",
                 "bucket", "repos", "author", "all_branches", "summary", "report_ok", "covers", "kinds", "skip_kinds",
                 "deferred", "cache_minutes", "calendar_fallback_hours", "step_headings", "actions_argv", "event_steps", "prepare",
-                "row_steps", "default_steps", "link", "streams"}
+                "row_steps", "default_steps", "link", "streams", "quick"}
 # A profile is committed and often shared: a value under one of these names is
 # a credential, and credentials only ever travel as references (account_ref).
 SECRET_NAME = re.compile(r"(token|secret|password|passwd|api[_-]?key|private[_-]?key)", re.I)
@@ -654,7 +654,7 @@ def _section_types(s: dict) -> list:
         out.append("query.repo_limit must be a positive integer")
     if "author" in s and not (isinstance(s["author"], str) or _is_str_list(s["author"])):
         out.append("author must be text or a list of text (`me` = this repository's git user.email)")
-    for key in ("all_branches", "summary", "report_ok", "streams"):
+    for key in ("all_branches", "summary", "report_ok", "streams", "quick"):
         if key in s and not isinstance(s[key], bool):
             out.append(f"{key} must be true or false")
     if "covers" in s and not (_is_str_list(s["covers"]) and set(s["covers"]) <= set(STREAMS)):
@@ -1952,11 +1952,13 @@ def collect(root: Path, profile: dict, ctx: Context, previous: dict | None = Non
                  "status": "ok", "items": [], "total": 0}
         if s.get("provider"):
             entry["provider"] = s["provider"]
+        if s.get("quick") is True:
+            entry["quick"] = True
         ctx.deadline = time.monotonic() + ctx.timeout
         try:
             if only and s.get("kind") not in only:
                 raise LeftOut(f"left out in this run (--only {', '.join(only)})")
-            if s.get("kind") in skip:
+            if s.get("kind") in skip and (only or s.get("quick") is not True):
                 # a quick pass leaves the slow sources out, but what they last said is on disk: shown at once,
                 # said to be refreshing, so a page does not open empty and fill half a minute later
                 kept = _stale(root, profile, s, ctx)

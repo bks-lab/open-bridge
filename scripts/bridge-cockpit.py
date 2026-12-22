@@ -507,7 +507,9 @@ def cmd_stop(args, root: Path, state_dir: Path) -> int:
 def launch_agent(root: Path, state_dir: Path, python: str, path_env: str) -> tuple[str, dict]:
     """The login item of one Bridge: starts `serve` at login and again after a crash, never after `stop`
     (KeepAlive only on an unsuccessful exit). PATH is the one of the shell that switched it on, since the
-    cockpit calls cmux, gh, git and claude, and launchd starts with almost none."""
+    cockpit calls cmux, gh, git and claude, and launchd starts with almost none. ProcessType: a job without one
+    gets less processor time and disk throughput, and so does every program it starts. On a busy Mac a refresh then
+    ran past its limit, while the same one took half as long in a terminal. A person waits for this page."""
     from lib.bridge_cockpit import autostart
     label = autostart.label(root)
     log = str(Path(state_dir) / "stdout.log")    # beside server.log, see start()
@@ -518,6 +520,7 @@ def launch_agent(root: Path, state_dir: Path, python: str, path_env: str) -> tup
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": 30,
+        "ProcessType": "Interactive",
         "EnvironmentVariables": {"PATH": path_env},
         "StandardOutPath": log,
         "StandardErrorPath": log,

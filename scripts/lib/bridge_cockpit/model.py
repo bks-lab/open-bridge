@@ -386,7 +386,7 @@ def parse_pages(data: dict, tx: dict = EN) -> list[dict]:
             sections.append({
                 "id": as_text(x.get("id")), "kind": as_text(x.get("kind")), "title": as_text(x.get("title")),
                 "status": as_text(x.get("status")), "reason": as_text(x.get("reason")), "alarm": x.get("alarm") is True,
-                "left_out": x.get("left_out") is True,
+                "left_out": x.get("left_out") is True, "quick": x.get("quick") is True,
                 "empty": as_text(x.get("empty")) or tx["empty"], "items": items, "count": len(items),
                 # total is not in the mod's InfoPage: the web keeps it for "more n"
                 "total": int(_number(x.get("total"), len(items))),

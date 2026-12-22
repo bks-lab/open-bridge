@@ -973,10 +973,14 @@ class Collector:
             self.rebuild()
 
     def forget(self, section: str) -> None:
-        """Void the section's cached answer and queue a full pass, so the next pass asks it again."""
+        """Void the section's cached answer and queue the pass that asks it again: the quick one for a section with
+        `quick: true`, so a step on it shows in seconds, else a full one, as long as its slowest section."""
         for cached in (self.app.root / ".bridge" / "briefing-cache").glob(f"*/{section}.json"):
             cached.unlink(missing_ok=True)
-        self.request("full")
+        with self.lock:
+            pages = (self.view or {}).get("pages") or []
+        quick = any(s["id"] == section and s.get("quick") for pg in pages for s in pg["sections"])
+        self.request("quick" if quick else "full")
 
     def recheck(self, section: str, delays: object) -> None:
         """Read `section` again after each of `delays` seconds (a reboot answers at once and switches later):
