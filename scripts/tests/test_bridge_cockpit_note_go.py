@@ -20,7 +20,7 @@ for p in (ROOT / "scripts", ROOT / "scripts" / "tests"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from lib.bridge_cockpit.actions_base import Ctx, note_go  # noqa: E402
+from lib.bridge_cockpit.actions_base import ActionError, Ctx, note_go  # noqa: E402
 from test_bridge_cockpit import World, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
 
 
@@ -128,3 +128,36 @@ def test_a_step_on_a_page_row_leads_to_that_page(world):
     res = world.act("row_action", page="tasks", section="apps", index=0, action="turned_down")
     assert res["go"] == {"kind": "page", "id": "tasks"}
 
+
+
+def test_a_step_named_by_its_row_acts_on_that_row_wherever_it_stands_now(world):
+    """The check-off block books several rows in a row: the places move, the row's own id does not"""
+    import json
+    from test_bridge_cockpit import ok
+    seen = []
+    world.runner.handlers["briefing.act"] = lambda argv: (seen.append(argv[-2:]), ok(json.dumps({"ok": True, "did": "done"})))[1]
+    it = world.app.collector.page_item("tasks", "apps", 0)[1]
+    world.act("row_action", page="tasks", section="apps", index=7, action="turned_down", row=it["row_id"])
+    assert seen == [[it["row_id"], "turned_down"]]
+    with pytest.raises(ActionError) as err:
+        world.act("row_action", page="tasks", section="apps", index=0, action="turned_down", row="gone")
+    assert err.value.code == "stale_row"
+
+
+def test_own_words_go_only_with_the_step_that_takes_them():
+    from lib import briefing_view as bv
+    from lib.bridge_cockpit import model
+    steps = [{"id": "done", "label": "Done"}, {"id": "other", "label": "Other", "text": True}]
+    assert model.parse_info({"title": "x", "actions": steps})["actions"] == steps
+    assert bv.check_of({"suggest": "done"}, steps)["suggest"] == "done"
+
+
+def test_briefing_act_hands_the_words_over_as_one_argument(tmp_path):
+    import json
+    import briefing
+    script = tmp_path / "s.py"
+    script.write_text("import json, sys\nprint(json.dumps(sys.argv[1:] or [{'id': 'a', 'actions': [{'id': 'other', 'label': 'O', 'text': True}]}]))\n")
+    argv = ["python3", str(script)]
+    profile = {"sections": [{"kind": "command", "id": "s", "argv": argv, "actions_argv": [*argv, "{id}", "{action}", "{text}"]}]}
+    code, out = briefing.act(tmp_path, {}, profile, "s", "a", "other", "--drop  Ben has\nit; $(x)")
+    assert (code, json.loads(out)) == (0, ["a", "other", "drop Ben has it; $(x)"])

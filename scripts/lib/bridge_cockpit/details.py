@@ -161,9 +161,10 @@ def log_rows(root: Path, slug: str) -> list[dict]:
     return rows[-LOG_ROWS:]
 
 
-def folder_files(folder: Path) -> list[dict]:
+def folder_files(folder: Path, cap: int | None = FILES_MAX) -> list[dict]:
     """The files of a task's folder besides its STATUS.md: {path (inside the folder), size}, by path. The walk
-    never enters a hidden, skipped or linked folder, nor one deeper than FILE_DEPTH; every path matches FILE_RE."""
+    never enters a hidden, skipped or linked folder, nor one deeper than FILE_DEPTH; every path matches FILE_RE.
+    `cap` None: every one of them, to check a single file of a big folder against."""
     found = []
     try:
         base = folder.resolve()
@@ -186,7 +187,7 @@ def folder_files(folder: Path) -> list[dict]:
             except OSError:
                 continue
     found.sort(key=lambda f: f["path"].split("/"))
-    return found[:FILES_MAX]
+    return found[:cap]
 
 
 def _place(root: Path, slug: str, folder: str | None) -> tuple[str, Path] | None:
@@ -218,7 +219,7 @@ def task_file(root: Path, slug: str, rel: str, folder: str | None = None) -> dic
     found = _place(root, slug, folder)
     if found is None:
         return None
-    if rel not in {f["path"] for f in folder_files(found[1].parent)}:
+    if rel not in {f["path"] for f in folder_files(found[1].parent, None)}:
         return None
     try:
         with (found[1].parent / rel).open(encoding="utf-8", errors="replace") as fh:

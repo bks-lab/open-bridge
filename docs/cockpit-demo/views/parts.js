@@ -3,7 +3,7 @@
 // The rules every component keeps stand at the head of components.js.
 
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { chipWho, markToken, prioToken, rovingIndex, short, verdictToken, whoKind } from '../logic.js'
+import { askMark, chipWho, markToken, prioToken, rovingIndex, rowConv, short, verdictToken, whoKind } from '../logic.js'
 import { nowSec, reducedMotion, settled, springTo } from '../motion.js'
 import { T, language } from '../text.js'
 
@@ -353,4 +353,41 @@ export function ResIcon({ name, size = 18 }) {
   const d = RES_ICONS[ICON_OF[name] ?? name] ?? RES_ICONS.box
   return html`<svg class="res-icon" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d=${d} /></svg>`
+}
+
+const ASK_WAIT_MS = 15000
+
+/** A row's ask (a job of the workers page, a page row): the question it was asked last (logic.js rowConv) as
+ *  question open, answered or without an answer, or once handed on with the marker every question list shows
+ *  (logic.js askMark: in its tab, done, asks you, tab ended), with Open, and ask again beside it; a row never
+ *  asked has only ask */
+export function RowAsk({ s, c, rowKey, onAsk, variant = 'ghost', cls = 'act-quiet' }) {
+  const t = T()
+  const conv = rowConv(s.quick?.convs, rowKey)
+  // one click, one question: from the click until its conversation stands in the list the button is busy. The ref
+  // holds the second click of a double one, which comes before the button is drawn again
+  const sent = useRef(null)
+  const [wait, setWait] = useState(null)
+  const release = () => { clearTimeout(sent.current?.timer); sent.current = null; setWait(null) }
+  useEffect(() => { if (sent.current && conv && conv.id !== sent.current.before) release() }, [conv?.id])
+  useEffect(() => () => clearTimeout(sent.current?.timer), [])
+  const ask = async () => {
+    if (sent.current) return
+    const mine = sent.current = { before: conv?.id ?? null, timer: null }
+    setWait(true)
+    let ok = false
+    try { ok = await onAsk() } finally {
+      // refused: free at once. Asked, but its conversation never shows up here: free again after a while
+      if (sent.current === mine) { if (ok === false || ok === null) release(); else mine.timer = setTimeout(release, ASK_WAIT_MS) }
+    }
+  }
+  if (!conv) return html`<${Btn} size="xs" variant=${variant} cls=${cls} busy=${!!wait} onClick=${ask}>${t.btnAsk}<//>`
+  const mark = conv.running ? null : askMark(conv, s.tabs?.tabs, s.now || Date.now())
+  // never handed on: open while it is answered or has no answer yet, failed when its last turn ended with an error
+  const last = conv.turns?.at(-1)
+  const [token, word] = conv.running ? ['info', t.askRunning] : mark ? [mark.tone, t.asks.mark[mark.word]]
+    : last?.error ? ['danger', t.askFailed] : last && !last.a ? ['info', t.askRunning] : ['success', t.askAnswered]
+  return html`<${Chip} token=${token}>${word}<//>
+    <${Btn} size="xs" variant="secondary" onClick=${() => c.openAsk(conv.id)}>${t.askOpenConv}<//>
+    <${Btn} size="xs" variant="ghost" cls="act-quiet" busy=${!!wait} onClick=${ask}>${t.btnAskAgain}<//>`
 }

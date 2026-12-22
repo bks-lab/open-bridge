@@ -811,6 +811,17 @@ as a band, with tidy-up suggestions and the agent tabs that carry no task. Each 
 row carries `board` for it: `lane`, `who`, `until`, `step`, `due`, `goal`, `stand`,
 `headline`, `area`, `stream`, `updated` ([bridge-cockpit.md](bridge-cockpit.md#the-taskboard)).
 
+`view: checkoff` draws a `command` section as a block to go through at once: every row
+with its steps (`actions`, see below) as answers, one of them picked beforehand, and one
+button that books them all. Beside its `id` and `actions` a row may carry `suggest` (the id
+of the step to pick), `record` (where its title leads: `task:<slug>`, `inbox:<id>` or
+`file:<slug>/<path in the folder of that task or stream>`) and `facts`
+(`[{label, text}]`, up to eight, shown when the row is opened). A step with `text: true`
+(`{id: other, label: "Something else …", text: true}`) takes the person's own words instead of a
+fixed answer: `actions_argv` then holds `"{text}"` as one more whole argument, empty for every
+other step, and the command's `did` says how it understood them. Keep the command
+fast, since every step asks it again ([bridge-cockpit.md](bridge-cockpit.md#the-check-off-block)).
+
 `view: log` draws a section (an `activity` section, whose rows carry the glyph
 of their activity type as `glyph` and the minute they were written as `at`) as a
 log under its hours, its contexts as topic chips that filter it; on an `activity`

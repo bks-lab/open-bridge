@@ -221,7 +221,7 @@ $defs:
                       empty: {type: string, description: "What the section says with nothing in it. Default: label page_empty."}
                       alarm: {type: boolean, description: "Every row is a finding (red), and empty means all green."}
                       badge: {type: boolean, description: "false: listed, but left out of the number on the tab. Default true."}
-                      view: {enum: [table, tiles, mosaic, groups, board, agenda, log, taskboard], description: "How a dashboard draws the rows. table (default); tiles and mosaic: cards; groups: short lists under each row's group; board: the table with its rows under their group (a GitHub row's board); agenda: a calendar section by day, as a week or a month, with its figures; log: a log under its hours, each row its time, glyph, context and text, the contexts as topic chips that filter it; taskboard: a tasks section as cards in four columns by who has the next move (me, Bridge, waiting on others, to review), streams as a band, tidy-up suggestions and the agent tabs without a task."}
+                      view: {enum: [table, tiles, mosaic, groups, board, agenda, log, taskboard, checkoff], description: "How a dashboard draws the rows. table (default); tiles and mosaic: cards; groups: short lists under each row's group; board: the table with its rows under their group (a GitHub row's board); agenda: a calendar section by day, as a week or a month, with its figures; log: a log under its hours, each row its time, glyph, context and text, the contexts as topic chips that filter it; taskboard: a tasks section as cards in four columns by who has the next move (me, Bridge, waiting on others, to review), streams as a band, tidy-up suggestions and the agent tabs without a task; checkoff: a block of command rows gone through at once, each with its suggested step, booked by one click."}
                       place: {enum: [main, rail], description: "Where a dashboard sets the section. main (default): the page's column; rail: a narrow column beside it, its rows as compact tiles (a commits section: today's count, the sparkline, the branch and its link). A page with a rail section or a log view takes the two-column layout."}
                       hide_empty: {type: boolean, description: "true: an empty section is left out instead of saying so."}
                       steps: {enum: [menu, buttons], description: "How a dashboard offers a row's own steps (a command row's actions). menu (default): one button opens them; buttons: each step is a button of its own, run by a second click on it."}
@@ -552,6 +552,8 @@ $defs:
           Like argv, with `{id}` and `{action}` each a whole argument of its own.
           `briefing.py act` asks the section again and runs a step only when the row
           still offers it; an `undo` token the command returned goes back to it as is.
+          A step with `text: true` takes the person's own words: `{text}`, a whole
+          argument too, holds them and is empty for every other step.
     additionalProperties: false
     allOf:
       - if: {properties: {kind: {const: tracker}}}

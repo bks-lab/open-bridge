@@ -661,6 +661,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/views/workspaces.js",
     "scripts/lib/bridge_cockpit/views.py",                # Settings, On this machine: pages and sections off on one machine
     "scripts/web/views/machine.js",
+    "scripts/web/views/checkoff.js",          # a command section as a block to check off (view: checkoff)
     "scripts/web/views/taskboard.js",         # a tasks section as a taskboard (view: taskboard)
     "scripts/lib/bridge_cockpit/tab_history.py",          # a tab's whole conversation, searchable: /api/tab-history
     "scripts/tests/test_bridge_cockpit_tab_history.py",
@@ -824,6 +825,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/files.js",                   # the files view: queue, drawers, search, ask a file
     "scripts/web/flow.js",                    # the Work through page: its queue, the return card, the five verbs
     "scripts/web/point.js",                   # the one point view: where a row opens, the drawer's facts, the basic verbs
+    "scripts/web/checkoff.js",                # the check-off block: its points, answers, a sentence read as answers
     "scripts/web/taskboard.js",               # the taskboard's columns, tags, tidy-up rules, tabs without a task
     "scripts/web/buckets.js",                 # Work through by the briefing's buckets: the points per bucket, their answers
     "scripts/web/markdown.js",
@@ -836,6 +838,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-chat.js",               # the chat's area switch texts, taken in by text.js
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
     "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
+    "scripts/web/text-checkoff.js",           # the check-off block's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
     "scripts/web/tokens.css",
@@ -843,6 +846,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/areas.css",                  # the areas' rules, loaded right after style.css
     "scripts/web/files.css",                  # the files view's rules, loaded right after style.css
     "scripts/web/flow.css",                   # the Work through page's rules, loaded right after files.css
+    "scripts/web/checkoff.css",               # the check-off block's rules, loaded right after taskboard.css
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
     "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
@@ -872,6 +876,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_features.test.mjs",     # Settings, Features: grouping, requires, presets, the area
     "scripts/tests/bridge_cockpit_boot.test.mjs",         # the boot guard of the page (web/boot.js)
     "scripts/tests/bridge_cockpit_taskboard.test.mjs",
+    "scripts/tests/bridge_cockpit_checkoff.test.mjs",
     "scripts/tests/bridge_cockpit_buckets.test.mjs",
     "scripts/tests/bridge_cockpit_files.test.mjs",
     "scripts/tests/bridge_cockpit_person.test.mjs",

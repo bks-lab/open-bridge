@@ -18,15 +18,16 @@ import { T, language } from '../text.js'
 import { TriageGist } from '../triage.js'
 import { KindTag, OriginTag, PageItemActions, RowBar } from './day.js'
 import { Lines } from './detail.js'
-import { ReturnChip, RowAsk } from './home.js'
+import { ReturnChip } from './home.js'
 import { rowClickOpens, useFocusOnOpen } from './overlays.js'
-import { Btn, SeenBtn, SkipFix, Chip, Dot, Empty, Icon, MarkChip, PrioChip, ResIcon, StateLine, VerdictChip, usePopover, useRoving, useTween } from './parts.js'
+import { Btn, SeenBtn, SkipFix, Chip, Dot, Empty, Icon, MarkChip, PrioChip, ResIcon, StateLine, VerdictChip, usePopover, useRoving, useTween, RowAsk } from './parts.js'
 import { GitHubBoard, GitHubList, ghShows } from './github.js'
 import { WORKERS_PAGE, folderOf, subPagesOf } from './nav.js'
 import { DatesAgenda } from './dates.js'
 import { CostCard, UsageCard } from './costs.js'
 import { LogRows } from './logpage.js'
 import { TaskBoard } from './taskboard.js'
+import { CheckOff } from './checkoff.js'
 
 // ---------------------------------------------------------------- pages
 
@@ -513,6 +514,7 @@ export function PageSection({ page, section, s, c, q = '', topic = null }) {
     ${skipFixable(section) ? html` <${SkipFix} s=${s} c=${c} title=${section.title} reason=${section.reason} />` : null}</p>`
   else if (section.status === 'error') body = html`<p><${StateLine} token="danger" strong word=${t.unreadable(section.reason || '')} /></p>`
   else if (section.view === 'taskboard' && section.kind === 'tasks') body = html`<${TaskBoard} items=${items} page=${page} section=${section} s=${s} c=${c} />`
+  else if (section.view === 'checkoff' && section.kind === 'command') body = html`<${CheckOff} items=${items} page=${page} section=${section} s=${s} c=${c} />`
   else if (section.view === 'tiles') body = html`<${TilesView} items=${items} page=${page.id} section=${section.id} sections=${page.sections} c=${c} s=${s} steps=${section.steps ?? 'menu'} />`
   else if (section.view === 'agenda' && section.kind === 'calendar') body = html`<${DatesAgenda} items=${items} page=${page} section=${section} s=${s} c=${c} />`
   else if (section.view === 'log') body = html`<${LogRows} items=${areaLog(s, items)} page=${page.id} section=${section.id} c=${c} words=${words} />`

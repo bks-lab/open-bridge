@@ -102,7 +102,7 @@ function Side({ card, s, c, onClose, onFull }) {
  *  with its card, its tabs, the instruction line and the right column, as the Files tab opens a record where Work
  *  through is on (views/dossier.js); where it is off the Files tab's record (OpenFile). A task no row names (a closed
  *  one, a new backlog task) is read from its file. `onBack` returns to the board */
-function TbRecord({ slug, s, c, onBack }) {
+export function TbRecord({ slug, s, c, onBack, backWord = null }) {
   const t = T().taskboard
   useEffect(() => { globalThis.scrollTo?.(0, 0) }, [slug])
   const one = pointViewOn(s)
@@ -110,7 +110,7 @@ function TbRecord({ slug, s, c, onBack }) {
   const solo = one && !point ? { key: `task:${slug}`, file: null } : null
   const soloEntry = useSoloLoad(solo, s, c)
   const px = one ? point ?? (solo ? soloPoint(s, solo) : null) : null
-  const back = { word: t.record.back, icon: 'back', onClick: onBack }
+  const back = { word: backWord ?? t.record.back, icon: 'back', onClick: onBack }
   if (px) {
     return html`<div class="flow tb-record"><div class="tb-record-grid">
       <section class="flow-main is-point" aria-label=${t.record.theme}>
@@ -121,7 +121,7 @@ function TbRecord({ slug, s, c, onBack }) {
     </div></div>`
   }
   const head = html`<header class="flow-main-head">
-    <${Btn} size="sm" variant="secondary" icon="back" cls="flow-back" onClick=${onBack}>${t.record.back}<//>
+    <${Btn} size="sm" variant="secondary" icon="back" cls="flow-back" onClick=${onBack}>${backWord ?? t.record.back}<//>
     <span class="flow-main-theme muted">${t.record.theme}</span></header>`
   if (one) {
     return html`<div class="flow tb-record">${head}

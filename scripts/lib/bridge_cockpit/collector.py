@@ -82,7 +82,7 @@ def info_out(it: dict, index: int, root: Path, tabs: list[dict], view: dict | No
             "meter": it.get("meter"), "group": it.get("group"), "icon": it.get("icon"), "glyph": it.get("glyph"),
             "tags": it.get("tags"), "account": it.get("account"), "inbox": it.get("inbox"),
             "actions": it.get("actions"), "row_id": it.get("row_id"), "at": it.get("at"), "flags": it.get("flags"), "who": it.get("who"), "gh": it.get("gh"),
-            "cal": it.get("cal"), "due_at": it.get("due_at"), "board": it.get("board"),
+            "cal": it.get("cal"), "due_at": it.get("due_at"), "board": it.get("board"), "check": it.get("check"),
             "starting": bool(it.get("task") and it["task"] in starting), "tab": tab_summary(tab, view),
             **page_origin(it, section_id, known), **about_of(it, root, known)}
     # the one card of the item (card.py), from what the row carries and the section it stands in
@@ -949,6 +949,15 @@ class Collector:
                     for s in pg["sections"]:
                         if s["id"] == section_id and 0 <= index < len(s["items"]):
                             return s, s["items"][index]
+        return None
+
+    def page_item_by_row(self, page_id: str, section_id: str, row: str) -> tuple[dict, dict] | None:
+        """(section, raw info) of a command row by its own id: it holds while the rows above it leave the list."""
+        with self.lock:
+            for pg in (self.view or {}).get("pages", []):
+                for s in pg["sections"] if pg["id"] == page_id else []:
+                    if s["id"] == section_id:
+                        return next(((s, it) for it in s["items"] if it.get("row_id") == row), None)
         return None
 
     def last_full_ms(self, view: dict) -> float:

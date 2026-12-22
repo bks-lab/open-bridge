@@ -3056,6 +3056,43 @@ the evidence lookup needs no configuration beyond the profiles you have. The
 prompt version went up (the waiting `on` and `until`, the new guidance), so the
 first run after the update rates every item once again.
 
+### The check-off block
+
+A handful of points gone through together, for what would otherwise pile up: outdated tasks, inbox
+items nobody closed, applications without an answer. It is opt-in: a page names a `kind: command`
+section with `actions_argv` and draws it with `view: checkoff`. The command decides what is in the
+block and what each answer does; the cockpit draws it and books it ([briefings.md](briefings.md)).
+
+```yaml
+sections:
+  - kind: command
+    id: today
+    title: Go through
+    argv: [python3, scripts/my-block.py]
+    actions_argv: [python3, scripts/my-block.py, act, "{id}", "{action}"]
+    bucket: none
+view:
+  pages:
+    - id: tidy
+      title: Briefing
+      sections:
+        - {id: today, view: checkoff}
+```
+
+- **Answers**: each point shows its steps with the suggested one picked. One button books every
+  point, one after the other, each by its row's own id. A point that fails stays in the list.
+- **Details**: a click on the title opens the facts and a chat bar. A question is answered right there,
+  in a chat about this point that only reads. Anything else becomes the point's answer in your own
+  words, where the row offers a step with `text: true`; the block says afterwards how the command
+  understood them. One click turns a question into an answer and back. **Record** opens the whole record in
+  place of the block (the task, the inbox item, or the file), and the way back leads to the block.
+- **Leave out**: the point is not booked and stays open. After the booking the block holds only what
+  was left out.
+- **In words**: "3 is done, 5 leave out" sets the answers. Nothing is booked before the button.
+- **Take back** undoes the last booking, for every step whose command handed back an `undo`.
+
+Answers not booked yet are kept in this browser.
+
 ### The taskboard
 
 A second way to see the work, beside Work and leaving Work as it is: a page that starts from the
