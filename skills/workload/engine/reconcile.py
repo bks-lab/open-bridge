@@ -451,6 +451,8 @@ def _run_step(runner, h, step, *, timeout_sec: int):
 #: How many declared cadences may pass without a line before a run counts as
 #: overdue. Two, deliberately generous: the trace stamp comes from the host and
 #: the comparison happens here, so a little clock skew must never raise an alarm.
+#: The declared deadline is added on top (_cadence_window): the line is written
+#: when a run ENDS, so until its deadline a silent run may still be working.
 OVERDUE_CADENCES = 2
 
 
@@ -1164,6 +1166,11 @@ def _restarted_since(w, newest, now, running, text="") -> bool:
     return (now - newest[0]).total_seconds() >= RESTARTED_MARGIN_SEC and not _failed_before(text, newest)
 
 
+def _cadence_window(w, cadence):
+    """How long a cadence run may be silent before it counts as missing."""
+    return cadence * OVERDUE_CADENCES + int(backend_base.timeout_of(w) or 0)
+
+
 def _trace_findings(w, text, stamp, now, finding, appointment=None, booted=None,
                     switched_off=False, running=None, output=""):
     """What the run itself wrote, read back. Empty when nobody asked."""
@@ -1219,7 +1226,7 @@ def _trace_findings(w, text, stamp, now, finding, appointment=None, booted=None,
                                         finding, booted, switched_off))
         return out
 
-    limit = cadence * OVERDUE_CADENCES
+    limit = _cadence_window(w, cadence)
 
     # The same fact as in the appointment branch, from the other direction, and
     # under the same rule: it may only DOWNGRADE AN OVERDUE. A machine that has
@@ -1289,7 +1296,7 @@ def _trace_findings(w, text, stamp, now, finding, appointment=None, booted=None,
         out.append(finding(
             state.overdue, sev.high,
             f"{w.id} last wrote a line {int(late)}s ago and its declared cadence "
-            f"is {cadence}s",
+            f"is {cadence}s, silent for longer than the {limit}s allowed",
             "read the unit's log, then bootout and bootstrap it, never kickstart",
             source="machine"))
     return out
