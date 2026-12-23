@@ -1076,8 +1076,7 @@ until the Monday after `later_days` (or the day named), `mine` and `bridge` only
 a small model reads it as one of these steps (AI service `daily-block`), and what it cannot place
 goes to the Bridge as an order. Every booking can be taken back for 14 days.
 
-**In the cockpit** it stands on the tab Briefing without any setting. To give the page a title, a place or
-company of its own, name it in the profile the cockpit uses:
+**Turn it on.** In the profile the cockpit uses:
 
 ```yaml
 sections:
@@ -1096,7 +1095,8 @@ view:
         - {id: daily-block, view: checkoff, detail: why}
 ```
 
-With `cockpit.work_tab: false`, as a first cockpit is set up, that page stands in place of Work. For one line in the briefing itself add a
+The cockpit shows the block on its tab Briefing without any of this; name it only to give the page a title, a place
+or company of its own. With `cockpit.work_tab: false`, as a first cockpit is set up, that page stands in place of Work. For one line in the briefing itself add a
 `command` section with `argv: [python3, scripts/daily-block.py, head]` and `report_ok: true`. The settings are in
 `bridge-config.yaml.template` under `briefing.daily_block`; the words follow `cockpit.language`, then the
 Bridge's language (English and German).
