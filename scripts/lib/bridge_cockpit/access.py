@@ -39,7 +39,7 @@ PERSON_GET = frozenset({"/api/bootstrap", "/api/state", "/api/events", "/api/tas
 OWNER_GET = frozenset({
     "/api/agents", "/api/chats/archive", "/api/costs", "/api/costs/statement", "/api/find", "/api/flow/activity",
     "/api/flow/doc", "/api/github", "/api/graph", "/api/graph/node", "/api/history", "/api/inbox/noise", "/api/issue",
-    "/api/logrange", "/api/page", "/api/relay", "/api/tab-history", "/api/tab/screen", "/api/ticker",
+    "/api/logrange", "/api/page", "/api/relay", "/api/rounds", "/api/tab-history", "/api/tab/screen", "/api/ticker",
     "/api/timeline", "/api/usage", "/api/workers"})
 PERSON_POST = frozenset({"/api/action", "/api/ask", "/api/presence"})
 OWNER_POST = frozenset({"/api/reload", "/api/route", "/api/seen", "/api/clicks", "/api/flow/attach",
@@ -69,6 +69,7 @@ OWNER_VERBS = frozenset("""
     return_analyse return_forget return_read return_task return_task_undo return_unread row_action row_undo run_seen runs_on session_link session_resume session_unlink shelve snapshot
     snapshot_list start_agent start_control tab_accept tab_close tab_done tab_go_on tab_jump tab_keys tab_move tab_new tab_no
     tab_option tab_rename tab_send tab_yes task_keep task_park task_reopen task_review task_running task_unmerge task_unpark
+    round_ask round_close round_poll round_read
     team_role
     ticker_edit ticker_profile ticker_refresh ticker_settings ticker_settings_reset timeline_ask to_task
     to_task_undo tour_done tour_reset unhide worker_advise workspace_active workspace_close workspace_delete
@@ -77,7 +78,7 @@ OWNER_VERBS = frozenset("""
 PERSON_EVENTS = frozenset({"view", "workspaces", "loading"})
 OWNER_EVENTS = frozenset({"ticker", "guide", "quick", "sessions", "agents", "relay", "acks", "triage", "quick_live",
                           "home", "view_pages", "tour", "themes", "seen", "tabs", "relay_state", "note", "launch", "describe",
-                          "alert", "views", "features", "terminal"})
+                          "alert", "views", "features", "terminal", "rounds"})
 
 # the state as a person gets it: these are worked out below, the rest is the empty shape the page knows
 STATE_PERSON = frozenset({"ok", "server", "model", "loading", "workspaces", "work", "person_ask"})
@@ -88,6 +89,7 @@ STATE_NEUTRAL: dict[str, Any] = {
     "sessions": {"at_ms": 0, "sessions": [], "links": [], "runs": []},
     "quick": {"available": False, "default": None, "models": [], "keep_hours": 0, "config_error": None, "providers": {}, "convs": []},
     "quick_live": {}, "agents": {"peers": [], "convs": [], "keep_hours": 0},
+    "rounds": {"on": False, "unread": 0, "rev": 0, "polling": False, "sending": []},
     "triage": {"running": None, "error": None, "last": None, "items": {}},
     "jev": {"enabled": False, "ready": False, "reason": "off"},
     "views": {"rev": 0, "pages_off": [], "sections_off": [], "catalog": []},

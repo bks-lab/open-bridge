@@ -15,6 +15,7 @@ import { FILES } from './text-files.js'
 import { FLOW } from './text-flow.js'
 import { CHAT } from './text-chat.js'
 import { A2A } from './text-a2a.js'
+import { BRIDGES } from './text-bridges.js'
 
 /** The CLI an error names ("the claude CLI is not available"), or null */
 const cliName = e => /\bthe (\S+) CLI\b/.exec(String(e?.message ?? ''))?.[1] ?? null
@@ -1307,6 +1308,7 @@ const en = {
   },
   home: HOME.en,
   a2a: A2A.en,
+  bridges: BRIDGES.en,
   agentsTab: 'A2A connections',
   agentsIntro: 'A2A agents this Bridge may ask. Nothing goes out without your click.',
   agentsListHide: 'Hide the list of agents for more room',
@@ -1745,6 +1747,7 @@ const en = {
     cli_unavailable: e => `The ${cliName(e) ?? 'AI'} CLI is not installed or not on the PATH.`,
     driver_cannot: 'The terminal cannot do that for a tab.',
     unreadable: e => e?.message ? `Could not be read: ${e.message}` : 'Could not be read.',
+    no_word: 'The program that asks the other Bridges ended without a word. Look at the rounds before you ask again.',
     review_busy: 'A check is already running. Try again once it is done.',
     issue_busy: 'This issue is moving on its board already. Wait for that answer.',
     issue_check_failed: 'The check gave no answer. Try again in a moment.',
@@ -3230,6 +3233,7 @@ const de = {
   },
   home: HOME.de,
   a2a: A2A.de,
+  bridges: BRIDGES.de,
   agentsTab: 'A2A-Zugänge',
   agentsIntro: 'A2A-Agenten, die diese Bridge fragen darf. Nichts geht ohne deinen Klick hinaus.',
   agentsListHide: 'Liste der Agenten ausblenden, mehr Platz für das Gespräch',
@@ -3658,6 +3662,7 @@ const de = {
     cli_unavailable: e => `Die ${cliName(e) ?? 'KI'}-CLI ist nicht installiert oder nicht im PATH.`,
     driver_cannot: 'Das Terminal kann das bei einem Tab nicht.',
     unreadable: e => e?.message ? `Nicht lesbar: ${e.message}` : 'Nicht lesbar.',
+    no_word: 'Das Programm, das die anderen Bridges fragt, endete ohne ein Wort. Sieh bei den Runden nach, bevor du noch einmal fragst.',
     review_busy: 'Eine Prüfung läuft schon. Versuch es, wenn sie fertig ist.',
     issue_busy: 'Dieses Issue wird gerade auf seinem Board bewegt. Warte auf diese Antwort.',
     issue_check_failed: 'Die Prüfung gab keine Antwort. Versuch es gleich noch einmal.',

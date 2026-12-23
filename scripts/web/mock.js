@@ -79,6 +79,17 @@ const WORDS = {
     'No log row, commit or note for 34 days and nothing blocks it.': 'Seit 34 Tagen keine Logzeile, kein Commit, keine Notiz, und nichts blockiert sie.',
     'The vendor has not answered the question from 02.10 yet (example/repo#9 open).':
       'Der Anbieter hat die Frage vom 02.10 noch nicht beantwortet (example/repo#9 offen).',
+    // the Bridges page (bridgesDirectory, bridgesRounds)
+    'Images, films and their sources': 'Bilder, Filme und ihre Quellen', 'Closed projects': 'Abgeschlossene Projekte', 'Archive': 'Archiv',
+    'Knows the release process': 'Kennt den Release-Ablauf', 'Runs the test machines': 'Betreibt die Testrechner',
+    'Which version of the release script do you run, and did the last release need a step by hand?': 'Welche Version des Release-Skripts läuft bei euch, und brauchte das letzte Release einen Schritt von Hand?',
+    'We run **version 3**.\n\n- The last release went through without a step by hand.\n- The notes are on https://example.org/notes':
+      'Bei uns läuft **Version 3**.\n\n- Das letzte Release ging ohne einen Schritt von Hand durch.\n- Die Notizen stehen auf https://example.org/notes',
+    'Waiting for the owner to approve the answer': 'Wartet auf die Freigabe der Antwort', 'Questions about releases are not open to you': 'Fragen zu Releases sind für dich nicht offen',
+    'Is the nightly test run green on your side?': 'Ist der nächtliche Testlauf bei euch grün?', 'the connection broke while the question was sent': 'die Verbindung brach ab, während die Frage gesendet wurde',
+    'Who keeps the list of the shared test accounts?': 'Wer führt die Liste der gemeinsamen Testkonten?', 'It stands in the wiki, page Test accounts.': 'Sie steht im Wiki, Seite Testkonten.',
+    'Do you still need the old export format?': 'Braucht ihr das alte Exportformat noch?', 'No, since last month.': 'Nein, seit letztem Monat nicht mehr.',
+    'This is the demo: nobody was asked, and this answer is invented.': 'Das ist die Demo: Niemand wurde gefragt, und diese Antwort ist erfunden.',
     // the pages of the briefing profile
     'Systems': 'Systeme', 'Checks': 'Prüfungen', 'Services': 'Dienste', 'all running': 'alle laufen', 'nothing': 'nichts',
     'Backup older than 2 days': 'Backup älter als 2 Tage', 'last copy on the external disk is from Tuesday': 'die letzte Kopie auf der externen Platte ist von Dienstag',
@@ -1276,6 +1287,8 @@ export function buildState(now = Date.now(), opts = {}) {
     // Prio's second ranker (prio.py state): switched on in the demo (off by default in a Bridge), six runs a day
     prio: { haiku: { enabled: true, ready: true, model: 'haiku', budget_left: 6 }, fallback: 'none' },
     agents: empty ? { peers: [], convs: [] } : agentsState(now),
+    // the shared counts of the Bridges page (rounds.py state)
+    rounds: { on: true, unread: empty ? 0 : 2, rev: 1, polling: false, sending: [] },
     triage: empty ? { running: null, error: null, last: null, items: {} } : triageState(now),
     launch: launchState(LAUNCH_CONFIG, !!createMockJev),
     ticker: tickerState(TICKER_CONFIG, now),
@@ -1722,6 +1735,49 @@ function usageView(now, n = 7) {
     hosts: [{ host: 'my-laptop', ok: true, error: null, at: new Date(now - 4 * MIN).toISOString(), local: true },
       { host: 'my-server', ok: true, error: null, at: new Date(now - 9 * MIN).toISOString(), local: false },
       { host: 'my-workstation', ok: false, error: 'ssh: connect timed out', at: null, local: false }] }
+}
+
+// the Bridges page (GET /api/rounds): the directory and the rounds as skills/a2a/scripts/a2a_round.py prints them,
+// invented. Rounds: one half answered and unread, one that nobody can be sure of, one finished, one closed
+const BRIDGE_UNREAD = ['needs_you', 'answered', 'declined', 'canceled', 'failed', 'unclear']
+function bridgesDirectory(now) {
+  const at = min => new Date(now - min * MIN).toISOString()
+  const entry = (group, id, name, via, state, over = {}) => ({ key: `${via ?? 'direct'}/${id}`, id, group, name, owner: null, summary: '', environment: 'prod', can_ask: true,
+    routes: [{ key: `${via ?? 'direct'}/${id}`, via, kind: via ? 'broker' : 'peer', environment: 'prod' }],
+    state: { kind: 'card', at: null, checked_at: at(3), error: null, ...state }, ...over })
+  return { v: 1, at: at(3), warnings: [],
+    sources: [{ name: 'direct', ok: true, at: at(3), error: null }, { name: 'team', ok: true, at: at(3), error: null }, { name: 'instances', ok: true, at: at(3), error: null }],
+    entries: [
+      entry('own', 'studio', 'Studio', null, { kind: 'unreachable', at: at(65), error: 'timed out' }, { summary: 'Images, films and their sources' }),
+      entry('own', 'archive', 'Archive', null, { kind: 'no_address', checked_at: null }, { key: 'instance/archive', can_ask: false, routes: [], environment: null, summary: 'Closed projects' }),
+      entry('others', 'peer-a', 'Peer A', null, { at: at(3) }, { summary: 'Knows the release process' }),
+      entry('others', 'peer-b', 'Peer B', 'team', { at: at(3) }, { summary: 'Runs the test machines' }),
+      entry('others', 'peer-c', 'Peer C', 'team', { at: at(3) }),
+      entry('others', 'peer-d', 'Peer D', 'team', { kind: 'unknown', checked_at: null }, { environment: null, routes: [{ key: 'team/peer-d', via: 'team', kind: 'broker', environment: null }] }),
+      entry('others', 'peer-test', 'Peer Test', 'team', { at: at(3) }, { environment: 'test', routes: [{ key: 'team/peer-test', via: 'team', kind: 'broker', environment: 'test' }] }),
+    ] }
+}
+const bridgesPart = (e, over) => ({ key: e.routes[0].key, name: e.name, via: e.routes[0].via, environment: e.routes[0].environment, status: 'queued', state: null, task_id: null,
+  context_id: null, sent_at: null, in_progress_at: null, ended_at: null, read_at: null, answer: null, note: null, error: null, polls: 0, polled_at: null, next_poll_at: null, ...over })
+function bridgesRounds(now) {
+  const at = min => new Date(now - min * MIN).toISOString()
+  const by = id => bridgesDirectory(now).entries.find(e => e.id === id)
+  const part = (id, status, min, over = {}) => bridgesPart(by(id), { status, sent_at: at(min + 2), ...(BRIDGE_UNREAD.includes(status) && status !== 'needs_you' ? { ended_at: at(min) } : { next_poll_at: at(-5) }), ...over })
+  const answer = text => ({ answer: { text, truncated: false, untrusted: true } })
+  const note = (text, min) => ({ note: { text, at: at(min), untrusted: true } })
+  const round = (n, min, text, recipients, over = {}) => ({ v: 1, id: `r-00000000000000${n}`, created_at: at(min), closed_at: null, context_id: 'ctx-demo', text, recipients, ...over })
+  return [
+    round('01', 24, 'Which version of the release script do you run, and did the last release need a step by hand?', [
+      part('peer-a', 'answered', 12, answer('We run **version 3**.\n\n- The last release went through without a step by hand.\n- The notes are on https://example.org/notes')),
+      part('peer-b', 'in_progress', 20, { in_progress_at: at(20), ...note('Waiting for the owner to approve the answer', 20) }),
+      part('peer-c', 'declined', 18, note('Questions about releases are not open to you', 18)),
+    ]),
+    round('02', 95, 'Is the nightly test run green on your side?', [part('peer-b', 'unclear', 90, { read_at: at(80), error: { class: 'broken', text: 'the connection broke while the question was sent' } }),
+      part('peer-c', 'in_progress', 90, { in_progress_at: at(90), next_poll_at: null, error: { class: 'no_task_id', text: 'the other side gave no usable task id to read' } })]),
+    round('03', 60 * 26, 'Who keeps the list of the shared test accounts?', [part('peer-a', 'answered', 60 * 25, { read_at: at(60 * 24), ...answer('It stands in the wiki, page Test accounts.') })]),
+    round('04', 60 * 75, 'Do you still need the old export format?', [part('peer-b', 'answered', 60 * 74, { read_at: at(60 * 73), ...answer('No, since last month.') }),
+      part('peer-a', 'answered', 60 * 74, { read_at: at(60 * 73), ...answer('No.') })], { closed_at: at(60 * 73) }),
+  ]
 }
 
 // the A2A traffic tab (GET /api/a2a/traffic, /api/a2a/exchange): an invented journal of two peers, the shape
@@ -2196,6 +2252,30 @@ export function createMockTransport(opts = {}) {
   const now = () => Date.now()
   let state = buildState(now(), opts)
   let handlers = {}
+  let bridgeRounds = opts.empty ? [] : bridgesRounds(now())
+  const bridgeUnread = () => bridgeRounds.flatMap(r => r.recipients).filter(p => !p.read_at && BRIDGE_UNREAD.includes(p.status)).length
+  const bridgesTell = () => {
+    state.rounds = { ...state.rounds, unread: bridgeUnread(), rev: state.rounds.rev + 1 }
+    emit('rounds', state.rounds)
+  }
+  /** The verbs of the Bridges page: nothing leaves the demo, an invented answer comes after a moment */
+  const bridgesVerb = (verb, args) => {
+    const edit = (id, fn) => { bridgeRounds = bridgeRounds.map(r => (r.id === id ? fn(r) : r)) }
+    if (verb === 'round_ask' && !bridgeRounds.some(r => r.id === args.id)) {
+      const parts = args.to.map(k => bridgesDirectory(now()).entries.find(e => e.routes[0]?.key === k)).filter(Boolean)
+      const iso = () => new Date(now()).toISOString()
+      bridgeRounds = [{ v: 1, id: args.id, created_at: iso(), closed_at: null, context_id: 'ctx-demo', text: args.text,
+        recipients: parts.map(e => bridgesPart(e, { status: 'sending', sent_at: iso() })) }, ...bridgeRounds]
+      wait(() => { edit(args.id, r => ({ ...r, recipients: r.recipients.map(p => ({ ...p, status: 'in_progress', in_progress_at: iso(), next_poll_at: iso() })) })); bridgesTell() }, 1500)
+      wait(() => { edit(args.id, r => ({ ...r, recipients: r.recipients.map((p, i) => (i || r.closed_at ? p : { ...p, status: 'answered', ended_at: iso(), next_poll_at: null,
+        answer: { text: 'This is the demo: nobody was asked, and this answer is invented.', truncated: false, untrusted: true } })) })); bridgesTell() }, 5000)
+    }
+    const at = new Date(now()).toISOString()
+    if (verb === 'round_read') edit(args.id, r => ({ ...r, recipients: r.recipients.map(p => (BRIDGE_UNREAD.includes(p.status) ? { ...p, read_at: p.read_at ?? at } : p)) }))
+    if (verb === 'round_close') for (const id of args.ids) edit(id, r => ({ ...r, closed_at: r.closed_at ?? at }))
+    bridgesTell()
+    return { ...(verb === 'round_ask' ? { round: args.id } : {}), ...(verb === 'round_poll' ? { started: true } : {}) }
+  }
   const mockMutes = [{ id: '20261008-0900-board-radar-0a1b', source: 'board-radar', scope: 'family', key_prefix: 'radar:stale:' }]   // invented, for the noise card
   let seq = state.model.seq
   let mockOrganize = null   // the demo's current organize proposal
@@ -2573,7 +2653,7 @@ export function createMockTransport(opts = {}) {
             // the areas an inbox item can be given (workplace.workspaces), as the rows of the demo name them
             areas: ['Demo', 'Docs', 'Ops'],
             // the A2A traffic tab behind More, with the invented journal of a2aTraffic
-            a2a_traffic: true } })
+            a2a_traffic: true, bridges: true } })
       }
       if (url.pathname === '/api/state') return ok(state)
       if (url.pathname === '/api/inbox') return ok(inboxDetail(url.searchParams.get('id'), state))
@@ -2678,6 +2758,10 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/history') return ok({ ok: true, entries: history })
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
+      // the Bridges page: the invented directory and rounds, as rounds.py gives them
+      if (url.pathname === '/api/rounds') return ok({ ok: true, rounds: bridgeRounds, unread: bridgeUnread(), next_due_at: null, unreadable: [], more: 0,
+        directory: opts.empty ? { v: 1, at: null, warnings: [], entries: [], sources: [] } : bridgesDirectory(now()), error: null, sending: [], refused: [],
+        polling: false, asking: false, rev: state.rounds.rev })
       // the A2A traffic tab: an invented journal (a2aTraffic), the shape skills/a2a/scripts/a2a_journal.py prints
       if (url.pathname === '/api/a2a/traffic') return ok({ ok: true, ...a2aTraffic(now(), url.searchParams.get('peer') || '') })
       if (url.pathname === '/api/a2a/log') return ok({ ok: true, log: a2aLog(now(), url.searchParams) })
@@ -2826,6 +2910,7 @@ export function createMockTransport(opts = {}) {
         const result = { ok: true, verb, note: MOCK_NOTES[verb] ?? `Mock: ${verb} ${keys.join(', ') || args.tab_ref || ''}`.trim(), steps: [], settled: [],
           reload: 'none', jump: null, relay: null, confirm: null }
         if (verb === 'approve_all' && !args.confirm) return ok({ ...result, note: '', confirm: { count: keys.length } })
+        if (verb.startsWith('round_')) return ok({ ...result, note: '', ...bridgesVerb(verb, args) })
         // "What bothers you here?": the window says itself that it was noted, the demo keeps no proposal
         if (verb === 'explain_note') return ok({ ...result, note: '' })
         // the read marks (seen.py): read, unread, focus and a revisit (later with revisit) live in the page's state only

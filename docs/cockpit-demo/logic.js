@@ -5370,3 +5370,77 @@ export function machineTree(catalog) {
   const top = all.filter(p => !p.under || !byId.has(p.under))
   return top.flatMap(p => [p, ...all.filter(x => x.under === p.id && x !== p).map(x => ({ ...x, parentTitle: p.title }))])
 }
+
+// ---------------------------------------------------------------- the Bridges page (views/bridges.js)
+
+export const ROUND_TEXT_MAX = 4000      // what a2a_round.py takes, as MAX_RECIPIENTS
+export const ROUND_MAX = 10
+const ROUND_ID = /^r-[0-9a-f]{16}$/
+const ROUND_KEY = /^(?!instances?\/)[a-z0-9][a-z0-9-]{0,31}\/[a-z0-9][a-z0-9-]{0,63}$/
+const NO_DRAFT = { text: '', to: [], id: null, sent: false, why: null }
+
+/** A new round id: made here, so that the same press, tab or reload names the same round */
+export function roundId() {
+  return `r-${[...crypto.getRandomValues(new Uint8Array(8))].map(n => n.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** The question being written, as the browser kept it: checked, whatever stands there. A
+ *  `why` is kept where the question may have gone out, so that neither a reload nor a new server opens the box */
+export function roundDraftOf(raw) {
+  let v = null
+  try { v = JSON.parse(raw ?? 'null') } catch { /* not ours */ }
+  if (!v || typeof v !== 'object') return { ...NO_DRAFT }
+  const id = typeof v.id === 'string' && ROUND_ID.test(v.id) ? v.id : null
+  return { ...NO_DRAFT, text: typeof v.text === 'string' ? v.text.slice(0, ROUND_TEXT_MAX) : '',
+    to: Array.isArray(v.to) ? [...new Set(v.to.filter(k => typeof k === 'string' && ROUND_KEY.test(k)))].slice(0, ROUND_MAX) : [],
+    id, sent: !!id && v.sent === true,
+    why: id && v.why?.maybe_out === true && /^[a-z_]{1,40}$/.test(v.why.code) ? { code: v.why.code, message: '', maybe_out: true, ...(v.why.looked === true ? { looked: true } : {}) } : null }
+}
+
+/** Whether the draft may not change: it is on its way, or nobody knows whether it went out */
+export const roundHeld = d => !!d?.sent || !!d?.why?.maybe_out
+
+/** An edit of the draft. Another text or other recipients are another question: it lets go of the id, so that a retry
+ *  of the same one, and only that, goes out under the same */
+export function roundEdit(d, patch) {
+  if (roundHeld(d)) return d
+  const next = { ...d, ...patch }
+  const same = next.text === d.text && next.to.length === d.to.length && next.to.every(k => d.to.includes(k))
+  return same ? next : { ...next, id: null, why: null }
+}
+
+/** The person looked and writes anew: text and recipients stay, the id goes */
+export const roundAnew = d => ({ ...NO_DRAFT, text: d.text, to: d.to })
+
+/** The draft after GET /api/rounds: done once its round is there, held while it goes out, free again after a refusal.
+ *  Sent and nowhere to be found (the server went away in between) proves nothing: that is `lost`, and it stays held */
+export function roundAfter(d, data) {
+  if (!d?.id || !data || data.error) return d
+  if ((data.rounds ?? []).some(r => r.id === d.id)) return { ...NO_DRAFT }
+  if ((data.sending ?? []).includes(d.id)) return { ...d, sent: true, why: null }
+  const no = (data.refused ?? []).find(r => r.id === d.id)
+  if (no) return { ...d, sent: false, id: no.code === 'id_taken' ? null : d.id, why: { code: no.code, message: no.message, maybe_out: !!no.maybe_out,
+    ...(d.why?.looked && d.why.code === no.code ? { looked: true } : {}) } }
+  return d.sent ? roundLost(d) : d
+}
+
+/** Nobody can tell whether it went out */
+export const roundLost = d => ({ ...d, sent: false, why: { code: 'lost', message: '', maybe_out: true } })
+
+/** The recipients behind the chosen keys, from the directory alone: what it does not list or cannot ask is left out,
+ *  so an agent session of this machine can never be one */
+export function roundParts(directory, keys) {
+  const by = new Map((directory?.entries ?? []).filter(e => e.can_ask && e.routes?.length).map(e => [e.routes[0].key, e]))
+  return (keys ?? []).filter(k => by.has(k)).map(k => {
+    const e = by.get(k)
+    return { key: k, name: e.name || e.id, via: e.routes[0].via ?? null, environment: e.routes[0].environment ?? e.environment ?? null }
+  })
+}
+
+const ROUND_WAITS = new Set(['queued', 'sending', 'sent', 'in_progress', 'needs_you'])
+export const roundPartOpen = p => ROUND_WAITS.has(p.status)
+/** Whether nobody looked at it yet, as a2a_round.py counts it */
+export const roundPartNew = p => !p.read_at && ['answered', 'declined', 'canceled', 'failed', 'unclear', 'needs_you'].includes(p.status)
+/** Whether nothing in the round wants the person any more (rounds.py is_over): what came back was looked at, and
+ *  nobody is waited for */
+export const roundOver = r => !(r.recipients ?? []).some(p => roundPartNew(p) || (roundPartOpen(p) && !r.closed_at))

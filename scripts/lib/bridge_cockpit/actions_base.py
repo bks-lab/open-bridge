@@ -226,6 +226,11 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "a2a_poll": {"conv": ("agent_conv", True)},
     "a2a_follow_up": {"peer": ("peer", True), "task": ("a2a_task", True)},
     "a2a_forget": {"conv": ("agent_conv", True)},
+    # the Bridges page (rounds.py): one question to several, read again now, seen, closed; id made by the page
+    "round_ask": {"id": ("round_id", True), "to": ("round_keys", True), "text": ("long_text", True)},
+    "round_poll": {"id": ("round_id", False)},
+    "round_read": {"id": ("round_id", True), "to": ("round_key", False)},
+    "round_close": {"ids": ("round_ids", True)},
     # last_updated and drop: an undo that leaves no trace, the task's date as it was and the notes of the step gone
     "task_reopen": {"slug": ("slug", True), "as": ("restore_as", False), "note": ("text", False), "last_updated": ("day", False),
                     "drop": ("notes", False)},
@@ -336,7 +341,8 @@ LOCAL_VERBS = frozenset({"person_settings", "ask_engine", "pin", "hide", "home_t
                          "tour_done", "tour_reset", "explain_note", "flow_themes_run", "flow_theme_move", "flow_theme_new",
                          "flow_theme_rename", "flow_activity_summary", "flow_instruct", "files_ask", "timeline_ask", "tab_keys",
                          "tab_new", "workspace_new", "workspace_close", "workspace_switch", "workspace_active", "workspaces_enabled",
-                         "view_switch", "features_save", "features_preset", "features_reset", "features_restart"})
+                         "view_switch", "features_save", "features_preset", "features_reset", "features_restart",
+                         "round_ask", "round_poll", "round_read", "round_close"})
 # the layout snapshot writes nothing of the Bridge: one at a time on a lock of its own, never the write lock
 LAYOUT_VERBS = frozenset({"snapshot"})
 # saving the layout is cmux's own feature; steering a tab goes through the terminal driver and needs its verb

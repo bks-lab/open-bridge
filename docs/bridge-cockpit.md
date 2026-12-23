@@ -1,7 +1,7 @@
 ---
 summary: "The Bridge cockpit, a local web page that watches and steers the whole Bridge: switch it on in bridge-config.yaml (cockpit:), open it with /cockpit or scripts/bridge-cockpit.py, decide rows, steer agent tabs and ask Claude or Codex from the browser. Covers the three columns, the Files tab, the news ticker, the status pages and their folders, the task check, the GitHub filters, a page's search over every day before with Ask AI, the keyboard, the safety model, the Setup page, the relay mod cockpit-relay, the files under .bridge/cockpit/, how to build the briefing profile it shows, and what to do when something is off."
 type: guide
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - bridge-cockpit-dev.md
   - briefings.md
@@ -309,7 +309,8 @@ come Sessions (only without Work through: with it, Running now lists the
 sessions, see below), Background jobs (unless the profile places it under a page,
 see Sub pages), A2A connections (only with the classic chat: with
 `chat_layout: workspaces` the agents are an area of the Chat, see [The chat as
-cmux](#the-chat-as-cmux)), A2A traffic (where the Bridge declares a peer, runs an agent
+cmux](#the-chat-as-cmux)), Bridges (where the Bridge knows a peer, a broker or another
+Bridge, see [Bridges](#bridges)), A2A traffic (where the Bridge declares a peer, runs an agent
 or already has a journal, see [A2A traffic](#a2a-traffic)), Check tasks (only without Work through: with it, the
 check is a row under Not now, see [Today](#today-the-briefing), Checking and closing tasks), Jev and every profile page with `group: more`. While the bar is wide enough every tab stands in it; when
 they would overflow, that second group folds, from the last tab forward,
@@ -3798,6 +3799,51 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
 
+### Bridges
+
+The tab Bridges (`@bridges`, behind More) shows who this Bridge can ask, sends one question to
+one or several of them, and collects what comes back. It asks and reads only through
+`skills/a2a/scripts/a2a_round.py` ([its commands and files](../skills/a2a/references/rounds.md)),
+so a round started in a terminal stands here too. The tab stands where `infra/a2a-peers/`,
+`infra/a2a-brokers/`, `cockpit.a2a_sources` or `infra/instances/` name somebody
+(`config.bridges`); it carries the number of unread answers.
+`?page=bridges` opens it, `&round=<id>` with one round open, also through the login.
+
+- **Who is there**: your own Bridges and others, each with the way to it (direct, or through
+  which broker) and what was last seen of it and when. A card that was read is not a promise
+  that somebody is there now, so the page never says "online"; for a peer behind a broker the
+  time is that of the broker's answer. Test systems are hidden behind "Show n test systems" and
+  never chosen beforehand. A Bridge without an A2A address is listed and cannot be chosen.
+- **This machine**: the agent sessions here with their state, only to look at. A question goes to
+  Bridges, never to a session.
+- **The question**: up to 4000 characters to at most ten recipients. With one that can be asked
+  the page asks that one, without anything to tick. "Review and send" opens the dialog with every
+  recipient, its way and environment, and the whole text; only the button in it sends. The draft
+  is kept in the browser with an id of its own, the same in every tab, so a double press, a second
+  tab, a reload or a lost answer sends once.
+- **Not sent, or perhaps sent**: a refusal says that nothing went out and why (at 50 rounds with
+  somebody still to answer a new one is refused; answered rounds do not count). When nobody can
+  tell whether the question left, also because the cockpit went away before it answered, the box
+  stays closed, over a reload and a restart too. "Look whether it is there" only reads. Is there
+  no round, the dialog offers the same question under the same id, which never goes out twice; a
+  new question is written only after a warning that it may be a second one.
+- **After sending** the page goes to the new round, says so and puts the keyboard focus on it.
+- **Rounds**: what still waits or is unread on top, the finished ones folded. Opening a round
+  marks it as read, everywhere; one a link opened in a background tab only once that tab is shown.
+  At most 100 that still want something are listed, the page says how many more there are.
+  "Unclear" can still clear up within 24 hours. A peer that named no task id cannot be asked again, and the page says so instead of waiting. Closing a round that
+  still waits takes a second press. What the other side wrote is a quote: text without active
+  links, marked as unchecked, and no model gets it.
+
+The server reads what is due by itself (`next_due_at` of the client), one loop however many pages
+are open. A round over a broker is read only while the Bridges page is on screen in some browser
+tab, because reading marks the answer as seen there; until then such a round waits, and so does a
+round that mixes both ways. Stopping the cockpit ends such a read, never a question on its way: its
+client goes on to the last recipient. `GET /api/rounds` returns the directory and the rounds (`fresh=1` asks
+every source again, `n` finished rounds, `round` one that comes along whatever its age); the verbs are
+`round_ask`, `round_poll`, `round_read` and `round_close`, the event is `rounds`
+(`scripts/lib/bridge_cockpit/rounds.py`). A person on a workspace sees none of it.
+
 ### A2A traffic
 
 The tab A2A traffic (`@a2a-traffic`, behind More) draws this Bridge's A2A journal
@@ -4275,7 +4321,7 @@ nothing a stranger could trigger:
 - the server collects with `--no-save`: the page never moves the "since last
   time" baseline of your text briefing;
 - every POST except `/api/reload` and `/api/presence` (whether a page is
-  visible, sent on every tab switch) leaves one line in `.bridge/cockpit/audit.log`,
+  visible, sent on every tab switch, and whether it shows Bridges) leaves one line in `.bridge/cockpit/audit.log`,
   never a text and never the key: a write action through `/api/action` (time,
   verb, rows, exit codes), a question through `/api/ask` (`ask`, kind, `via`,
   relay or conversation id, character count), `/api/route` (`route`, number of

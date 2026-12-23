@@ -28,6 +28,7 @@ from . import describe as dsc
 from . import features as ft
 from . import instruct as ins
 from . import organize as og
+from . import rounds as rds
 from . import themes as thm
 from .card_fields import validate_brief
 from .config import TARGETS
@@ -71,6 +72,8 @@ PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "peer": (AGENT_PEER_RE, "not a peer id"),
     "a2a_task": (A2A_TASK_RE, "not a task id"),
     "agent_conv": (AGENT_CONV_RE, "not a conversation id"),
+    "round_id": (rds.ID_RE, "not a round id"),
+    "round_key": (rds.KEY_RE, "not a recipient"),
     "slug": (SLUG_RE, "not a task slug"),
     "session_id": (SESSION_ID_RE, "not a session id"),
     "run_id": (RUN_ID_RE, "not a workflow run id"),
@@ -284,6 +287,22 @@ def _notes(actions: "Actions", value: Any, name: str, today: dt.date) -> list[st
     return out
 
 
+def _round_keys(actions: "Actions", value: Any, name: str, today: dt.date) -> list[str]:
+    if not isinstance(value, list) or not 1 <= len(value) <= rds.MAX_RECIPIENTS:
+        raise bad_arg(name, f"must be a list of 1 to {rds.MAX_RECIPIENTS} recipients")
+    if not all(isinstance(k, str) and rds.KEY_RE.fullmatch(k) for k in value):
+        raise bad_arg(name, "not a recipient")
+    if len(set(value)) != len(value):
+        raise bad_arg(name, "a recipient is named twice")
+    return list(value)
+
+
+def _round_ids(actions: "Actions", value: Any, name: str, today: dt.date) -> list[str]:
+    if not isinstance(value, list) or not 1 <= len(value) <= 50 or not all(isinstance(i, str) and rds.ID_RE.fullmatch(i) for i in value):
+        raise bad_arg(name, "must be a list of 1 to 50 round ids")
+    return list(dict.fromkeys(value))
+
+
 SPECIAL_KINDS: dict[str, Callable[["Actions", Any, str, dt.date], Any]] = {
     "notes": _notes,
     "keys": _keys,
@@ -298,6 +317,8 @@ SPECIAL_KINDS: dict[str, Callable[["Actions", Any, str, dt.date], Any]] = {
     "text": lambda actions, value, name, today: check_text(value, name, 2000),
     "term_steps": lambda actions, value, name, today: check_term_steps(value, name),
     # what the chat box takes (ASK_MAX on the page): a chat handed to a tab is not cut
+    "round_keys": _round_keys,
+    "round_ids": _round_ids,
     "long_text": lambda actions, value, name, today: check_text(value, name, 4000),
     "bool": _bool,
     "team": _team,

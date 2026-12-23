@@ -706,6 +706,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge_cockpit/prio.py",                 # Prio's read-in rows and its second ranker, Haiku
     "scripts/tests/test_bridge_cockpit_prio.py",
     "scripts/lib/bridge_cockpit/a2a_traffic.py",          # the A2A traffic tab: the journal query of skills/a2a
+    "scripts/lib/bridge_cockpit/rounds.py",               # the Bridges page: one question to several, a2a_round.py of skills/a2a
     "scripts/lib/bridge_cockpit/activity.py",             # Work through: the Activity of a point, its documents, attach
     "scripts/tests/test_bridge_cockpit_activity.py",
     "scripts/lib/bridge_cockpit/checkin.py",              # Work through: the Bridge looks before a check-in
@@ -776,6 +777,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/components.js",
     "scripts/web/views/agents.js",
     "scripts/web/views/a2a.js",
+    "scripts/web/views/bridges.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",
@@ -843,6 +845,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-chat.js",               # the chat's area switch texts, taken in by text.js
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
     "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
+    "scripts/web/text-bridges.js",            # the Bridges page's texts, taken in by text.js
     "scripts/web/text-checkoff.js",           # the check-off block's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
@@ -854,6 +857,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/checkoff.css",               # the check-off block's rules, loaded right after taskboard.css
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
     "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
+    "scripts/web/bridges.css",                # the Bridges page's rules, all under .brg
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
     "scripts/web/favicon.ico",                # the cockpit's icon, for tabs, bookmarks and favourites
     "scripts/web/apple-touch-icon.png",
@@ -874,6 +878,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_aria.test.mjs",
     "scripts/tests/bridge_cockpit_draft_cards.test.mjs",
     "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
+    "scripts/tests/bridge_cockpit_rounds.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
@@ -914,6 +919,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_archive_autorun.py",
     "scripts/build-cockpit-demo.py",
     "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
+    "scripts/tests/test_bridge_cockpit_rounds.py",
     "scripts/tests/test_a2a_brokers_schema.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",

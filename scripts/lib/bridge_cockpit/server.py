@@ -42,6 +42,7 @@ from typing import Any, Callable
 
 from . import VERSION
 from . import a2a_traffic
+from . import rounds as rds
 from . import activity as act
 from . import card as cd
 from . import details
@@ -65,6 +66,7 @@ from .graph import Graph
 from .config import WORK_VIEWS, WebConfig, flow_defaults, load_web_config
 from .relay import Relay, default_key_dir, load_key
 from .agents import Agents
+from .rounds import Rounds
 from .bridges import Bridges
 from .triage import Triage
 from .checkin import Looker
@@ -106,9 +108,11 @@ STATIC_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,200}\Z")
 # query switches the page reads itself (scripts/web/app.js, mock.js); the token exchange keeps them
 VIEW_PARAMS = ("mock", "lang", "offline", "empty", "auth")
 VIEW_VALUE_RE = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
-# the A2A traffic tab's deep links (views/a2a.js): ?view= one of its views, ?sel= an exchange as direction:id
+# the deep links of the A2A pages. The A2A traffic tab (views/a2a.js): ?view= one of its views, ?sel= an exchange as direction:id
 A2A_LINK_RES = {"view": re.compile(r"^(?:overview|log|health)\Z"),
-                "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")}
+                "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z"),
+                # the Bridges page (views/bridges.js): ?page=bridges, with &round= one round open
+                "page": re.compile(r"^bridges\Z"), "round": re.compile(r"^r-[0-9a-f]{16}\Z")}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".ico": "image/x-icon"}
@@ -188,6 +192,7 @@ class SSEClient:
         self.cut = cut
         self.id = secrets.token_hex(8)   # sent in `hello`; the page names itself with it on /api/presence
         self.visible = True              # a page in a background browser tab says so and stops counting
+        self.page: str | None = None     # the page of the cockpit it shows, where the page said so (rounds.py)
 
 
 class SSEHub:
@@ -209,15 +214,21 @@ class SSEHub:
         with self.lock:
             return sum(1 for c in self.clients if c.visible or not visible_only)
 
-    def set_visible(self, client_id: str, visible: bool, viewer: str | None = None) -> bool | None:
-        """Flags one page as shown or hidden; True when it just came back, None when no such page is open.
-        A person reaches their own pages only."""
+    def shows(self, page: str) -> bool:
+        """Whether a visible page of the owner shows this page of the cockpit"""
+        with self.lock:
+            return any(c.visible and c.viewer is None and c.page == page for c in self.clients)
+
+    def set_visible(self, client_id: str, visible: bool, viewer: str | None = None, page: str | None = None) -> bool | None:
+        """Flags one page as shown or hidden, and which page of the cockpit it shows; True when it just came back, None
+        when no such page is open. A person reaches their own pages only."""
         with self.lock:
             client = next((c for c in self.clients if c.id == client_id and (viewer is None or c.viewer == viewer)), None)
             if client is None:
                 return None
             back = visible and not client.visible
             client.visible = visible
+            client.page = page or client.page
             return back
 
     def to_viewer(self, viewer: str, event: str, payload: Any) -> None:
@@ -304,6 +315,7 @@ class App:
         self.quick = Quick(self, claude=self.runner.claude)
         self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
+        self.rounds = Rounds(self)                        # the Bridges page and its one read loop (rounds.py)
         self.bridges = Bridges(self.root)
         self.triage = Triage(self)
         self.describe = Describer(self)                # each item's brief, written and kept (describe.py)
@@ -664,7 +676,7 @@ class App:
                 "driver": {"caps": self.driver_caps()}, "home": self.store.home(),
                 # Settings, On this machine, Terminal: the drivers, this machine's choice, the one in effect
                 "terminal": self.terminal_state(),
-                "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
+                "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "rounds": self.rounds.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
                 # Prio's second ranker: whether Haiku can read in, its runs left today, the fallback (prio.py)
                 "prio": prio.state(self),
                 "launch": self.launch_model.state(), "ticker": self.ticker.state(), "guide": self.guide.state(),
@@ -1094,6 +1106,7 @@ class App:
         self.checkin.start_auto()      # the look before a check-in, only with cockpit.flow.checkin on
         self.history.backfill(self.root, self.state_dir / "audit.log")   # closes from before the history
         loops = [(self.collector.worker, "collect"), (self.watcher.loop, "watch"), (self.ticker.loop, "ticker-loop")]
+        loops += [] if self.cfg.served else [(self.rounds.loop, "rounds")]
         loops += [(self.work_sync.loop, "work-sync")] if self.work_sync else [(self.tabs.loop, "tabs")]
         for target, name in loops:
             thread = threading.Thread(target=target, name=f"bridge-cockpit-{name}", daemon=True)
@@ -1107,6 +1120,7 @@ class App:
         self.collector.shutdown()
         self.tabs.shutdown()
         self.watcher.shutdown()
+        self.rounds.shutdown()
         # what still runs for the page (a quick answer, a triage, a review) ends with it (review C9)
         self.runner.terminate_all()
 
@@ -1467,7 +1481,9 @@ class Handler(BaseHTTPRequestHandler):
                                             "area_aliases": dict(getattr(cfg, "area_aliases", ())),
                                             "area_tags": {k: list(v) for k, v in getattr(cfg, "area_tags", ())}, "clicks": bool(getattr(cfg, "usage_clicks", True)),
                                             # the A2A traffic tab stands behind More where there is traffic to show
-                                            "a2a_traffic": a2a_traffic.available(app.root)}})
+                                            "a2a_traffic": a2a_traffic.available(app.root, cfg.a2a_sources),
+                                            # the Bridges page: where there is a peer, a broker or another Bridge
+                                            "bridges": app.rounds.on()}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":
@@ -1494,6 +1510,11 @@ class Handler(BaseHTTPRequestHandler):
             # fresh=1 is the page's "check again": every card is fetched, also one inside its CARD_TTL
             app.agents.refresh_cards(force=one("fresh") == "1")
             self.send_json(200, {"ok": True, **app.agents.state()})
+        elif path == "/api/rounds":
+            # the Bridges page: the rounds and who can be asked (rounds.py); fresh=1 asks every source and card again
+            # n: how many of the finished ones; round: one that comes along whatever its age (a direct link)
+            many = min(int(one("n")), rds.PAGE_ROUNDS_MAX) if re.fullmatch(r"[0-9]{1,6}", one("n")) else rds.PAGE_ROUNDS
+            self.send_json(200, {"ok": True, **app.scrub_tree(app.rounds.view(one("fresh") == "1", many, one("round")))})
         elif path == "/api/a2a/traffic":
             # the A2A traffic tab: the Overview and Health of this Bridge's A2A journal, exactly what
             # `skills/a2a/scripts/a2a_journal.py list --json` and `health --json` print; read only (a2a_traffic.py)
@@ -2007,12 +2028,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_error_json(error.code, error.message, error.field, status=error.status)
             elif path == "/api/presence":
                 for name in body:
-                    if name not in ("client", "visible"):
+                    if name not in ("client", "visible", "page"):
                         raise ActionError(400, "invalid_argument", "unknown field", str(name)[:40])
-                visible = body.get("visible")
+                visible, shown = body.get("visible"), body.get("page")
+                if "page" in body and (not isinstance(shown, str) or not SEEN_PAGE_RE.match(shown)):
+                    raise ActionError(400, "invalid_argument", "page must be a page id", "page")
                 if not isinstance(visible, bool):
                     raise ActionError(400, "invalid_argument", "visible must be true or false", "visible")
-                back = app.hub.set_visible(str(body.get("client") or "")[:40], visible, viewer=person)
+                back = app.hub.set_visible(str(body.get("client") or "")[:40], visible, viewer=person, page=shown)
                 if back is None:
                     raise ActionError(404, "not_found", "no such page is connected", "client")
                 if back:

@@ -15,6 +15,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .rounds import has_entry
+
 LIBRARY = Path(__file__).resolve().parents[3] / "skills" / "a2a" / "scripts" / "a2a_journal.py"
 DEFAULT_HOURS = 48
 MAX_HOURS = 24 * 400
@@ -47,11 +49,11 @@ def library():
     return _lib
 
 
-def available(root: Path) -> bool:
-    """Whether the tab has something to show: a peer declared, an agent instance, or a journal already there."""
+def available(root: Path, sources: tuple = ()) -> bool:
+    """Whether the tab has something to show: a peer or a broker declared, a source of cockpit.a2a_sources, an agent
+    instance, or a journal already there."""
     try:
-        peers = root / "infra" / "a2a-peers"
-        if peers.is_dir() and any(not f.name.startswith("_") for f in peers.glob("*.yaml")):
+        if sources or has_entry(root / "infra" / "a2a-peers") or has_entry(root / "infra" / "a2a-brokers"):
             return True
         agents = root / "agents"
         if agents.is_dir() and any((d / "agent.yaml").is_file() for d in agents.iterdir() if not d.name.startswith("_")):
