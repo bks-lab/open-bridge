@@ -2692,6 +2692,12 @@ export function workPageOf(pages) {
   return (pages ?? []).find(p => p?.group === 'work') ?? null
 }
 
+/** Whether Jev is a view of the work tab: the work page asks for its order and the tab stands in the bar
+ *  (cockpit.work_tab). Else Jev has a tab of its own and every way to it leads there */
+export function jevInWork(s) {
+  return s?.work?.tab !== false && workPageOf(s?.model?.pages)?.jev === true
+}
+
 /** The views on offer: what is due (the four blocks) always, by source where a work page exists, by Jev where
  *  that page asks for an order and Jev is switched on and has its key, the files (one task at a time,
  *  views/dossier.js) always, and Work through (views/flow.js) last while cockpit.flow.enabled is on (`flow`): extra
@@ -2879,13 +2885,14 @@ export function workKinds(sections, kinds) {
 /** Where the task check stands when inbox and tasks share a page: that page and the label of its tasks
  *  section ({page, label}), else null and the check keeps a tab of its own. `views`, the views of the work tab
  *  on offer (workViewsIn): the work page is the check's place only while By source (`area`) is among them; where
- *  Work through (`flow`) is among them, no page is (round 6 c: the check stands in Work through, checkInFlow) */
-export function reviewHome(pages, kinds, views = null) {
+ *  Work through (`flow`) is among them, no page is (round 6 c: the check stands in Work through, checkInFlow).
+ *  `tab` false: the work tab is out of the bar (cockpit.work_tab), so the work page holds no check either */
+export function reviewHome(pages, kinds, views = null, tab = true) {
   if (Array.isArray(views) && views.includes('flow')) return null
   for (const p of pages ?? []) {
     const tasks = (p.sections ?? []).find(sec => sec.kind === 'tasks')
     if (!tasks || !workKinds(p.sections, kinds).length) continue
-    return p.group === 'work' && Array.isArray(views) && !views.includes('area') ? null : { page: p.id, label: workLabel(tasks, kinds) }
+    return p.group === 'work' && (!tab || (Array.isArray(views) && !views.includes('area'))) ? null : { page: p.id, label: workLabel(tasks, kinds) }
   }
   return null
 }

@@ -159,3 +159,23 @@ test('without the work tab in the bar the page of the block stands in its place,
   assert.ok(!off.includes('briefing') && off.includes('@files') && off.includes('@sessions'))
   assert.equal(off.filter(x => x === 'block').length, 1)
 })
+
+test('without the work tab the task check and Jev have their tabs, also where the work page would hold them', () => {
+  const work = { id: 'work', title: 'work', group: 'work', jev: true, sections: [{ id: 'inbox', kind: 'inbox', items: [{ inbox: 'i' }], total: 1 }, { id: 'tasks', kind: 'tasks', items: [{ task: 't' }], total: 1 }] }
+  const s = tab => cockpitState(undefined, { model: { pages: [work] }, tabs: { tabs: [] }, sessions: { runs: [] }, jev: { enabled: true, ready: true }, work: { view: 'due', flow: { enabled: false }, ...tab } })
+  const on = views.nav.pageOrder(s({})), off = views.nav.pageOrder(s({ tab: false }))
+  assert.ok(!on.includes('@check') && !on.includes('@jev'))
+  assert.ok(off.includes('@check') && off.includes('@jev'))
+  assert.equal(logic.jevInWork(s({})), true)
+  assert.equal(logic.jevInWork(s({ tab: false })), false, 'a way to Jev opens its own tab, not a view of a tab nobody sees')
+  assert.equal(views.nav.reviewHomeOf(s({ tab: false })), null)
+})
+
+test('the hint says a suggestion stands on every point only where that is so', () => {
+  const t = text.T().checkoff
+  assert.ok(block(rows(2)).el.text().includes(t.hint))
+  const some = block([row(1), row(2, { check: null })]).el.text()
+  assert.ok(some.includes(t.hintSome) && !some.includes(t.hint))
+  const none = block([row(1, { check: null })]).el.text()
+  assert.ok(none.includes(t.hintNone) && !none.includes(t.hintSome))
+})

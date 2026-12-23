@@ -12,6 +12,8 @@ here, so a kind added later lands in one art everywhere.
 """
 from __future__ import annotations
 
+import datetime as dt
+
 #: verb -> the state it leaves the item in. A `reopen` after any of them takes the end back.
 TERMINAL = {"close": "done", "executed": "done", "reject": "dropped", "drop": "dropped"}
 
@@ -24,3 +26,17 @@ ART_OF_KIND = {"decision": "ask", "question": "ask", "draft": "ask",
 def art_of_kind(kind) -> str:
     """The art of an inbox kind; an unknown or missing kind is an ask."""
     return ART_OF_KIND.get(str(kind or ""), "ask")
+
+
+def verdict_only(item, now=None) -> bool:
+    """Does the item wait for a yes or a no, so that "done" says nothing? Its sender offers approve and reject and
+    no close (an answer another Bridge waits for, scripts/inbox-approve.py): a close there would count as a no
+    nobody said. Once it has expired nobody waits for it any more. `item`: a mapping with `actions`, `expires_at`."""
+    actions = item.get("actions")
+    if not isinstance(actions, (list, tuple)) or not {"approve", "reject"} <= set(actions) or "close" in actions:
+        return False
+    try:
+        until = dt.datetime.fromisoformat(str(item.get("expires_at") or ""))
+    except ValueError:
+        return True
+    return until.astimezone() > (now or dt.datetime.now()).astimezone()

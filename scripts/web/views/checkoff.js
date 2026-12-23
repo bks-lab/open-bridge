@@ -180,13 +180,14 @@ export function CheckOff({ items, page, section, s, c }) {
   if (record) return html`<${Record} record=${record} s=${s} c=${c} onBack=${() => setRecord(null)} />`
   const out = points.filter(p => state.skip.includes(p.id)).length
   const none = points.length - out - picks.length
+  const suggested = points.filter(p => p.suggest).length
   const sum = [coSum(points, picks).map(x => `${x.n} × ${x.label}`).join(', '), out ? t.left(out) : '', none ? t.open(none) : ''].filter(Boolean).join(', ')
   return html`<div class="co">
     ${last ? html`<p class="co-last" role="status"><strong>${t.booked(last.n)}</strong>
       ${last.failed ? html`<span class="co-failed">${t.failed(last.failed)}</span>` : null}
       ${last.undo.length ? html`<${Btn} size="xs" onClick=${async () => { const u = last.undo; setLast(null); await c.checkoffUndo(u); setGone([]) }}>${t.undo}<//>` : null}
       ${last.said?.length ? html`<span class="co-said">${t.understood}: ${last.said.join(' ')}</span>` : null}</p>` : null}
-    ${points.length ? html`<p class="muted">${t.hint}</p>
+    ${points.length ? html`<p class="muted">${suggested === points.length ? t.hint : suggested ? t.hintSome : t.hintNone}</p>
       <ol class="co-list">${points.map((p, i) => html`<${Point} key=${p.id} p=${p} n=${i + 1} s=${s} c=${c} state=${state} open=${open.includes(p.id)} busy=${!!run}
         onOpen=${() => setOpen(flip(open, p.id))} onRecord=${() => setRecord(p.record)}
         onAnswer=${id => keep(cur => ({ ...cur, answers: { ...cur.answers, [p.id]: id }, texts: { ...cur.texts, [p.id]: '' } }))}

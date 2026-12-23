@@ -1096,7 +1096,7 @@ test('jev is optional: the page loads without scripts/web/jev/, no tab, no call,
   const comp = readComponents()
   assert.doesNotMatch(comp, /^import[^\n]*jev\//m)                                  // never a static import
   assert.match(comp, /useJevPage\(!!\(s\.jev\?\.enabled && s\.jev\?\.ready\)\)/)    // loaded only when on and ready
-  assert.match(comp, /\$\{s\.jev\?\.enabled && !workPageOf\(s\.model\?\.pages\)\?\.jev \? tab\(JEV_PAGE/)   // the tab only when on, and not folded into the work tab
+  assert.match(comp, /\$\{s\.jev\?\.enabled && !jevInWork\(s\) \? tab\(JEV_PAGE/)   // the tab only when on, and not folded into the work tab
   assert.doesNotMatch(read('index.html'), /jev/)
   // the page asks /api/jev only through jevRun (the Jev page), jevRank (the order of a work page), jevWork
   // (the Jev view of the work tab, the order of its work page), and Prio's flowPrioOrder (the kept or daily order)

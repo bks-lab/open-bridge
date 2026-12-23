@@ -3,7 +3,7 @@
 // fixed page ids.
 // The rules every component keeps stand at the head of components.js.
 
-import { personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
+import { personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jevInWork, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
 import { T } from '../text.js'
 
 // the Jev page's id; components.js loads the page itself only when Jev is switched on
@@ -190,7 +190,7 @@ export function chatAreaActions({ get, setUi, save, now = () => Date.now(), jump
  *  work page only while the work tab offers By source and not Work through (there the check stands, checkInFlow),
  *  else the check is a tab again */
 export function reviewHomeOf(s) {
-  return reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s))
+  return reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s), workTabOn(s))
 }
 
 /** The sub pages a page names (`under:` in the profile, `subs` from briefing_view.pages), in their order: the
@@ -291,7 +291,7 @@ function pageList(s) {
     ...(dataRoomsOn(s) ? [{ id: DATA_ROOMS_PAGE, more: true }] : []),
     ...(bridgesOn(s) ? [{ id: BRIDGES_PAGE, more: true }] : []),
     ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
-    ...(s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? [{ id: JEV_PAGE, more: true }] : []),
+    ...(s.jev?.enabled && !jevInWork(s) ? [{ id: JEV_PAGE, more: true }] : []),
     ...pages.filter(p => !isBlock(p))
       .map(p => ({ id: p.id, more: p.group === 'more' })),
     { id: SETTINGS_PAGE, more: true }]
