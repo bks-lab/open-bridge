@@ -120,6 +120,9 @@ Every config type lives in **`<wrapper>/<types>/`** — a plural folder with tem
 | `infra/a2a-brokers/_template.yaml` | CORE | A2A broker template |
 | `infra/a2a-brokers/_schema.yaml` | CORE | A2A broker schema |
 | `infra/a2a-brokers/<name>.yaml` | USER | One broker: address, client script, own name there, identity references (org when an overlay ships it) |
+| `infra/data-rooms/_template.yaml` | CORE | Data room template |
+| `infra/data-rooms/_schema.yaml` | CORE | Data room schema |
+| `infra/data-rooms/<name>.yaml` | USER | One data room: address, whom it is for, sign-in (org when an overlay ships it) |
 | `infra/transcriptions/_template.yaml` | CORE | Transcription topology template |
 | `infra/transcriptions/_schema.yaml` | CORE | Transcription topology schema |
 | `infra/transcriptions/topology.yaml` | USER | Pipeline placement (mode local/remote, worker host) |

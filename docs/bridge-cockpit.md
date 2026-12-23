@@ -3826,6 +3826,14 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
 
+### Data rooms
+
+The tab Data rooms (`@data-rooms`, behind More) shows the rooms of `infra/data-rooms/` as tiles; a click
+opens the room in a new tab, where it asks for its own sign-in ([data-rooms.md](data-rooms.md)). The tab
+stands as soon as there is one entry, without a switch, so a team gets it with the rooms its org overlay
+ships. An entry with an error is left out and named on the page. The list is read when the page loads:
+reload after a change. The people of a served cockpit (`served.access`) do not get the page or the list. `?page=data-rooms` opens it.
+
 ### Bridges
 
 The tab Bridges (`@bridges`, behind More) shows who this Bridge can ask, sends one question to

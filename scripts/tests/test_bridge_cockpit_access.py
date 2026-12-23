@@ -492,6 +492,7 @@ def test_bootstrap_tells_a_person_what_their_page_holds(world):
     assert "@settings" in person["pages"] and ac.DATES_PAGE in person["pages"]
     assert set(person["routes"]) == set(ac.PERSON_GET | ac.PERSON_POST | ac.PUBLIC)
     assert set(person["verbs"]) == set(ac.PERSON_VERBS)
+    assert "data_rooms" not in json.loads(data)["config"] and "@data-rooms" not in person["pages"]
     assert "/api/workers" not in person["routes"] and "/api/seen" not in person["routes"]
 
 

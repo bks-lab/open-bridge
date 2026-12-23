@@ -229,6 +229,16 @@ families:
     route: "a broker or relay that peers are reached through, more than one possible (prod, test); never a raw secret, references only"
     guide: ["docs/a2a-brokers.md"]
 
+  - path: infra/data-rooms/
+    object: "a web address where documents are kept for a circle of people, behind its own sign-in"
+    island: "core: template, schema; user: entries; org: a team's rooms"
+    lives: [core, private, overlay]
+    references: ["account_ref → identity/accounts/"]
+    writer: "a person; the cockpit and scripts/data-rooms.py read it"
+    read: named
+    route: "a data room: its address, whom it is for, how to sign in; never members or share links"
+    guide: ["docs/data-rooms.md"]
+
   - path: infra/object-stores/
     object: "where content that is not configuration lives, who reaches it, which class belongs in it"
     island: "core: template, schema; user: entries"

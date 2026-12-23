@@ -161,6 +161,14 @@ def test_the_bootstrap_says_so(world):
     assert get(world, "/api/bootstrap")[1]["config"]["bridges"] is True
 
 
+def test_the_bootstrap_carries_the_data_rooms_as_they_are_now(world):
+    assert get(world, "/api/bootstrap")[1]["config"]["data_rooms"] == {"rooms": [], "warnings": []}
+    folder = world.app.root / "infra" / "data-rooms"
+    folder.mkdir(parents=True)
+    (folder / "team.yaml").write_text("name: team\nscope: org\ntitle: Team\nurl: https://pages.example.org\naudience: team\n", encoding="utf-8")
+    assert [r["url"] for r in get(world, "/api/bootstrap")[1]["config"]["data_rooms"]["rooms"]] == ["https://pages.example.org"]
+
+
 def test_the_traffic_tab_is_on_with_a_broker_or_a_source_too(tmp_path):
     assert not a2a_traffic.available(tmp_path)
     assert a2a_traffic.available(tmp_path, ({"name": "team"},))
