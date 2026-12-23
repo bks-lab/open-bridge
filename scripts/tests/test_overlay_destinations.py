@@ -137,6 +137,7 @@ ALLOWED = [
     "infra/a2a-brokers/example.yaml",
     "infra/a2a-peers/example.yaml",
     "infra/channels/example.yaml",
+    "infra/data-rooms/example.yaml",
     "infra/remotes/example.yaml",
     "infra/secret-stores/example.yaml",
     "workflow/briefings/example.yaml",

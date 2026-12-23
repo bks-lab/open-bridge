@@ -143,6 +143,14 @@ SURFACES = [
         "exclude_prefixes": ["_"],
     },
     {
+        # A data room: a web address with its own sign-in (docs/data-rooms.md). Validated
+        # so that a share link, a member list or plain http fails here, not on a tile.
+        "name": "data-room",
+        "schema": "infra/data-rooms/_schema.yaml",
+        "instances": "infra/data-rooms/*.yaml",
+        "exclude_prefixes": ["_"],
+    },
+    {
         # An object store: where content that is not configuration lives, and
         # which class of content belongs in it (docs/object-store.md). Validated
         # for the reason the secret stores are: a typo in `backend:` or a

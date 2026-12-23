@@ -39,6 +39,9 @@ families:
   read_when: 'an outbound transport: mail, chat, bot, digest; scheduled sends go to /workload'
   skill: channel
   guide: [docs/channels.md]
+- path: infra/data-rooms/
+  read_when: 'a data room: its address, whom it is for, how to sign in; never members or share links'
+  guide: [docs/data-rooms.md]
 - path: infra/instances/
   read_when: another Bridge this one should know about; when the user names one, answer from its entry, open a session at its path to work in it, and never read its files from here
   guide: [docs/multi-instance.md]

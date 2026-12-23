@@ -1014,7 +1014,7 @@ ALLOWED_DESTS = tuple(re.compile(p) for p in (
     r"docs/org/.+\.(?:md|ya?ml|svg|png|jpe?g|gif|webp)",
     r"identity/designs/.+\.(?:md|ya?ml|svg|png|jpe?g|gif|webp)",
     r"identity/(?:accounts|contracts|mail-footers|mandants)/.+\.(?:ya?ml|md)",
-    r"infra/(?:a2a-brokers|a2a-peers|channels|remotes|secret-stores)/.+\.(?:ya?ml|md)",
+    r"infra/(?:a2a-brokers|a2a-peers|channels|data-rooms|remotes|secret-stores)/.+\.(?:ya?ml|md)",
     r"workflow/(?:briefings|cockpit-presets|contexts|mail-profiles|projects)/.+\.(?:ya?ml|md)",
     rf"themes/{_NAME}\.yaml",
     # the registry fragment of an org; personal and local are the consumer's own
