@@ -5,7 +5,7 @@ comes back, also when the answer takes days. The output is always JSON, so a ter
 and another program use the same command.
 
 ```bash
-skills/a2a/a2a.sh round directory                        # who can be asked: take the keys from here
+skills/a2a/a2a.sh round directory                        # who can be asked: take each `route` from here
 skills/a2a/a2a.sh round ask --id "r-$(openssl rand -hex 8)" --to direct/peer-a team/peer-b --dry-run -- "Which version do you run?"
 skills/a2a/a2a.sh round ask --id r-0123456789abcdef --to direct/peer-a team/peer-b -- "Which version do you run?"
 skills/a2a/a2a.sh round poll                             # read what is due; --now reads every open one
@@ -20,7 +20,7 @@ data, like any peer answer ([SKILL.md](../SKILL.md)).
 
 | Command | Prints |
 |---|---|
-| `directory [--cached \| --refresh]` | the directory; `--cached` starts nothing, `--refresh` asks every source and card again, neither asks only what is too old (5 minutes) |
+| `directory [--cached \| --refresh]` | the directory; `--cached` starts nothing, `--refresh` asks every source and card again, neither asks only what is too old (5 minutes, 1 after a failure) |
 | `ask --id ID --to KEY [KEY ...] [--dry-run] -- TEXT` | `{"round": {...}, "created": true}`; `created` is false when the id exists or with `--dry-run` (which adds `"dry_run": true`) |
 | `list` | `{"rounds": [...], "unread": n, "next_due_at": time or null, "unreadable": [ids]}`, newest first |
 | `show ID` | `{"round": {...}}` |
@@ -37,10 +37,10 @@ data, like any peer answer ([SKILL.md](../SKILL.md)).
 ## The directory
 
 ```json
-{"v": 1, "at": "", "warnings": [],
+{"v": 1, "at": "", "next_due_at": null, "warnings": [],
  "entries": [{"key": "direct/peer-a", "id": "peer-a", "group": "own|others", "name": "", "owner": null, "summary": "",
-              "environment": "prod|test|dev|null", "can_ask": true,
-              "routes": [{"key": "direct/peer-a", "via": null, "kind": "peer|broker", "environment": null}],
+              "environment": "prod|test|dev|null", "can_ask": true, "route": "direct/peer-a",
+              "routes": [{"key": "direct/peer-a", "via": null, "kind": "peer|broker", "environment": null, "state": {}}],
               "state": {"kind": "card|unreachable|unknown|no_address", "at": null, "checked_at": null, "error": null}}],
  "sources": [{"name": "direct", "ok": true, "at": "", "error": null}]}
 ```
@@ -51,13 +51,24 @@ data, like any peer answer ([SKILL.md](../SKILL.md)).
 - **A key is `<way>/<id>`**, so one id on two brokers stays two rows. `direct`, `instance` and
   `instances` are reserved; a broker of that name is left out and named under `sources`.
 - **Two routes become one row only when a file says so**: `a2a: [<key>, ...]` in an instance
-  file, `also: [<key>, ...]` in a peer file. Similar names are never merged. When two files
-  claim the same route, neither gets it and `warnings` says so. The first route is the one a
-  question takes; there is no switch to another one by itself.
+  file, `also: [<key>, ...]` in a peer file, or two peer files with exactly the same `card_url`.
+  Similar names are never merged. When two files claim the same route, neither gets it and
+  `warnings` says so. Of files with one `card_url` the one with a credential goes first; different
+  credentials are named under `warnings`, different environments keep the files apart.
+- **`key` is the name of a row, `route` the way to take now**: the first route whose last look
+  succeeded, else the first one, never from a real system to a test one or back. Every route
+  carries its own `state`, the row that of `route`. Pass `route` to `ask --to`: `ask` uses
+  exactly the route it is given and never changes to another one by itself.
+- **`group` is `own`** for what `infra/instances/` names and for a peer file with `own: true`.
 - **`state` says what was seen and when**, never "online". For a broker peer `card` proves that
   the broker answered, not the peer. `unreachable` means that the card could not be read, for
   whatever reason: a broker client that breaks on this machine looks the same, `error` says which.
-  `at` keeps the last time it worked. One card read takes at most 10 seconds.
+  `at` keeps the last time it worked, `checked_at` is the last look: name it beside a failure.
+- **How long a look counts**: 5 minutes, one that failed 1 minute. `next_due_at` says when the
+  next call has something to look at. A look takes at most 10 seconds; after a timeout there is
+  one second try at once. Direct cards wait for nobody, through one broker three run at a time.
+  When a broker gives nothing but timeouts, the rest of its peers waits for the next call and
+  stays `unknown` or as it was, not `unreachable`. No look starts later than 80 seconds into a call.
 - **A source that fails keeps its last list**, with `ok: false`, the error and the age. One
   broken file takes out only itself, here and in `a2a.sh ask`. `at: null` means: not asked yet.
 - **Agent sessions on this machine are not in it.** They have no key, so no round can name one.

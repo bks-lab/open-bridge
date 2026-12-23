@@ -13,5 +13,6 @@ auth: bearer                     # none | bearer
 credential_ref: "keychain://<service-name>"   # required with auth: bearer
 network: tailnet                 # tailnet | public, informational: how the endpoint is reached
 owner: "<person or team>"
+# own: true                      # the agent is yours: listed with your Bridges, not with the others'
 # environment: test              # prod | test | dev, shown beside the peer
 # also: [team/<id>]              # other routes to the same Bridge: <broker>/<id> or direct/<peer file>

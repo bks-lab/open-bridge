@@ -260,6 +260,38 @@ def test_two_routes_of_one_bridge_are_one_recipient(root, clock):
     assert rec(rounds(root, clock, client).ask(RID, [A], "q"))["name"] == "studio"
 
 
+@pytest.mark.parametrize("named, other", [("direct/peer-a", "relay"), ("relay/peer-a", "a2a.py")])
+def test_the_named_route_is_used_whatever_the_directory_would_take(root, clock, named, other):
+    """The dialog showed a route; the directory may prefer another one by the time the question leaves."""
+    path = root / "infra/a2a-peers/peer-a.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump({"name": "peer-a", "scope": "user", "card_url": "https://a.example.com/", "also": [A]}), "utf-8")
+    rs = rounds(root, clock, client := Client())
+    dead = {"url": "https://a.example.com/", "at": None, "checked_at": ar.iso(clock()), "error": "timeout"}
+    good = {"url": None, "at": ar.iso(clock()), "checked_at": ar.iso(clock()), "error": None}
+    (root / ".bridge").mkdir()
+    (root / ".bridge/a2a-directory.json").write_text(json.dumps({"v": 1, "sources": {}, "cards": {
+        "direct/peer-a": dead if named.startswith("direct") else good, A: good if named.startswith("direct") else dead}}))
+    out = rs.ask(RID, [named], "q")
+    entry = next(e for e in rs.directory.build("cached")["entries"] if e["id"] == "peer-a" and len(e["routes"]) == 2)
+    assert entry["route"] != named, "the directory would take the other one now"
+    assert [r["key"] for r in out["round"]["recipients"]] == [named]
+    assert len(client.argv) == 1 and other not in " ".join(client.argv[0][0][:4])
+    assert out["round"]["recipients"][0]["via"] == (None if named.startswith("direct") else "relay")
+
+
+def test_the_same_id_over_another_route_never_sends_a_second_time(root, clock):
+    path = root / "infra/a2a-peers/peer-a.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump({"name": "peer-a", "scope": "user", "card_url": "https://a.example.com/", "also": [A]}), "utf-8")
+    client = Client()
+    rs = rounds(root, clock, client)
+    rs.ask(RID, ["direct/peer-a"], "q")
+    with pytest.raises(ar.Refused) as said:
+        rs.ask(RID, [A], "q")
+    assert said.value.code == "id_taken" and len(client.sent) == 1
+
+
 def test_an_instance_without_an_address_is_refused(root, clock):
     p = root / "infra/instances/studio.yaml"
     p.parent.mkdir(parents=True)

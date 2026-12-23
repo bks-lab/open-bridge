@@ -10,6 +10,10 @@ it ([docs/a2a-brokers.md](../../../docs/a2a-brokers.md)). When a peer can be rea
 ways, `also: [<broker>/<id>]` in its file says so, and a round asks it once
 ([rounds.md](rounds.md)).
 
+A peer that is yours, a second machine or a service of your own, gets `own: true`: the
+directory and the cockpit then list it with your Bridges. Two files with the same `card_url`
+are one agent there; the file with a credential goes first.
+
 ## Adding a peer
 
 1. Get from the peer's owner: the card URL and, if the card declares `bearer`, a token
