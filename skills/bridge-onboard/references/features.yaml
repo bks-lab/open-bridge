@@ -108,10 +108,10 @@ features:
     group: infrastructure
     title: "Scheduled jobs"
     when: "Something should run on a timer on one of your machines."
-    enabled_when: [{exists: infra/channels/_scheduled.yaml}, {files: "workflow/workloads/*.yaml"}]
+    enabled_when: [{files: "workflow/workloads/*.yaml"}]
     activate: "/bridge-onboard --add schedule"
     state_key: schedule
-    offer_only_when: [{exists: skills/schedule}]
+    offer_only_when: [{exists: skills/workload}]
     doc: docs/workloads.md
   - id: backups
     catalog: "Backups"

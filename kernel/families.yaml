@@ -36,7 +36,7 @@ families:
   read_when: what is backed up where, and whether it is fresh; activated by topology.yaml existing; CORE ships the data model, no executor, and only the backup executor writes _state.yaml
   guide: [infra/backups/README.md]
 - path: infra/channels/
-  read_when: 'an outbound transport: mail, chat, bot, digest; scheduled sends go to /schedule'
+  read_when: 'an outbound transport: mail, chat, bot, digest; scheduled sends go to /workload'
   skill: channel
   guide: [docs/channels.md]
 - path: infra/instances/

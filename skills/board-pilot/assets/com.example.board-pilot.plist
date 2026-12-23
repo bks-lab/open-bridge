@@ -10,7 +10,7 @@
   DEPLOY
   ------
   Do NOT hand-copy this file. Render the {{PLACEHOLDERS}} and install it via your
-  scheduler (on the Bridge, the /schedule skill writes the resolved plist into the
+  scheduler (on the Bridge, the /workload skill writes the resolved plist into the
   per-user GUI domain and bootstraps it). The placeholders:
     {{LABEL}}            — the launchd label, e.g. com.example.board-pilot.<slug>
     {{PROJECT_YAML}}     — abs path to the project YAML carrying the pipeline: block

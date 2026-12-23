@@ -564,7 +564,7 @@ regions:
       - "slack-bot.yaml"
     related:
       - "skills/channel/"
-      - "skills/schedule/"
+      - "skills/workload/"
       - "infra/remotes/"
     put_here: "New transport or bot channel."
 

@@ -156,7 +156,7 @@ skills.
 **Activate:** `/bridge-onboard --add remotes`
 
 ### Scheduled Jobs
-**What:** Recurring jobs as native `launchd` (macOS) / `systemd` timers / `cron` units — a morning briefing, a nightly sync, a weekly digest — defined in `infra/channels/_scheduled.yaml` and deployable to a remote. CORE skill (`skills/schedule`).
+**What:** Recurring jobs as native `launchd` (macOS) / `systemd` timers / `cron` units — a morning briefing, a nightly sync, a weekly digest — declared in `workflow/workloads/` and installed on a machine by `/workload`. CORE skill (`skills/workload`).
 
 **When you need it:** You have a machine (see *Remotes*) and want something to run on a timer without you being there. Pairs with *Channels* for timed outbound.
 

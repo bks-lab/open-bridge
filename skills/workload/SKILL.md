@@ -5,7 +5,8 @@ description: >-
   reconcile, adopt, and retire it. Declarations live in
   workflow/workloads/<id>.yaml; state reads from the live service manager
   (launchd, systemd, cron), never a status field. Trigger: "workload", "declare
-  a run", "is the job still there", "reconcile the machine", "retire the job".
+  a run", "schedule a job", "send this every Monday", "is the job still there",
+  "reconcile the machine", "retire the job".
 metadata:
   scope: core
 allowed-tools:
@@ -82,6 +83,7 @@ promise in detail: [`references/commands.md`](references/commands.md).
 | The request is about | Read |
 |---|---|
 | writing a new declaration, which questions to ask, what stays a reference | [`references/declare.md`](references/declare.md) |
+| a message, digest or reminder that goes out on a timer, or an old `_scheduled.yaml` | [`references/timed-message.md`](references/timed-message.md) |
 | provisioning, adopting, retiring, a refusal code, moving an existing service | [`references/provision.md`](references/provision.md) |
 | "is it still there", the state list, what `unknown` means | [`references/reconcile.md`](references/reconcile.md) |
 | which runtime can carry what, and how to add another one | [`references/backends.md`](references/backends.md) |
