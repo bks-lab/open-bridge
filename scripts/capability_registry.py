@@ -44,6 +44,8 @@ CLI:
     capability_registry.py [--registry-dir D] remove <type> --registered-by NAME [--provider P]
 """
 
+from __future__ import annotations
+
 import argparse
 import glob
 import os

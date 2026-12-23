@@ -448,6 +448,36 @@ jobs:
       - name: Run every suite in scripts/tests
         run: python3 -m pytest scripts/tests -q -rs
 
+  # Python 3.9 is the `python3` macOS ships, and docs/install.md points there.
+  python-floor:
+    name: Python 3.9 Floor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # uv, not setup-python: that one has no 3.9 build for the current runner image.
+      - name: Install Python 3.9 with PyYAML
+        run: |
+          pipx install uv
+          uv venv --python 3.9 "$RUNNER_TEMP/py39"
+          uv pip install --python "$RUNNER_TEMP/py39/bin/python3" pyyaml
+          echo "$RUNNER_TEMP/py39/bin" >> "$GITHUB_PATH"
+
+      - name: Every script parses
+        run: git ls-files -z 'scripts/*.py' 'skills/*.py' | xargs -0 python3 -m py_compile
+
+      - name: The entry points start
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 9), sys.version'
+          python3 scripts/bridge-config.py --session
+          python3 scripts/worklog.py --recent 3
+          python3 scripts/context-index.py --registries
+          python3 scripts/memory-location.py index
+          python3 scripts/standing-orders.py --index
+          for s in bridge-cockpit categorize-commits overlay workspace capability_registry; do
+            python3 "scripts/$s.py" --help > /dev/null
+          done
+
   # Skill suites that are plain pytest and had no job. Their own job, and one
   # pytest run per skill: each skill puts its own directory on sys.path and
   # imports its package by a short name (`engine`), and two of those in one
@@ -1024,6 +1054,7 @@ jobs:
       - okf-export
       - script-suites
       - script-tests
+      - python-floor
       - skill-pytest
       - cockpit-demo-smoke
       - workload-suites
