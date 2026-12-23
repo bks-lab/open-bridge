@@ -143,7 +143,8 @@ $defs:
         enum: [config, skill, agent, standing-order, rule, ecosystem-fragment]
         description: |
           File class. skill/agent/standing-order are BEHAVIOURAL — they force a
-          per-file [y] confirmation before materialize, never auto-applied.
+          [y] confirmation before materialize, never auto-applied. The path
+          wins: a skill or sub-agent declared `config` is still gated.
       on_conflict:
         $ref: "#/$defs/OnConflict"
         description: "Per-file override of defaults.on_conflict."
@@ -178,6 +179,7 @@ $defs:
 # - One manifest per overlay repo, at its root.
 # - The flat mirror is the default path; `files[]` is the exception list.
 # - Never mirror `_*.yaml`, READMEs, personas, or work/ — they are CORE/USER,
-#   not overlay content (see selection.exclude).
+#   not overlay content (see selection.exclude). The engine writes only the
+#   paths in docs/org-overlays.md, section "Where an overlay may write".
 # - The ecosystem fragment is indexed by Phase 1, never imported, never
 #   block-merged.

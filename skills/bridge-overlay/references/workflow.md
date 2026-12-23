@@ -110,11 +110,18 @@ Expand `selection.include` minus `selection.exclude` over `<cache>/<source_root>
 `classify_file(dest)` via the categorize-commits logic. **HARD-REFUSE** (drop
 the file from the plan, surface why) any dest that is:
 
+- not on `ALLOWED_DESTS` (`docs/org-overlays.md` § Where an overlay may write):
+  unknown paths are refused, not taken as config
 - `core`-classified (an overlay may never write a CORE-tier file)
 - `_`-prefixed (`_template.yaml` / `_schema.yaml` / any `_*`)
 - a cluster-wrapper `README.md`
 - a `_template` / `_schema` companion
 - a path that **escapes the tree** (`..`, absolute, symlink target outside repo)
+- backed by a **symlink** in the overlay (only regular files are copied)
+
+A dest refused by its path that is still in the lock and on disk was written by an earlier
+sync. It is reported (`LEFT`, `left behind` in `status`), kept in the lock, and
+neither updated nor pruned until a person deletes it.
 
 Also refuse a dest **owned by ANOTHER overlay** in the lock **unless** this
 overlay's precedence is **≥** the owner's (higher precedence wins; equal is
@@ -179,13 +186,14 @@ genericization/promote sweep classifies the file correctly:
 
 ### 11 — Behavioural gate
 
-`kind ∈ {skill, agent, standing-order}` ⇒ an **explicit `[y]`** when a file
+`kind ∈ {skill, agent, standing-order}`, taken from the path (a manifest `kind`
+cannot lower it; `identity/agent/{IDENTITY,SOUL}.md` count as agent) ⇒ an **explicit `[y]`** when a file
 arrives for the **first** time (shown in the preview, with what it changes).
 The gate asks once per **unit**: a skill folder `skills/<name>/` is one unit,
 an agent or standing-order file is its own. All or none: a declined or
 unanswered unit writes none of its changed files, updates to files already in
 the lock included, so no skill is left with a SKILL.md that routes to a
-missing `references/` file. config / rule files **batch-confirm**. `--yes` is
+missing `references/` file. config / rule files are written without a question. `--yes` is
 honoured **only** for non-behavioural files; with `--yes` or no TTY a gated
 unit is **withheld + reported** (`WITHHELD skills/<name>/`, count `withheld=`),
 never auto-applied. Its lock entries stay as they were, so the next run and
