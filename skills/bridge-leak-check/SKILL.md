@@ -91,5 +91,5 @@ Verdict: 3 OSS-strict findings (yellow). No personal PII. No customer codenames.
 ## See also
 
 - `bridge-audit` — drift detection (sibling skill; uses the same `data/renames.yaml`)
-- `bridge-sync` — uses this skill in Step 11 (post-merge verification)
+- `bridge-promote` — `--all` uses this skill after the merge
 - `rules/promote-safety.md` — diff-time content scan (different layer, complementary)

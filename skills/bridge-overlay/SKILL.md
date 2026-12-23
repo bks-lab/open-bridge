@@ -21,7 +21,7 @@ It is the **mirror-image** of the push skills:
 
 | Skill | Direction | Unit |
 |---|---|---|
-| `/promote` · `/bridge-sync` | **push** your `scope:org`/`core` commits **up** to an upstream | commits |
+| `/bridge-promote` | **push** your `scope:org`/`core` commits **up** to an upstream | commits |
 | `/overlay` | **pull** an org's published config **down** into your repo | manifest-declared files |
 
 Read the referenced file ONLY when triggered.
@@ -37,7 +37,7 @@ Read the referenced file ONLY when triggered.
 
 **NOT** for:
 - Publishing an overlay (that's the org's job — see `references/authoring.md`)
-- Pushing YOUR changes upstream (`/promote`, `/bridge-sync`)
+- Pushing YOUR changes upstream (`/bridge-promote`)
 - One-off file copies with no ongoing subscription (just copy the file)
 
 ## What an overlay carries

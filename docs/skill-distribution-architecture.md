@@ -101,9 +101,8 @@ Skills stay physically where they are, get a `scope:` frontmatter tag
 for classification. Physical migration deferred until a marketplace
 backend is in place.
 
-**Status:** workable interim. The promote/sync router (`/bridge-sync`,
-`/bridge-promote`) already reads frontmatter `scope:` to decide
-which upstream a skill belongs to.
+**Status:** workable interim. The promote router (`/bridge-promote`)
+already reads frontmatter `scope:` to decide which upstream a skill belongs to.
 
 ### Option C — Pure plugin distribution (technically infeasible)
 
@@ -165,7 +164,7 @@ open-bridge                         [framework only, no marketplace]
 
 ## Routing rules
 
-`/bridge-sync` and `/bridge-promote` read frontmatter and route:
+`/bridge-promote` reads frontmatter and routes:
 
 | Seed frontmatter | Routing destination |
 |---|---|
@@ -389,7 +388,7 @@ tracked `skills/` tree, not the pointer.
 |---|---|---|
 | **Phase 1**: Frontmatter classification | Add `scope:` + `tier:` to every skill | Pre-overlay setup |
 | **Phase 2**: Marketplace scaffold | Set up `<your-org>-bridge/plugins/<org-tools>/.claude-plugin/marketplace.json` | When you have ≥3 standalone tool-skills |
-| **Phase 3**: Router extension | Teach `/bridge-sync` + `/bridge-promote` to route `tier: plugin` correctly | After Phase 2 |
+| **Phase 3**: Router extension | Teach `/bridge-promote` to route `tier: plugin` correctly | After Phase 2 |
 | **Phase 4**: Composition evaluation | Consider switching org overlay from fork to dependency-consume of open-bridge | When OSS-community PRs flow on open-bridge |
 
 Phase 1 alone gets you the routing semantics without the plugin

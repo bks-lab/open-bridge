@@ -229,7 +229,7 @@ which files / scans led to the finding. No invented proposals.
 - ❌ Run in a separate subprocess / agent fork without user awareness.
   The curator is a foreground skill invocation; the user sees the report.
 - ❌ Promote findings to your org overlay or open-bridge automatically.
-  Promotion is `/bridge-sync` territory after `/bridge-learn` accept
+  Promotion is `/promote --all` territory after `/bridge-learn` accept
   flowed it through the normal commit pipeline.
 
 ## Related

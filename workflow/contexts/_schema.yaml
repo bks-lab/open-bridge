@@ -40,7 +40,7 @@ properties:
     enum: [core, org, user, private]
     description: |
       Promote-routing scope — REQUIRED so a context never silently
-      defaults into the wrong tier. /promote + /bridge-sync route on this:
+      defaults into the wrong tier. /bridge-promote routes on this:
         core            → bks-lab/open-bridge (OSS, public)
         org             → your org overlay (optional)
         user | private  → stays local in the seed, never promoted

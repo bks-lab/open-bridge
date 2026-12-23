@@ -46,7 +46,7 @@ overlay via `workspace subscribe … --role config` calls that same engine
 
 **NOT** for:
 - Managing an org overlay subscription on its own (manifest, sync, diff, authoring) → **`/overlay`** (`bridge-overlay`)
-- Pushing YOUR changes upstream → `/promote`, `/bridge-sync`
+- Pushing YOUR changes upstream → `/bridge-promote`
 - A knowledge-base index over a folder → a provider skill, if your instance ships one (unrelated to this "workspace")
 
 ## Command surface (the real engine CLI)

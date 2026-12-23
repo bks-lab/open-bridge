@@ -140,7 +140,7 @@ the user explicitly described impact.
 
 Default `scope: user` for postmortem-sourced proposals unless the target is
 clearly a CORE file (a generic skill, a CORE standing-order, the schema).
-The /bridge-learn skill (Phase 2) and /bridge-sync handle promotion to
+The /bridge-learn skill (Phase 2) and /promote --all handle promotion to
 your org overlay / open-bridge later — getting the scope right at
 proposal-write time saves an audit later.
 

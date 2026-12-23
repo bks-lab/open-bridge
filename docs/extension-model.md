@@ -396,7 +396,7 @@ python3 scripts/validate-skill-scope.py     # validates, then writes .bridge/ski
 ```
 
 That map is derived and gitignored; the frontmatter is authoritative, and it is
-what `/bridge-promote` and `/bridge-sync` route by (CI and pre-commit run the
+what `/bridge-promote` routes by (CI and pre-commit run the
 validator). A `scope: core` skill earns its tier by staying generic inside: it
 reads config and never embeds instance logic, hardcoded queries, org IDs,
 personas or thresholds. If it needs a new knob, add the config key and read it

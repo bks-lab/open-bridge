@@ -2,9 +2,10 @@
 name: bridge-promote
 description: >-
   Promote CORE changes from your user branch to upstream by scope (core to OSS
-  upstream, org to org overlay). Runs mandatory content-safety checks, opens
-  fork-based PRs. For file-level contributions use bridge-contribute. Trigger:
-  "/bridge-promote", "promote", "cherry-pick", "push to upstream".
+  upstream, org to org overlay), single commits or, with --all, everything pending.
+  Runs mandatory content-safety checks, opens fork-based PRs. For file-level
+  contributions use bridge-contribute. Trigger: "/bridge-promote", "/promote", "promote",
+  "cherry-pick", "push to upstream", "sync to upstreams", "sync all pending".
 metadata:
   scope: core
 ---
@@ -74,6 +75,9 @@ Read the referenced file ONLY when triggered.
 |----------|--------|---------|
 | `(none)` | Full promote workflow with scope-routing | — |
 | `--dry-run` | Analyze only, don't cherry-pick or push | false |
+| `--all` | Everything pending since the last run, to every upstream, one PR each | false |
+| `--since <ref>` | With `--all`: start here instead of at the last tag | last tag |
+| `--no-scrub` | With `--all`: skip the automatic rewrite, never the scans | false |
 | `--repo <name>` | Force destination (matches a name in `upstreams[]`), skip auto-routing | auto |
 
 ## Prerequisites
@@ -98,6 +102,8 @@ Read the referenced file ONLY when triggered.
 ```
 User wants to...
 ├── Promote commits (auto-routed by scope)   → references/workflow.md
+├── Promote everything pending (--all)       → references/workflow.md + references/batch.md
+├── PR cannot merge after a squash-merge      → references/pr-recovery-patterns.md
 ├── Dry-run analysis only                    → references/workflow.md (stop after Step 4)
 ├── Force one specific upstream              → references/workflow.md § --repo override
 ├── Overlay with a manifest (flat mirror)    → refuse; docs/org-overlays.md § Authoring an overlay

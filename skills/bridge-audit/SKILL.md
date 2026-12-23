@@ -85,7 +85,7 @@ P0 — License (1 finding)
 
 P1 — Skill tree (3 findings)
   README lists `cockpit-office/`, `bks-context/`, `bridge-bks-export/` — none exist in skills/.
-  Existing but unlisted: `bridge-sync`.
+  Existing but unlisted: `bridge-learn`.
   → Update README skill tree.
 
 ...
@@ -188,7 +188,7 @@ debugging the audit itself (avoid feedback loop).
 ## See also
 
 - `bridge-leak-check` — content-blocklist scan + OSS-strictness pass (legitimate vs leak categorization)
-- `bridge-sync` — cross-repo propagation of fixes (uses bridge-audit + bridge-leak-check internally)
+- `bridge-promote` — `--all` carries fixes to the upstreams and starts with the drift check
 - `bridge-learn` — Phase 2 review surface; consumes the audit-history JSON via trend mode
 - `task-close-postmortem` — Phase 1 proposal-writer (different source: postmortem instead of audit)
 - `work/_learning/README.md` — the aggregation layer this writes into

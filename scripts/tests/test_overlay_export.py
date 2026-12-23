@@ -571,7 +571,7 @@ def test_main_scope_flag(oe, mini_repo, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Cherry-pick gate: /promote and /bridge-sync refuse a flat-mirror overlay
+# Cherry-pick gate: /bridge-promote refuses a flat-mirror overlay
 # ---------------------------------------------------------------------------
 #
 #   flat_mirror_source_root(target) -> str | None

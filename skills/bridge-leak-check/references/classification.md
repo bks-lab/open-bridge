@@ -168,7 +168,7 @@ Some files inherently contain references that look like leaks but aren't:
 ## --target-dir mode (post-merge verify)
 
 ```bash
-# After /bridge-sync merges to upstream, verify the destination is still clean:
+# After /promote --all merges to upstream, verify the destination is still clean:
 git clone --depth=1 git@github.com:bks-lab/open-bridge.git /tmp/post-merge-verify
 bridge-leak-check --repo open-bridge --strict-oss --target-dir /tmp/post-merge-verify
 ```

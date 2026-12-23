@@ -44,7 +44,7 @@ properties:
       Promote-routing scope — REQUIRED so a mandant never silently
       defaults into the wrong tier (incident: scope-less org mandants were
       skipped by /promote and never reached the internal tier).
-      /promote + /bridge-sync route on this:
+      /bridge-promote routes on this:
         core            → bks-lab/open-bridge (OSS, public)
         org             → your org overlay (optional; customer/PII OK)
         user | private  → stays local in the seed, never promoted

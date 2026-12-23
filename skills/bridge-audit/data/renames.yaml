@@ -76,7 +76,7 @@ renames:
   - id: dead-skill-bridge-bks-export
     old: "bridge-bks-export/"
     new: ""
-    reason: "Skill removed — replaced by /bridge-sync end-of-sprint workflow."
+    reason: "Skill removed — replaced by /bridge-promote --all."
     since: 2026-05-03
     exceptions: []
 

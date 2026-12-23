@@ -10,7 +10,7 @@ and regenerates `<target>/overlay.manifest.yaml`'s `files[]` — the exact shape
 scripts/overlay.py then consumes (source_root `tree/`, manifest at the repo
 root, per-rule `kind: rule` exceptions).
 
-Why an export step (not /promote): `/promote` and `/bridge-sync` cherry-pick
+Why an export step (not /promote): `/bridge-promote` cherry-picks
 SAME-PATH commits onto a normal-layout branch, which would land files at the
 overlay's repo ROOT — not under `tree/` — producing a mirror overlay.py cannot
 read. A `tree/`-prefixed flat mirror must be BUILT, which is this script.
@@ -601,7 +601,7 @@ def export_overlay(repo_root: str, target_overlay_dir: str, *,
 
 
 # ---------------------------------------------------------------------------
-# Cherry-pick gate (used by /promote and /bridge-sync)
+# Cherry-pick gate (used by /bridge-promote)
 # ---------------------------------------------------------------------------
 
 #: source_root spellings that mean "the repo root": a same-path write lands
@@ -739,7 +739,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check-target", action="store_true",
                     help="only report whether --target (a checkout dir or a "
                          "manifest file) is a flat-mirror overlay that "
-                         "/promote and /bridge-sync must not cherry-pick into; "
+                         "/bridge-promote must not cherry-pick into; "
                          "exit 3 if so, 2 if it cannot be checked; write nothing")
     ap.add_argument("--check-ref", metavar="REF",
                     help="same check against a fetched ref (e.g. "

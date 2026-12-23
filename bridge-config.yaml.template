@@ -448,7 +448,7 @@ promote:
     # Example: open-bridge: { strings: [], patterns: [] }
 
   scrub_rules:
-    # Per-destination auto-rewrites. Applied DURING /bridge-sync after
+    # Per-destination auto-rewrites. Applied DURING /promote --all after
     # cherry-pick, BEFORE the safety scan. Each entry is a perl regex
     # substitution. Use word boundaries (\b) to avoid over-matching.
     #

@@ -157,11 +157,11 @@ headed upstream belongs in `/bridge-promote`, not here.
 Plain `--check` only warns about `AGENTS.md`, because a pending CORE change or an
 unfetched ref looks the same; `--check --file AGENTS.md` exits 1.
 
-### Merge upstream before your next /bridge-sync
+### Merge upstream before your next `/promote --all`
 
 A branch that still carries a root `CLAUDE.md` must not sync it onto an
 upstream: it would hide `AGENTS.md` for every fork. Merge and migrate first, then
-sync; the sync prefilter skips a path the destination no longer has and says so.
+promote; the prefilter skips a path the destination no longer has and says so.
 
 ### An org tier migrates its core branch before its instances
 
