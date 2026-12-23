@@ -47,12 +47,15 @@ An overlay ships an org's `scope: org` building blocks as a flat `tree/` mirror 
 
 | Group | Path | Kind | Gate |
 |---|---|---|---|
-| Contexts / projects / mandants / accounts | `workflow/` · `identity/` | config | batch-confirm |
-| Remotes / shared infra | `infra/` | config | batch-confirm |
-| Org rules | `rules/org/**` | rule | batch-confirm |
+| Contexts / projects / mandants / accounts | the listed families of `workflow/` · `identity/` | config | none |
+| Remotes / shared infra | the listed families of `infra/` | config | none |
+| Org rules | `rules/org/**` | rule | none |
 | **Org skills (complete)** | `skills/<name>/**` | skill | **one `[y]` per skill folder** |
 | **Org sub-agents** | `.claude/agents/<name>.md` | agent | **`[y]` per file** |
-| Ecosystem fragment | `ecosystem.<org>.yaml` | ecosystem-fragment | batch-confirm; indexed by Phase 1 |
+| Ecosystem fragment | `ecosystem.<org>.yaml` | ecosystem-fragment | none; indexed by Phase 1 |
+
+The exact list is `docs/org-overlays.md` § Where an overlay may write. Every
+other path is refused.
 
 **Skills ship COMPLETE.** A skill is a directory: `SKILL.md` declares the tier in
 its `metadata.scope`; the sibling `scripts/`, `references/`, `assets/` carry no
@@ -96,7 +99,11 @@ conflict/precedence model, and 3-way base recovery live in `references/workflow.
 
 1. **Refuse off `user/*`.** CORE branches (`main` / `development`) **never**
    materialize. An overlay writes USER-tier files onto a user branch only.
-2. **CORE-refusal (path-authoritative).** Never materialize a dest that
+2. **Allowlist and CORE-refusal (path-authoritative).** Write only where
+   `ALLOWED_DESTS` says an overlay may: harness settings, hooks, scripts,
+   personas, `work/` and unknown paths are refused in every verb. A `LEFT` line
+   or `left behind` in `status` is a refused file from an earlier sync: **show it
+   to the person, never delete it yourself.** Also never materialize a dest that
    classifies `core`, is `_`-prefixed, is a cluster-wrapper `README.md`, is a
    `_template`/`_schema`, or path-escapes the tree. **Path classification wins:**
    an inline `scope: org` line can only re-tier a dest on a frontmatter-bearing
@@ -109,7 +116,7 @@ conflict/precedence model, and 3-way base recovery live in `references/workflow.
    requires an **explicit `[y]`** when a file of it arrives for the first time
    (shown in the preview). A skill folder is one unit, all or none, so a
    SKILL.md never lands without the reference it routes to. config / rule
-   files batch-confirm. `--yes` is valid non-interactively for
+   files are written without a question. `--yes` is valid non-interactively for
    **non-behavioural** files only; a behavioural unit is then **withheld**
    whole, and `status` counts it as `pending-confirm`. Where no prompt can
    be answered (an agent session, no tty), the person names the unit instead:

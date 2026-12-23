@@ -143,10 +143,16 @@ and how — schema + field-by-field comments live in
 **Hard rules the engine refuses or warns on** (the org honours them at authoring
 time; the consumer engine enforces them again at materialize time):
 
-- **Never ship** `_template.yaml` / `_schema.yaml`, a cluster-wrapper
-  `README.md`, `identity/personas/**`, or `work/**`. Those are CORE or
-  per-user — not overlay content. (`selection.exclude` should list them; the
-  engine CORE-refuses them anyway.)
+- **Only the paths in the table below are written.** Everything else is refused
+  in `add`, `sync`, `apply` and the scheduled run alike, whatever the manifest
+  declares: harness settings and hooks (`.claude/settings*.json`,
+  `.claude/hooks/`, the dotfolders of other agents), `scripts/`, the consumer's
+  own areas (`identity/personas/**`, `work/**`, `rules/user/**`,
+  `protocols/standing-orders/user/**`), and any path nobody has a rule for.
+- **Never ship** `_template.yaml` / `_schema.yaml` or a cluster-wrapper
+  `README.md`. Those are CORE. (`selection.exclude` should list them and the
+  private areas above; the engine refuses them anyway.)
+- **Regular files only.** A symlink in the overlay is refused, never followed.
 - **Discoverable instances** (contexts, projects, mandants, …) **must be FLAT**
   `<slug>.yaml`. The Bridge's `discover()` globs `<wrapper>/<types>/*.yaml` and
   cannot see a nested folder — the engine *warns* on nested-context discovery.
@@ -154,6 +160,50 @@ time; the consumer engine enforces them again at materialize time):
   cannot collide with a user's own flat-discovered file of the same name.
 - **Accounts carry only** `azure-keyvault://` / `keychain://` / `1password://`
   URI references. A raw-secret scan **refuses** the file otherwise.
+
+### Where an overlay may write
+
+| Path | Files | Asked |
+|---|---|---|
+| `skills/<name>/**` | any, except names starting with `_` | one `[y]` per skill folder |
+| `.claude/agents/<name>.md` | flat Markdown | `[y]` per file |
+| `identity/agent/IDENTITY.md`, `identity/agent/SOUL.md` | exactly these two | `[y]` per file: they load in every session |
+| `rules/org/**` | Markdown | no |
+| `docs/org/**`, `identity/designs/**` | Markdown, YAML, images | no |
+| `identity/{accounts,contracts,mail-footers,mandants}/**` | YAML, Markdown | no |
+| `infra/{a2a-brokers,a2a-peers,channels,remotes,secret-stores}/**` | YAML, Markdown | no |
+| `workflow/{briefings,cockpit-presets,contexts,mail-profiles,projects}/**` | YAML, Markdown | no |
+| `themes/<name>.yaml` | YAML | no |
+| `ecosystem.<org>.yaml` | YAML, not `personal` or `local` | no |
+
+"Asked: no" means the file is written without a question, by an interactive run
+too. The review before that is the merge in the overlay repo: **whoever may
+merge there writes these files into every subscribed Bridge.** The question is
+asked when a file arrives for the first time. A changed text of a skill or
+sub-agent you accepted earlier arrives like a config update, in the scheduled
+run as well.
+
+The path decides what is asked: `kind: config` on a skill does not remove the
+`[y]`. Outside a skill folder, hidden files and files an agent loads by name
+(`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) are refused at any depth. The list is
+`ALLOWED_DESTS` in `scripts/overlay.py`; a new family that an overlay should
+ship is added there and in `docs/data-model.yaml`, and a test holds the two
+together.
+
+**Files from an earlier sync.** An engine from before this list may have written
+a file that is refused now. `sync` and `apply` report it as `LEFT`, `status`
+lists it under `left behind`, the scheduled run names it too. It is neither
+updated nor deleted: read it, and delete it yourself if you did not want it.
+Then the report stops. `remove` deletes it with the other unmodified files
+and names it.
+
+**A refused update is not a removal.** When the overlay still ships a file but
+the new version is refused (a symlink, a raw secret), the installed copy stays.
+
+**A name is a claim.** `add` refuses a name that already belongs to a
+subscription or to another upstream, and a cache is used only when it is a clone
+of the subscribed URL. A path that differs from an existing file only in case is
+refused, since macOS and Windows treat both as one file.
 
 ## Authoring an overlay
 
@@ -372,7 +422,8 @@ The whole design exists to keep org content out of the public OSS upstream
 > `kind: standing-order` (forcing a behavioural `[y]`), but the `example-org`
 > fixture deliberately ships none until the framework settles how a flat org
 > standing order is tiered (a `protocols/standing-orders/org/` folder like
-> `rules/org/`, or a dedicated tier field). Express org-wide behaviour via a
+> `rules/org/`, or a dedicated tier field). Until then the engine refuses every
+> path under `protocols/standing-orders/`, the consumer's own `user/` included. Express org-wide behaviour via a
 > `skill`, `agent`, or a `rules/org/` rule for now.
 
 Full normative statement of each gate:
@@ -528,8 +579,9 @@ load-bearing order, condensed:
 4. **Plan** — expand `selection.include` minus `exclude` over the cache,
    intersect `materialize.select`, union the `files[]` exceptions; map `src →
    dest` by stripping `source_root`.
-5. **CORE-refuse** any `dest` that is core / `_`-prefixed / a wrapper README /
-   `_template|_schema` / path-escapes the tree; refuse a `dest` owned by another
+5. **Refuse** any `dest` outside the list in § Where an overlay may write, and
+   any that is core / `_`-prefixed / a wrapper README / `_template|_schema` /
+   path-escapes the tree, directly or through a symlink; refuse a `dest` owned by another
    overlay of higher precedence.
 6. **Merge-not-clobber** — the four-case classification above (a–d).
 7. **3-way merge** for local edits — never clobber.
@@ -546,7 +598,7 @@ load-bearing order, condensed:
     all or none, so no half skill is written. The answer covers the folder's
     files the consumer already has and the files upstream removed from it (a
     withheld folder is not pruned); only `on_conflict: skip` keeps a consumer's
-    own file inside an accepted folder. Config and rule files batch-confirm.
+    own file inside an accepted folder. Config and rule files are written without a question.
     `a` at any gate says yes to all remaining gates of the run; an unknown
     answer repeats the question, it is never read as no.
 12. **Write a COPY atomically** (never a symlink); `materialized_sha256 = hash

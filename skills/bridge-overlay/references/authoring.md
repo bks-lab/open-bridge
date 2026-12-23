@@ -25,8 +25,8 @@ narrative lives in `docs/org-overlays.md`. Schemas are authoritative:
     ├── workflow/projects/<org>-platform.yaml
     ├── identity/mandants/<org>-team.yaml
     ├── identity/accounts/<org>-azure.yaml
-    ├── skills/<org>-context/SKILL.md
-    └── protocols/standing-orders/<org>-routing.md
+    ├── rules/org/<org>-routing.md
+    └── skills/<org>-context/SKILL.md
 ```
 
 **Materialization:** every `tree/<path>` materializes to `<path>` (the engine
@@ -44,6 +44,9 @@ subscribe:
 |---|---|---|
 | **Never ship** `_template.yaml` / `_schema.yaml` | **HARD-REFUSE** | those are CORE — they ship with open-bridge, not your overlay |
 | **Never ship** a cluster-wrapper `README.md` | **HARD-REFUSE** | CORE docs; an overlay isn't documentation |
+| Ship **only** paths listed in `docs/org-overlays.md` § Where an overlay may write | **HARD-REFUSE** anything else | settings, hooks, scripts and unknown paths would act on the member's machine |
+| **Never ship** a symlink | **HARD-REFUSE** | it would copy a file of the member's machine |
+| **Never ship** `protocols/standing-orders/**` | **HARD-REFUSE** | org tiering is open; use a skill or `rules/org/` |
 | **Never ship** `identity/personas/**` | **HARD-REFUSE** | a persona is an identity the *user* holds, never org-supplied |
 | **Never ship** `work/**` | **HARD-REFUSE** | the consumer's task state, not yours |
 | **Never ship** anything that classifies `core` or `_`-prefixed | **HARD-REFUSE** | overlays write `scope: org` only |
@@ -104,8 +107,8 @@ files:
   - dest: skills/example-org-context/SKILL.md
     kind: skill
 
-  - dest: protocols/standing-orders/example-org-routing.md
-    kind: standing-order
+  - dest: rules/org/example-org-routing.md
+    kind: rule
     on_conflict: skip            # keep the consumer's version if they have one
 
   # An account file the consumer must complete before it's usable. The shipped
@@ -130,7 +133,7 @@ Notes:
   already filled it on a prior sync isn't re-asked.
 - `kind: skill|agent|standing-order` = **behavioural** → the consumer sees an
   explicit `[y]` (one per skill folder, all or none); `--yes` can't
-  auto-accept it (only `--accept <unit>`, which names it, can). `kind: config|rule` = batch-confirmable.
+  auto-accept it (only `--accept <unit>`, which names it, can). `kind: config|rule` = written without a question.
 - **Prompt-fields are for per-CONSUMER values only** (a subscription GUID, the
   consumer's own board). NEVER mark a **shared org fact** — a GitHub board number,
   an org recipient email — as a `prompt_field`: it is identical for every consumer,

@@ -36,13 +36,17 @@ Safety model:
   - never materialize off a user/* branch (CORE branches stay clean)
   - HARD-REFUSE a dest that classifies CORE, is `_`-prefixed, is a wrapper
     README/_template/_schema, or path-escapes the repo root
+  - write only where ALLOWED_DESTS says an overlay may: any other path is
+    refused, never taken as config
+  - never follow a symlink, in the overlay or out of the consumer
   - the raw-secret regex runs BEFORE every write; the no-scrub-leak
     CORE-boundary scan runs ONLY when the materialize target is itself core
     (an org overlay never writes core — core-leak protection lives at the
     consumer's push boundary + scope tiering, not at materialization)
   - behavioural files (skill/agent/standing-order) force an explicit [y],
     asked once per skill FOLDER (all or none) and once per agent/order file;
-    a run without a person withholds the whole unit and `status` counts it
+    a run without a person withholds the whole unit and `status` counts it.
+    The path decides what is behavioural, a manifest `kind` cannot lower it
   - the lock stores prompted-field PATHS only, never the user's values
   - writes are atomic COPIES (never symlinks); --dry-run stops before any write
 
@@ -66,6 +70,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -280,7 +285,8 @@ def heal_exec_bit(dest: str, executable: bool) -> None:
     """Give an unchanged mirrored script its exec bit back without rewriting
     it: copies made before writes kept the mode sit at 0600 with the right
     bytes, so no write ever comes along to fix them."""
-    if executable and os.path.exists(dest) and not os.access(dest, os.X_OK):
+    if (executable and os.path.isfile(dest) and not os.path.islink(dest)
+            and not os.access(dest, os.X_OK)):
         os.chmod(dest, _with_exec(stat.S_IMODE(os.stat(dest).st_mode)))
 
 
@@ -333,6 +339,8 @@ def load_yaml_file(path: str):
             return yaml.safe_load(fh)
     except yaml.YAMLError as exc:
         raise OverlayError(f"malformed YAML in {path}: {exc}")
+    except UnicodeDecodeError:
+        raise OverlayError(f"{path} is not UTF-8")
 
 
 def dump_yaml(data) -> str:
@@ -690,7 +698,9 @@ class Consumer:
                 "# overlay-materialized org content — kept OUT of git so a fork",
                 "# (public by default) can't publish it via `git add -A`. This is",
                 "# the local, untracked exclude file; dropped on `overlay remove`.",
-                *(f"/{d}" for d in sorted(set(dests))),
+                # Escaped: a dest is a name, never a pattern.
+                *("/" + re.sub(r"([\\*?\[\] ])", r"\\\1", d)
+                  for d in sorted(set(dests))),
                 end]
         block = "\n".join(body) + "\n"
         existing = ""
@@ -769,15 +779,37 @@ class Consumer:
 # Cache (sparse partial clone with full-clone fallback)
 # ---------------------------------------------------------------------------
 
+def checked_name(name) -> str:
+    """The name becomes a folder that is replaced as a whole, and it may come
+    from the manifest. The schema has a pattern for it, but the schema only runs
+    where check-jsonschema is installed."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        raise OverlayError(f"overlay name {name!r} must be one plain word "
+                           f"(letters, digits, '.', '_', '-')")
+    return name
+
+
 def cache_dir(consumer: Consumer, name: str) -> str:
+    if name != "_pending":
+        checked_name(name)
     return os.path.join(consumer.root, CACHE_BASE, name)
+
+
+def cache_is_from(cache: str, url: str | None) -> bool:
+    """Whether the cache was cloned from `url`. A cache is found by the overlay's
+    name, and a name is something any overlay can claim. The raw config value,
+    since `git remote get-url` applies insteadOf rewrites."""
+    proc = run_git(["config", "--local", "--get", "remote.origin.url"],
+                   cwd=cache, check=False)
+    return proc.returncode == 0 and proc.stdout.strip() == url
 
 
 def ensure_cache(consumer: Consumer, name: str, url: str, ref: str,
                  source_root: str) -> str:
-    """Clone (sparse, blob-filtered) or update the overlay cache. Returns path."""
+    """Clone (sparse, blob-filtered) or update the overlay cache. Returns path.
+    A cache of another URL is replaced, never updated."""
     cache = cache_dir(consumer, name)
-    if os.path.isdir(os.path.join(cache, ".git")):
+    if os.path.isdir(os.path.join(cache, ".git")) and cache_is_from(cache, url):
         update_cache(cache, ref)
         return cache
     os.makedirs(os.path.dirname(cache), exist_ok=True)
@@ -857,7 +889,13 @@ def merge_base_blob(cache: str, old_sha: str | None, src: str,
 # Manifest
 # ---------------------------------------------------------------------------
 
+def refuse_linked_manifest(cache: str) -> None:
+    if os.path.islink(os.path.join(cache, MANIFEST_FILE)):
+        raise OverlayError(f"{MANIFEST_FILE} is a symlink, only a regular file is read")
+
+
 def read_manifest(cache: str) -> tuple[dict, str]:
+    refuse_linked_manifest(cache)
     path = os.path.join(cache, MANIFEST_FILE)
     if not os.path.exists(path):
         raise OverlayError(f"overlay has no {MANIFEST_FILE} at its root")
@@ -892,6 +930,7 @@ def valid_fragment_name(frag: object) -> bool:
 
 
 def validate_manifest(cache: str) -> None:
+    refuse_linked_manifest(cache)
     schema = os.path.join(SCRIPT_DIR, "..", "docs", "schemas",
                           "overlay-manifest.schema.yaml")
     schema = os.path.normpath(schema)
@@ -930,9 +969,14 @@ def validate_manifest(cache: str) -> None:
 
 def manifest_defaults(manifest: dict) -> dict:
     d = (manifest.get("defaults") or {})
+    source_root = d.get("source_root", DEFAULT_SOURCE_ROOT)
+    if (not isinstance(source_root, str) or os.path.isabs(source_root)
+            or ".." in source_root.replace("\\", "/").split("/")):
+        raise OverlayError(
+            f"defaults.source_root {source_root!r} must be a folder inside the overlay")
     return {
         "scope": d.get("scope", "org"),
-        "source_root": d.get("source_root", DEFAULT_SOURCE_ROOT),
+        "source_root": source_root,
         "on_conflict": d.get("on_conflict", "prompt"),
     }
 
@@ -952,6 +996,104 @@ ENTRY_FILES = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.md")
 # org overlay; INSTANCE.md never does, so a fork's prose there is never
 # overwritten by a sync.
 INSTANCE_FILE = "identity/agent/INSTANCE.md"
+
+# Where an overlay may write. Everything else is refused, so a path nobody
+# thought of (harness settings, hooks, scripts, a new tool's dotfolder) stays
+# out without anyone listing it. The wrapper families are the ones the router
+# lets a file declare `scope: org` for (_CLUSTER_WRAPPER_RE in
+# categorize-commits.py) plus the ones docs/data-model.yaml says live in an
+# overlay, minus identity/personas/. Matched case-sensitively on purpose: on
+# macOS and Windows `Rules/user/` IS `rules/user/`, and only the exact spelling
+# gets in. Held to the data model by scripts/tests/test_overlay_destinations.py.
+_NAME = r"[A-Za-z0-9][^/]*"
+ALLOWED_DESTS = tuple(re.compile(p) for p in (
+    rf"skills/{_NAME}/.+",
+    rf"\.claude/agents/{_NAME}\.md",
+    r"identity/agent/(?:IDENTITY|SOUL)\.md",
+    r"rules/org/.+\.md",
+    r"docs/org/.+\.(?:md|ya?ml|svg|png|jpe?g|gif|webp)",
+    r"identity/designs/.+\.(?:md|ya?ml|svg|png|jpe?g|gif|webp)",
+    r"identity/(?:accounts|contracts|mail-footers|mandants)/.+\.(?:ya?ml|md)",
+    r"infra/(?:a2a-brokers|a2a-peers|channels|remotes|secret-stores)/.+\.(?:ya?ml|md)",
+    r"workflow/(?:briefings|cockpit-presets|contexts|mail-profiles|projects)/.+\.(?:ya?ml|md)",
+    rf"themes/{_NAME}\.yaml",
+    # the registry fragment of an org; personal and local are the consumer's own
+    r"ecosystem\.(?!(?:personal|local)\.)[a-z][a-z0-9-]*\.yaml",
+))
+# Files an agent harness loads by name from any folder it reads in. Inside a
+# skill they pass: the skill folder is confirmed by a person as a whole.
+NESTED_ENTRY_NAMES = frozenset({
+    "claude.md", "claude.local.md", "agents.md", "agents.override.md",
+    "gemini.md", "copilot-instructions.md"})
+
+
+def path_refusal(dest: str) -> str | None:
+    """Why no overlay may write `dest`, judged by the path alone, or None."""
+    if (dest != os.path.normpath(dest).replace(os.sep, "/") or "\\" in dest
+            or any(ord(c) < 32 or ord(c) == 127 for c in dest)):
+        return "not a plain relative path"
+    low = dest.casefold()
+    if low in {e.casefold() for e in ENTRY_FILES}:
+        return "entry file (a CLAUDE.md shadows AGENTS.md entirely)"
+    if low == INSTANCE_FILE.casefold():
+        return "instance file (identity/agent/INSTANCE.md is never shipped)"
+    if not any(p.fullmatch(dest) for p in ALLOWED_DESTS):
+        return "not a path an overlay may write (docs/org-overlays.md)"
+    if not dest.startswith("skills/"):
+        parts = low.split("/")
+        if parts[-1] in NESTED_ENTRY_NAMES:
+            return "entry file (an agent loads it from any folder)"
+        if any(x.startswith(".") for x in parts if x != ".claude" or parts[0] != x):
+            return "hidden file or folder"
+    return None
+
+
+def link_refusal(dest: str, root: str) -> str | None:
+    """Refuse a dest whose folder in the consumer is, through a symlink, a place
+    outside the repo or one an overlay may not write."""
+    real_root = os.path.realpath(root)
+    parent = os.path.dirname(dest)
+    real = os.path.realpath(os.path.join(root, parent))
+    if real == os.path.normpath(os.path.join(real_root, parent)):
+        return None
+    if real != real_root and not real.startswith(real_root + os.sep):
+        return "its folder is a symlink that leaves the repo"
+    rel = os.path.relpath(os.path.join(real, os.path.basename(dest)), real_root)
+    why = path_refusal(rel.replace(os.sep, "/"))
+    return f"its folder is a symlink to {os.path.dirname(rel)}: {why}" if why else None
+
+
+def case_refusal(dest: str, root: str) -> str | None:
+    """Refuse a dest that differs from something the consumer has only in case.
+    On macOS and Windows both names are one file, so `themes/Professional.yaml`
+    would replace the shipped `themes/professional.yaml`."""
+    folder = root
+    for part in dest.split("/"):
+        try:
+            names = [unicodedata.normalize("NFC", n) for n in os.listdir(folder)]
+        except OSError:
+            return None
+        want = unicodedata.normalize("NFC", part)
+        if want not in names:
+            twin = next((n for n in names if n.casefold() == want.casefold()), None)
+            return f"differs only in case from the existing {twin}" if twin else None
+        folder = os.path.join(folder, part)
+    return None
+
+
+def source_refusal(cache: str, abs_src: str) -> str | None:
+    """Only a regular file of the overlay itself is a source. A symlink would
+    copy whatever it points to on THIS machine into the consumer."""
+    rel = os.path.relpath(abs_src, cache)
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return "the source lies outside the overlay"
+    if os.path.exists(abs_src) and not os.path.isfile(abs_src):
+        return "the source is not a regular file"
+    if os.path.realpath(abs_src) != os.path.normpath(
+            os.path.join(os.path.realpath(cache), rel)):
+        return "the overlay ships a symlink here, only regular files are copied"
+    return None
+
 
 # Paths where the framework treats frontmatter `scope:` as authoritative
 # (classify_file reads frontmatter ONLY for these). Inline/resolved scope may
@@ -999,6 +1141,8 @@ def skill_dir_scope(cache: str, source_root: str, dest: str) -> str | None:
     if not m or m.group(2) == "SKILL.md":
         return None
     md = os.path.join(cache, source_root.rstrip("/"), "skills", m.group(1), "SKILL.md")
+    if source_refusal(cache, md):
+        return None
     try:
         with open(md, "rb") as fh:
             return staged_scope(fh.read())
@@ -1029,7 +1173,7 @@ def dest_refusal(dest: str, content: bytes, consumer: Consumer,
     if base.startswith("_"):
         return "reserved _-prefixed file"
     # Cluster-wrapper README is CORE.
-    if base == "README.md" and dest.startswith(CLUSTER_WRAPPERS):
+    if base.casefold() == "readme.md" and low.startswith(CLUSTER_WRAPPERS):
         return "cluster-wrapper README (CORE)"
     # Effective scope. Path classification is AUTHORITATIVE for a CORE dest:
     # inline/resolved scope may only rescue it on a frontmatter-bearing path
@@ -1042,6 +1186,10 @@ def dest_refusal(dest: str, content: bytes, consumer: Consumer,
     scope = staged_scope(content) or resolved_scope or path_class
     if scope == "core":
         return "classifies CORE (org overlays never ship CORE files)"
+    why = (path_refusal(dest) or link_refusal(dest, consumer.root)
+           or case_refusal(dest, consumer.root))
+    if why:
+        return why
     # Ownership across overlays — a lower-precedence overlay cannot override a
     # dest already owned by a higher-precedence one.
     for other_name, entry in (lock.get("overlays") or {}).items():
@@ -1108,27 +1256,22 @@ def leak_check(content: bytes, target_scope: str = "org", dest: str = "") -> lis
         ".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".go", ".rb", ".rs",
         ".java", ".kt", ".c", ".h", ".cpp", ".cs", ".php", ".sh", ".bash",
         ".zsh", ".ps1", ".psm1", ".lua", ".pl", ".swift", ".sql"))
-    for raw_line in text.splitlines():
+    # A reason names the kind and the line, never the text: it ends up in logs,
+    # in the unattended record and in a session.
+    for number, raw_line in enumerate(text.splitlines(), 1):
         hit = None
-        for pat in RAW_SECRET_PATTERNS:
-            if pat.search(raw_line):
-                hit = raw_line.strip()[:60]
-                break
-        if hit is None:
-            blob = decoded_id_secret(raw_line)
-            if blob:
-                hit = f"base64 id:secret credential {blob[:20]}…"
+        if any(pat.search(raw_line) for pat in RAW_SECRET_PATTERNS):
+            hit = "known credential format"
+        if hit is None and decoded_id_secret(raw_line):
+            hit = "base64 id:secret credential"
         if hit is None:
             # Deliberately on the RAW line, BEFORE the comment strip below: the
             # real find was inside a `#` comment, which the assignment heuristic
-            # discards. Only the first 8 chars are echoed — a reason string that
-            # quotes the whole pair re-materializes the secret in the log that
-            # was supposed to stop it.
-            pair = plaintext_id_secret(raw_line)
-            if pair:
-                hit = f"plaintext id:secret credential {pair[:8]}… (redacted)"
+            # discards.
+            if plaintext_id_secret(raw_line):
+                hit = "plaintext id:secret credential"
         if hit:
-            reasons.append(f"raw secret material: {hit}")
+            reasons.append(f"raw secret material: {hit}, line {number} (not shown)")
         if is_code:
             continue                                # format scan only on code
         code = raw_line.split("#", 1)[0]            # drop trailing comment
@@ -1139,7 +1282,8 @@ def leak_check(content: bytes, target_scope: str = "org", dest: str = "") -> lis
         # URI ref, ${var}, or a function-call/expression (has `(`) is not a literal.
         if value.startswith(SECRET_URI_PREFIXES) or "${" in value or "(" in value:
             continue
-        reasons.append(f"raw secret assignment: {code.strip()[:60]}")
+        reasons.append(f"raw secret assignment: {m.group(1)}, line {number} "
+                       f"(value not shown)")
     return reasons
 
 
@@ -1278,7 +1422,7 @@ class PlanItem:
     __slots__ = ("src", "dest", "kind", "prompt_fields", "on_conflict",
                  "source_bytes", "source_sha", "state", "reason",
                  "staged_bytes", "materialized_sha", "prompted_fields",
-                 "source_executable")
+                 "source_executable", "leftover", "keep_installed")
 
     def __init__(self, src, dest, kind, prompt_fields, on_conflict):
         self.src = src
@@ -1294,6 +1438,11 @@ class PlanItem:
         self.materialized_sha = ""
         self.prompted_fields: list[str] = []
         self.source_executable = False
+        # Refused now, but on disk and in the lock from an earlier sync.
+        self.leftover = False
+        # The overlay still ships the file but this version of it is refused:
+        # the copy installed earlier stays, it was not removed upstream.
+        self.keep_installed = False
 
 
 def gate_unit(dest: str) -> str:
@@ -1334,10 +1483,11 @@ def accept_units(raw: list[str] | None) -> set[str]:
     out: set[str] = set()
     for group in raw or []:
         for name in group:
-            name = name.strip().lstrip("./")
-            if not name:
+            # Whole "." segments only: stripping the characters turned
+            # .claude/agents/x.md into claude/agents/x.md, which matches nothing.
+            parts = [p for p in name.strip().split("/") if p and p != "."]
+            if not parts:
                 continue
-            parts = [p for p in name.split("/") if p]
             if len(parts) >= 2 and parts[0] == "skills":
                 out.add(f"skills/{parts[1]}/")
             else:
@@ -1404,13 +1554,26 @@ def held_prune(prune: list[dict], units: dict[str, list["PlanItem"]]) -> dict[st
 def infer_kind(dest: str) -> str:
     if dest.startswith("skills/"):
         return "skill"
-    if re.match(r"^\.claude/agents/", dest):
+    # IDENTITY.md and SOUL.md load in every session: who the agent is, so they
+    # are gated like a sub-agent.
+    if dest.startswith((".claude/agents/", "identity/agent/")):
         return "agent"
     if dest.startswith("protocols/standing-orders/"):
         return "standing-order"
     if dest.startswith("rules/"):
         return "rule"
     return "config"
+
+
+def effective_kind(dest: str, declared: str | None) -> str:
+    """The manifest may make a file behavioural, never the other way round: a
+    skill declared `kind: config` would otherwise skip the [y]."""
+    inferred = infer_kind(dest)
+    if inferred in BEHAVIOURAL_KINDS or not declared:
+        return inferred
+    if declared == FRAGMENT_KIND and not valid_fragment_name(dest):
+        return inferred
+    return declared
 
 
 def expand_selection(cache: str, source_root: str, manifest: dict,
@@ -1443,7 +1606,7 @@ def expand_selection(cache: str, source_root: str, manifest: dict,
                 continue
             seen.add(dest)
             exc = files_exc.get(dest, {})
-            kind = exc.get("kind") or infer_kind(dest)
+            kind = effective_kind(dest, exc.get("kind"))
             items.append(PlanItem(
                 src=full,
                 dest=dest,
@@ -1477,7 +1640,7 @@ def expand_selection(cache: str, source_root: str, manifest: dict,
         items.append(PlanItem(
             src=sroot + dest,
             dest=dest,
-            kind=exc.get("kind") or infer_kind(dest),
+            kind=effective_kind(dest, exc.get("kind")),
             prompt_fields=exc.get("prompt_fields") or [],
             on_conflict=exc.get("on_conflict"),
         ))
@@ -1503,7 +1666,8 @@ def build_plan(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
     # consumer's own registry entries.
     fragment = manifest.get("ecosystem_fragment")
     if (fragment and valid_fragment_name(fragment)
-            and os.path.isfile(os.path.join(cache, fragment))
+            and (os.path.isfile(os.path.join(cache, fragment))
+                 or os.path.islink(os.path.join(cache, fragment)))
             and not any(it.dest == fragment for it in items)):
         items.append(PlanItem(src=fragment, dest=fragment, kind=FRAGMENT_KIND,
                               prompt_fields=[], on_conflict=None))
@@ -1525,6 +1689,13 @@ def build_plan(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
             abs_src = os.path.join(cache, it.src)   # overlay root, not source_root
         else:
             abs_src = os.path.join(cache, source_root.rstrip("/"), it.dest)
+        # Before the first read, so nothing outside the overlay is opened.
+        refusal = source_refusal(cache, abs_src)
+        if refusal:
+            it.state = "core-refused"
+            it.reason = refusal
+            it.keep_installed = it.dest in lock_files
+            continue
         try:
             with open(abs_src, "rb") as fh:
                 it.source_bytes = fh.read()
@@ -1575,6 +1746,7 @@ def build_plan(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
         if leaks:
             it.state = "leak-refused"
             it.reason = "; ".join(leaks)[:300]
+            it.keep_installed = it.dest in lock_files
             continue
 
         planned_dests.add(it.dest)
@@ -1636,8 +1808,25 @@ def build_plan(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
 
     # Prune: in lock but absent from new plan.
     prune: list[dict] = []
+    kept = {it.dest for it in items if it.keep_installed}
     for dest, lf in lock_files.items():
         if dest in planned_dests:
+            continue
+        why = path_refusal(dest) or link_refusal(dest, consumer.root)
+        if why:
+            # An earlier sync wrote it, before ALLOWED_DESTS or before the
+            # consumer linked the folder away. Not pruned: what it did here is
+            # for a person to see. It stays in the lock and in every report
+            # until they delete it.
+            if os.path.lexists(os.path.join(consumer.root, dest)):
+                it = next((i for i in items if i.dest == dest), None)
+                if it is None:
+                    it = PlanItem(lf.get("src"), dest, infer_kind(dest), [], None)
+                    items.append(it)
+                it.state, it.leftover = "core-refused", True
+                it.reason = f"{why}; written by an earlier sync, still here"
+            continue
+        if dest in kept:
             continue
         dest_abs = os.path.join(consumer.root, dest)
         clean = (os.path.exists(dest_abs)
@@ -1826,7 +2015,18 @@ def materialize(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
     for it in items:
         if it.state in ("core-refused", "leak-refused"):
             counts[it.state] += 1
-            sys.stderr.write(f"  REFUSE {it.dest}: {it.reason}\n")
+            if it.leftover:
+                sys.stderr.write(
+                    f"  LEFT   {it.dest}: {it.reason}. Neither updated nor "
+                    f"deleted: read it, and delete it yourself if you did not "
+                    f"want it\n")
+                file_locks.append(dict(prev_files[it.dest]))
+                continue
+            prev = prev_files.get(it.dest) if it.keep_installed else None
+            if prev:
+                file_locks.append(dict(prev))
+            sys.stderr.write(f"  REFUSE {it.dest}: {it.reason}"
+                             + ("; the installed version stays" if prev else "") + "\n")
             continue
         if it.state == "error":
             sys.stderr.write(f"  ERROR  {it.dest}: {it.reason}\n")
@@ -2037,7 +2237,8 @@ def materialize(consumer: Consumer, cache: str, manifest: dict, defaults: dict,
     # bridge-config.yaml — the dests then become normal, `git add`-able tracked
     # files instead. Never auto-derived from the consumer repo's visibility.
     ig_dests = [fl["dest"] for fl in file_locks]
-    if fragment and fragment not in ig_dests:
+    refused_dests = {it.dest for it in items if it.state in ("core-refused", "leak-refused")}
+    if fragment and fragment not in ig_dests and fragment not in refused_dests:
         ig_dests.append(fragment)
     if track_managed_dests:
         # Clean up a block a prior run may have written (e.g. the switch was
@@ -2093,7 +2294,7 @@ def upsert_upstream_block(consumer: Consumer, name: str, url: str, ref: str,
     if not isinstance(upstreams, list):
         upstreams = []
         cfg["upstreams"] = upstreams
-    repo = re.sub(r"^.*[:/]([^/]+/[^/]+?)(?:\.git)?$", r"\1", url)
+    repo = repo_slug(url)
     entry: dict | None = None
     for u in upstreams:
         if isinstance(u, dict) and u.get("name") == name:
@@ -2186,9 +2387,28 @@ def cmd_add(consumer: Consumer, args) -> int:
     select = args.select or ["**"]
     track_managed_dests = args.track_managed_dests
 
-    # 1) cache the repo (need it to read the manifest → name fallback).
-    tmp_name = name or "_pending"
-    cache = ensure_cache(consumer, tmp_name, args.git_url, ref, DEFAULT_SOURCE_ROOT)
+    # 1) cache the repo (need it to read the manifest → name fallback). Always
+    #    into a fresh _pending: the name is the overlay's own claim, so no cache
+    #    of a subscription is touched before that claim is checked below.
+    pending = cache_dir(consumer, "_pending")
+    if os.path.lexists(pending):
+        shutil.rmtree(pending)
+    try:
+        return _add_from_pending(consumer, args, name, ref, precedence, select,
+                                 track_managed_dests, interactive, accept, seen)
+    finally:
+        shutil.rmtree(pending, ignore_errors=True)
+
+
+def repo_slug(url: str) -> str:
+    return re.sub(r"^.*[:/]([^/]+/[^/]+?)(?:\.git)?$", r"\1", url)
+
+
+def _add_from_pending(consumer: Consumer, args, name: str | None, ref: str,
+                      precedence: int, select: list[str],
+                      track_managed_dests: bool, interactive: bool,
+                      accept: set[str], seen: set[str]) -> int:
+    cache = ensure_cache(consumer, "_pending", args.git_url, ref, DEFAULT_SOURCE_ROOT)
     validate_manifest(cache)
     manifest, manifest_sha = read_manifest(cache)
     defaults = manifest_defaults(manifest)
@@ -2196,19 +2416,18 @@ def cmd_add(consumer: Consumer, args) -> int:
         name = (manifest.get("overlay") or {}).get("name")
         if not name:
             raise OverlayError("overlay manifest has no name and --name not given")
-        # relocate the cache to its real name
-        if tmp_name != name:
-            real = cache_dir(consumer, name)
-            os.makedirs(os.path.dirname(real), exist_ok=True)
-            if os.path.exists(real):
-                shutil.rmtree(real)
-            shutil.move(cache, real)
-            cache = real
+    checked_name(name)
 
     resolved = resolved_sha(cache)
     lock = consumer.load_lock()
-    if name in (lock.get("overlays") or {}):
+    if name.casefold() in {n.casefold() for n in lock.get("overlays") or {}}:
         raise OverlayError(f"overlay '{name}' already added — use 'sync' instead")
+    for u in consumer.load_config().get("upstreams") or []:
+        if (isinstance(u, dict) and u.get("name") == name
+                and u.get("repo") != repo_slug(args.git_url)):
+            raise OverlayError(
+                f"the name '{name}' belongs to another upstream "
+                f"({u.get('repo')}): pick one with --name")
 
     print(f"overlay add: {name}  ({args.git_url} @ {ref} → {resolved[:10]})")
     items, prune = build_plan(consumer, cache, manifest, defaults, select,
@@ -2218,6 +2437,13 @@ def cmd_add(consumer: Consumer, args) -> int:
         check_ecosystem_fragment(consumer, manifest, items, True)
         print("\n[dry-run] no files written.")
         return 0
+
+    # The claim holds: the cache takes its real name.
+    real = cache_dir(consumer, name)
+    if os.path.lexists(real):
+        shutil.rmtree(real)
+    shutil.move(cache, real)
+    cache = real
 
     # Persist the subscription block BEFORE materializing so a crash mid-write
     # still leaves a recoverable subscription.
@@ -2407,7 +2633,9 @@ def _unattended_one(consumer: Consumer, name: str, prev: dict | None,
            if it.state == "user-owned"
            and (it.on_conflict or defaults["on_conflict"]) == "prompt"})
     refused = sorted(it.dest for it in items
-                     if it.state in ("core-refused", "leak-refused"))
+                     if it.state in ("core-refused", "leak-refused")
+                     and not it.leftover)
+    leftover = sorted(it.dest for it in items if it.leftover)
     if dry:
         detail = [f"plan at {resolved[:10]}", "nothing written"]
         if auto:
@@ -2416,6 +2644,8 @@ def _unattended_one(consumer: Consumer, name: str, prev: dict | None,
             detail.append("pending: " + ", ".join(pending))
         if refused:
             detail.append("refused: " + ", ".join(refused))
+        if leftover:
+            detail.append("left by an earlier sync: " + ", ".join(leftover))
         return "would apply", "; ".join(detail)
     counts = materialize(consumer, cache, manifest, defaults, items, prune,
                          name, params["url"], params["ref"], resolved,
@@ -2433,6 +2663,8 @@ def _unattended_one(consumer: Consumer, name: str, prev: dict | None,
         detail.append("pending: " + ", ".join(pending))
     if refused:
         detail.append("refused: " + ", ".join(refused))
+    if leftover:
+        detail.append("left by an earlier sync: " + ", ".join(leftover))
     return "applied", "; ".join(detail)
 
 
@@ -2484,6 +2716,10 @@ def cmd_apply(consumer: Consumer, args) -> int:
                 raise OverlayError(
                     f"no cache at {CACHE_BASE}/{name} — run 'sync' first (apply "
                     f"is offline)")
+            if not cache_is_from(cache, params["url"]):
+                raise OverlayError(
+                    f"the cache at {CACHE_BASE}/{name} is not a clone of "
+                    f"{params['url']}: run 'sync' to replace it")
             validate_manifest(cache)
             manifest, manifest_sha = read_manifest(cache)
             defaults = manifest_defaults(manifest)
@@ -2538,6 +2774,7 @@ def status_data(consumer: Consumer, name: str, lock: dict) -> dict:
     counts = {"clean": 0, "locally-modified": 0, "upstream-ahead": 0, "conflict": 0,
               "orphan": 0, "pending-confirm": 0}
     out["withheld"] = []
+    out["leftover"] = []
     if os.path.isdir(os.path.join(cache, ".git")):
         try:
             manifest, _ = read_manifest(cache)
@@ -2567,6 +2804,7 @@ def status_data(consumer: Consumer, name: str, lock: dict) -> dict:
                 sum(len(m) for m in units.values())
                 + sum(len(p) for p in held_prune(prune, units).values()))
             out["withheld"] = sorted(units)
+            out["leftover"] = sorted(it.dest for it in items if it.leftover)
         except OverlayError as exc:
             out["plan_error"] = str(exc)
     out["files"] = counts
@@ -2617,6 +2855,10 @@ def cmd_status(consumer: Consumer, args) -> int:
         if d.get("withheld"):
             print("  withheld     : " + ", ".join(d["withheld"])
                   + "  (needs [y]: run 'sync' interactively, or name it: sync --accept <unit>)")
+        if d.get("leftover"):
+            print("  left behind  : " + ", ".join(d["leftover"])
+                  + "  (written by an earlier sync, refused now: read it, and "
+                    "delete it yourself if you did not want it)")
         print(f"  count(lock)  : {d['count_lock']}")
     return 0
 
@@ -2663,7 +2905,15 @@ def cmd_remove(consumer: Consumer, args) -> int:
             dest_abs = os.path.join(consumer.root, f["dest"])
             if not os.path.exists(dest_abs):
                 continue
+            linked = link_refusal(f["dest"], consumer.root)
+            if linked:
+                kept += 1
+                sys.stderr.write(f"  KEEP   {f['dest']}: {linked}\n")
+                continue
             clean = sha256_file(dest_abs) == f.get("materialized_sha256")
+            if clean and path_refusal(f["dest"]):
+                print(f"  DELETE {f['dest']}: written by an earlier sync, an "
+                      f"overlay may not place it")
             if clean:
                 os.remove(dest_abs)
                 deleted += 1
