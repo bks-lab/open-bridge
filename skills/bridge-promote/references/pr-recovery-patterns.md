@@ -2,7 +2,7 @@
 
 Generic Git/GitHub patterns for recovering from common PR failures that hit
 during fast-iteration sprints (multiple PRs against the same base). Lives in
-the `bridge-sync` skill because that's where you most likely hit them, but
+the `bridge-promote` skill because that's where you most likely hit them, but
 the patterns are useful for ANY PR work.
 
 ## Pattern 1 — Stale-Ancestor After Squash-Merge
@@ -178,11 +178,11 @@ In a static-site → Cloudflare Pages migration (2026-05-24), Pattern 1 hit
 - One more iteration during workflow fixes
 
 Documented as a memory entry in `~/.claude/.../memory/reference_pr_stale_ancestor_recovery.md`
-and surfaced here for ship-via-bridge-sync to all variants.
+and surfaced here for shipping to all variants.
 
 ## Cross-references
 
-- [[bridge-sync workflow.md]] — Step 5 conflict resolution patterns
+- [`batch.md`](batch.md) § Conflict recipes
 - `feedback_default_branch_via_gh_api` (memory) — always `gh api repos/X --jq
   .default_branch` before PR to avoid base-mismatch
 - `feedback_bridge_sync_diverged_files` (memory) — `format-patch -1 | git am

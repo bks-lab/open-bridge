@@ -186,7 +186,7 @@ cd <bridge-root>
 git add ecosystem.yaml workflow/contexts/<slug>.yaml  # only the touched ones
 git commit -m "chore(<slug>): register knowledge repo"
 # do NOT auto-push — the Bridge has CORE/USER branch rules; leave that
-# to the user (they may want to /bridge-sync or just push user/<name>).
+# to the user (they may want to /promote --all or just push user/<name>).
 ```
 
 Confirm each `git push` separately.
@@ -216,7 +216,7 @@ A short summary:
 Next steps:
   1. Read docs/knowledge-repo-pattern.md if you haven't yet
   2. Start writing into <repo>/<area>/<slug>/
-  3. Run /bridge-sync at end-of-sprint to push Bridge changes upstream
+  3. Run /promote --all at end-of-sprint to push Bridge changes upstream
 ```
 
 ## When to use a different skill instead

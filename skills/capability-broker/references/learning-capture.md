@@ -44,7 +44,7 @@ Route taken: BOTH — provisioned `imagemagick` (CLI), scaffolded `image-convert
 ## Why this scope
 
 Image conversion is generic → `scope: core` → open-bridge roadmap candidate
-after `/bridge-learn` accept and `/bridge-sync`.
+after `/bridge-learn` accept and `/promote --all`.
 
 ## Artifacts
 
@@ -59,7 +59,7 @@ after `/bridge-learn` accept and `/bridge-sync`.
 
 Notes:
 - **scope** routes the *artifact*: `core` = generic (→ open-bridge roadmap via
-  `/bridge-sync` after accept); `user`/`org` = instance-specific (local / an
+  `/promote --all` after accept); `user`/`org` = instance-specific (local / an
   org-internal overlay). Choose by "would any Bridge user want this?".
 - **evidence** is mandatory and concrete (no invented proposals) — point at the
   ledger row + the originating session.
@@ -99,7 +99,7 @@ human-approved via `/bridge-learn`, never auto-written (per
 ## 4. Roadmap candidate
 
 A `scope: core` proposal, once accepted in `/bridge-learn`, is a contribution
-candidate: `/bridge-sync` carries it to open-bridge (OSS) — the new generic
+candidate: `/promote --all` carries it to open-bridge (OSS) — the new generic
 capability becomes part of the shared Bridge, closing the compounding loop.
 
 ## What capture does NOT do
@@ -107,4 +107,4 @@ capability becomes part of the shared Bridge, closing the compounding loop.
 - ❌ Touch `work/log.md` / `work/board.md` directly here — task/log mechanics
   follow the normal standing-orders if the work warranted a task.
 - ❌ Accept, apply, or promote anything. Capture writes `pending` proposals and
-  ledger rows; `/bridge-learn` + `/bridge-sync` own accept and promotion.
+  ledger rows; `/bridge-learn` + `/promote --all` own accept and promotion.

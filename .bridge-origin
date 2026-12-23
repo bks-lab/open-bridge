@@ -7,7 +7,7 @@
 # PER-REPO DIVERGENT, intentionally: the public open-bridge repo ships
 # `is_public: true`; a PRIVATE downstream (your own clone re-homed to your own
 # repo) sets `is_public: false` AND points `repo:` at that private origin's
-# owner/name. Because the value differs per tier, /promote and /bridge-sync must
+# owner/name. Because the value differs per tier, /bridge-promote must
 # NOT overwrite this file (same convention as the ecosystem self-entry and the
 # .claude/commands tier slot).
 #

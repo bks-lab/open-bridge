@@ -145,7 +145,7 @@ description: <one line>
 under `promote.scopes.org_aliases` and routes identically to `org`. On
 promote to the OSS upstream it is scrubbed back to `org`.
 
-**Why this matters:** `/promote` and `/bridge-sync` route by **folder**
+**Why this matters:** `/bridge-promote` routes by **folder**
 (`rules/operations.md` § Scope-Routing). A personal rule in `rules/user/`
 **cannot** leak to the OSS upstream — it's structurally outside the core tier,
 not relying on a frontmatter tag being set right. Enforced two ways:

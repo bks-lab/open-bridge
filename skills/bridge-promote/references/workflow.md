@@ -12,7 +12,7 @@ Architecture: see docs/org-overlays.md (tier model). A root `CLAUDE.md` classifi
 
 ## Trigger
 
-`/promote`, `/promote --dry-run`, `/promote --repo <name>`
+`/promote`, `/promote --dry-run`, `/promote --repo <name>`, `/promote --all` (plus [`batch.md`](batch.md))
 
 ## Prerequisites
 
@@ -125,6 +125,50 @@ printf '%s\n' "$FILES" | grep -xF "$NEVER" | while read -r p; do
 done
 FILES=$(printf '%s\n' "$FILES" | drop_never_promote)
 ```
+
+Two more paths never move. A root `CLAUDE.md`, `CLAUDE.local.md` or
+`.claude/CLAUDE.md` classifies `user`, and checked out onto an upstream it would
+make Claude Code load only that file and hide `AGENTS.md` for every fork. And a
+path the destination no longer has (upstream deleted it) is skipped and
+reported, never recreated: a promote is not the place to undo a deletion. A branch
+that still carries a root `CLAUDE.md` merges upstream and runs
+`python3 scripts/migrate-entry-file.py` first (`docs/updating.md`).
+
+```bash
+# Entry shadows never move: they would hide AGENTS.md in every fork.
+SHADOWS="CLAUDE.md
+CLAUDE.local.md
+.claude/CLAUDE.md"
+printf '%s\n' "$FILES" | grep -xF "$SHADOWS" | while read -r p; do
+  [ -n "$p" ] && echo "  ⊘ entry shadow: $p (never promoted; run scripts/migrate-entry-file.py)"
+done
+FILES=$(printf '%s\n' "$FILES" | grep -vxF "$SHADOWS" || true)
+
+# A path the destination deleted is reported and skipped, not recreated.
+# Once per destination: its fetched branch tip and the merge base with it.
+DEST_REF="<upstream>/<base-branch>"          # e.g. open-bridge/main, <overlay-name>/development
+DEST_BASE=$(git merge-base HEAD "$DEST_REF" 2>/dev/null)
+if [ -z "$DEST_BASE" ] || ! git rev-parse -q --verify "$DEST_REF^{commit}" >/dev/null; then
+  echo "  ✗ $DEST_REF not fetched or unrelated: fetch it, the deletion check needs it" >&2
+  exit 1                                     # refuse: an empty ref would keep every path
+fi
+KEEP=""
+for p in $FILES; do
+  if git cat-file -e "$DEST_REF:$p" 2>/dev/null || ! git cat-file -e "$DEST_BASE:$p" 2>/dev/null; then
+    KEEP="$KEEP$p
+"
+  else
+    echo "  ⊘ gone upstream: $p (deleted in the destination, skipped)"
+  fi
+done
+FILES=$(printf '%s' "$KEEP")
+```
+
+`$DEST_REF` is the destination branch tip and `$DEST_BASE` the merge base with
+it, set per destination before the loop (run the block once per target, in its
+per-target section): a path that existed at the base and is gone at the tip was
+deleted there, while a path new on this side passes. With either one empty the
+test would read the local index and keep every path, so the block refuses.
 
 
 Use the helper:

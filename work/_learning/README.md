@@ -65,7 +65,7 @@ Everything in `work/_learning/` is **USER scope**:
 - `.gitignore` for shared Bridge variants (open-bridge, your org overlay): exclude
   `work/_learning/postmortems/`, `audit-history/`, `trigger-corrections.md`,
   `skill-usage.jsonl`, `audit-trail.md`.
-- `proposals/*.md` with `scope: core` get cherry-picked by `/bridge-sync`
+- `proposals/*.md` with `scope: core` get cherry-picked by `/promote --all`
   separately — but the proposal file ITSELF stays in USER scope; only the
   diff it describes lands in CORE.
 - The personal/seed Bridge instance keeps everything for full trend analysis.

@@ -1,4 +1,4 @@
-# /bridge-sync — Cross-repo skill-tree drift detection
+# Cross-repo skill-tree drift detection
 
 A commit-based sync misses two failure modes that survive across runs:
 
@@ -12,12 +12,12 @@ A commit-based sync misses two failure modes that survive across runs:
 
 Both are invisible to `git log "$SINCE..HEAD"` — the commits in the
 window may all be "synced" while the actual file state still drifts.
-This document defines the detection + self-correction recipes; Step 0
-of `workflow.md` runs them before any cherry-pick happens.
+This document defines the detection + self-correction recipes; `/promote --all`
+runs them before any cherry-pick happens ([`batch.md`](batch.md)).
 
 ## When this runs
 
-- **Step 0 of `/bridge-sync`** — before classifying commits in the
+- **At the start of `/promote --all`** — before classifying commits in the
   current window.
 - Manually via `/bridge-audit --check skill-tree-sync` (Check 9).
 
@@ -159,7 +159,7 @@ These skills are scope:user in the seed repo and should not have been
 synced to <target>. They originally entered via <original-commit-list>
 when the scope filter wasn't active. Source state is unchanged.
 
-Detected by: /bridge-sync Step 0 drift-audit."
+Detected by: /promote --all, drift check."
 ```
 
 PR title pattern: `chore: remove scope:user skill leaks (N skills)`.
@@ -169,11 +169,11 @@ the source skill instead.
 
 ## Surface format
 
-Step 0 always prints the matrix even when there's no drift, so a
+The check always prints the matrix even when there's no drift, so a
 clean run leaves a positive trail in the work log:
 
 ```
-Bridge Sync — Pre-sync drift audit
+Promote --all: drift check
   Source: user/<your-username> @ a1b2c3d
   Targets:
     open-bridge:main         @ HEAD=e4f5g6h  (fetched <timestamp>)
@@ -207,22 +207,22 @@ The two known failure modes that produced this drift in real life:
    `scope: core`) **plus** `protocols/standing-orders/drift-advisory.md`
    (`scope: user` per Scope-Routing path-inference). The sync
    workflow (pre-Step-0) classified the commit as MIXED, treated it
-   like the `core+org` MIXED case, and skipped it. Step 0 detects
-   the file-level drop next time `/bridge-sync` runs even though the
+   like the `core+org` MIXED case, and skipped it. The check detects
+   the file-level drop next time `/promote --all` runs even though the
    commit is no longer in the window.
 
 2. **Manual port commit `8710175`** (2026-05-08): direct port of
    `expense-tracker/`, `test-fanout/`, `voice-memos/` to
    the org overlay. `expense-tracker` had no `scope:` field at port time
    (defaulted to CORE), the other two had `scope: user` but the
-   port script didn't filter on it. Step 0 catches this on the
+   port script didn't filter on it. The check catches this on the
    next sync regardless of when it happened.
 
 ## Failure modes the recipe still won't catch
 
 - **In-place scope downgrade**: a skill is `scope: core`, gets synced,
-  is later changed to `scope: user`. Step 0 flags it as a reverse-leak
-  on the next sync — correct. But if `/bridge-sync` doesn't run for
+  is later changed to `scope: user`. The check flags it as a reverse-leak
+  on the next sync — correct. But if `/promote --all` doesn't run for
   weeks, the leak persists. Mitigation: also expose this via
   `/bridge-audit --cross-repo` so it surfaces in audits, not just
   syncs.

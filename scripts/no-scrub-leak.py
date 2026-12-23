@@ -61,7 +61,8 @@ INTERNAL_ROSTER = {INTERNAL_PATTERNS_FILE}
 SELF = {"scripts/no-scrub-leak.py"}
 
 # Leak-check tooling data that deliberately encodes the patterns/exceptions
-# (bridge-leak-check tolerance config shipped via bridge-sync overrides).
+# (bridge-leak-check tolerance config; an instance may still keep it under the
+# folder of the former bridge-sync skill).
 TOOLING_DATA = {
     "skills/bridge-sync/data/overrides/open-bridge/skills/"
     "bridge-leak-check/data/per-repo-tolerance.yaml",

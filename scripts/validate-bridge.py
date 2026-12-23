@@ -10,7 +10,7 @@ JSON Schema Draft 2020-12.
 
 Also validates that every `rules/*.md` carries an explicit `scope:`
 frontmatter value (core|org|user|private) — the field `/promote` and
-`/bridge-sync` route on. A rule with missing or invalid scope fails the
+`/bridge-promote` routes on. A rule with missing or invalid scope fails the
 check (this is what keeps generic CORE rules from leaking to open-bridge).
 
 And that every `docs/**/*.md` sits where its tier says: `docs/` ships as core,

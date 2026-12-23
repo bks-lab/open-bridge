@@ -161,7 +161,7 @@ The source contract above is a **flat mirror**: `tree/` plus a manifest, read by
 [`scripts/overlay.py`](../scripts/overlay.py) only below `defaults.source_root`
 (`tree/` when the manifest is silent). That layout decides how content gets in.
 
-- **Export, never cherry-pick.** `/bridge-promote` and `/bridge-sync` write each
+- **Export, never cherry-pick.** `/bridge-promote` writes each
   file at the path it has in your Bridge. In a flat mirror that is the repo
   root, which no consumer reads: the PR merges green and the file is invisible
   everywhere, without an error. Both skills therefore fetch every overlay

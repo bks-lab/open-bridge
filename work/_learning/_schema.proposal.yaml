@@ -105,9 +105,9 @@ properties:
   scope:
     enum: [core, org, user]
     description: |
-      Routing tag for /bridge-sync scope-based promotion.
-      core → /bridge-sync to your org overlay AND open-bridge (OSS, strict scrub)
-      org  → /bridge-sync to your org overlay only
+      Routing tag for /promote --all scope-based promotion.
+      core → /promote --all to your org overlay AND open-bridge (OSS, strict scrub)
+      org  → /promote --all to your org overlay only
       user → stays local on user/<name>, never pushed upstream
 
   target:

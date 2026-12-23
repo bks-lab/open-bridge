@@ -143,7 +143,7 @@ alias triggers in a SKILL.md) would otherwise stay flagged forever.
    - a mandant / account / persona / context / project tagged `core` or
      `org` is suspect (these carry PII / customer data) → flag for review.
 
-**Why:** explicit `scope:` is what `/promote` and `/bridge-sync` route on —
+**Why:** explicit `scope:` is what `/bridge-promote` routes on —
 a missing Group-B scope means the config silently fails to route. Confirm via
 `check-jsonschema --schemafile <wrapper>/<type>/_schema.yaml <wrapper>/<type>/*.yaml`.
 
@@ -215,13 +215,13 @@ seed repo and each configured upstream that commit-based syncs miss:
 
 **Severity:** P1 by default. P0 if a forward-drop has been outstanding
 for >2 sync windows (defined as 2× the gap between most recent
-`bridge-sync-*` tags) — that signals the auto-fix isn't running.
+`bridge-promote-*` tags) — that signals the auto-fix isn't running.
 
 **Fix proposal:**
-- Forward-drop → "Run `/bridge-sync` (Step 0 will produce a side-PR)"
-- Reverse-leak → "Run `/bridge-sync` (Step 0 will produce a cleanup PR)"
+- Forward-drop → "Run `/promote --all` (its drift check will produce a side-PR)"
+- Reverse-leak → "Run `/promote --all` (its drift check will produce a cleanup PR)"
 - The audit never auto-applies cross-repo fixes; that stays in
-  `/bridge-sync` so PR review happens through one channel.
+  `/promote --all` so PR review happens through one channel.
 
 **Separation from `bridge-leak-check`:** that skill scans file *content*
 (strings + classification); Check 9 checks directory-presence + scope-policy.
@@ -741,7 +741,7 @@ not marked fixable below: print the suggested fix, leave application to the user
 | 6 Scope | Insert `scope: core` after `name:` line | Deterministic IF user opted in |
 | 7 Routing-SoT | No | Architectural decision needed |
 | 8 Typos | Single-token patterns only (e.g. `gepushtdurch` → `gepusht durch`) | Whitelist |
-| 9 Skill-tree sync | No | Cross-repo mutation — defer to `/bridge-sync` Step 0 |
+| 9 Skill-tree sync | No | Cross-repo mutation — defer to `/promote --all` |
 | 11 Memory-gate | No | Promotion needs translation + tier choice — human-authored move |
 | 12 Config-driven | No | Move-to-config is a content move — advisory only |
 | 14 Skill learnings | No | The missing half is content: a routing block or a first entry |

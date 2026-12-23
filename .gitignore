@@ -1,7 +1,7 @@
 # open-bridge — OSS .gitignore (PUBLIC repo).
 #
-# This file is a DESTINATION OVERRIDE: bridge-sync writes it verbatim to
-# open-bridge on every promote (see skills/bridge-sync — § Destination
+# This file is a DESTINATION OVERRIDE: `/promote --all` writes it verbatim to
+# open-bridge on every promote (see skills/bridge-promote — § Destination
 # overrides). It is NOT derived from the seed's private .gitignore.
 #
 # --- USER-layer instance data: ignored here, re-allowed by a private origin ---

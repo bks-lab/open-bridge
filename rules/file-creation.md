@@ -11,7 +11,7 @@ description: Pre-write checklist — schemas, templates, conventions to verify b
 ## Why
 
 Strict layout conventions (Default-to-Folder, cluster wrappers, frontmatter)
-are what let skills, sub-agents, and `/bridge-sync` function. A file with
+are what let skills, sub-agents, and `/bridge-promote` function. A file with
 the wrong frontmatter, filename pattern, or missing companion doc looks
 fine in isolation but breaks routing, discovery, or validation downstream.
 The fix is always more expensive than the prevention.
@@ -41,7 +41,7 @@ Run this every time, in order:
      visible in the filename.
 6. **Verify the filename:** simple slug, no type-prefix.
    ✅ `identity/mandants/team.yaml` ❌ `identity/mandants/mandant.team.yaml`
-7. **Determine scope** for `/bridge-sync` routing:
+7. **Determine scope** for `/bridge-promote` routing:
    - Generic templates, schemas, docs, skills → `core` → open-bridge (+ your org overlay)
      - A `scope: core` skill must stay **config-driven**: configure via
        `bridge-config.yaml` / USER files, never hardcode instance specifics

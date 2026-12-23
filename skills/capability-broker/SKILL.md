@@ -102,7 +102,7 @@ Every outcome writes a learning (full shapes in `references/learning-capture.md`
 
 - A **proposal** in `work/_learning/proposals/` with `source.type: capability-gap`,
   an evidence chain, a `target` (the new skill / tool / account file), and a
-  `scope` (`core` if generic → open-bridge roadmap candidate via `/bridge-sync`;
+  `scope` (`core` if generic → open-bridge roadmap candidate via `/promote --all`;
   `user`/`org` if instance-specific).
 - A **ledger row** in `work/_learning/capability-gaps.md` (append-only) with the
   disposition and a recurrence counter — a one-off gap seen ≥ N times escalates

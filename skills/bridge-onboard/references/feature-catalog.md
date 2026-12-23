@@ -258,7 +258,7 @@ skills.
 **Activate:** Edit `integrations.context_sources.*` in `bridge-config.yaml` and wire the matching skill (e.g. `teams-reader`).
 
 ### Multi-Upstream Promote
-**What:** Multi-repo promotion routing — `scope: core` commits route to OSS upstream, `scope: org` to your org overlay upstream, `scope: user` stays local. `/promote` and `/bridge-sync` are the surfaces.
+**What:** Multi-repo promotion routing — `scope: core` commits route to OSS upstream, `scope: org` to your org overlay upstream, `scope: user` stays local. `/bridge-promote` is the surface.
 
 **When you need it:** You're contributing to an OSS Bridge variant (open-bridge), an internal Bridge variant, or both. Most users start with `upstreams: []` and wire when the destination repos exist.
 
