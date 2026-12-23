@@ -601,15 +601,16 @@ def _print_findings(rows: list[tuple[str, bool, str]]) -> int:
     return 0 if all(ok for _, ok, _ in rows) else 1
 
 
-def fetch_card_for(url: str, exchange: Exchange) -> dict:
+def fetch_card_for(url: str, exchange: Exchange, context_id: str | None = None) -> dict:
     """fetch_card, journaled: a peer whose card cannot be read never got a message, but the
-    owner asked for one, so the Overview shows it as a failed send (stage card)."""
+    owner asked for one, so the Overview shows it as a failed send (stage card). The context id
+    lets a round (a2a_round.py) find that its question never left."""
     try:
         return fetch_card(url)
     except Exception as exc:
         error = "card" if isinstance(exc, A2AError) else error_class(exc)
         exchange.record("send_failed", ref=f"card-{uuid.uuid4().hex[:12]}", stage="card", error=error,
-                        kind=exchange.kind, session=exchange.session, reason=exchange.reason)
+                        context_id=context_id, kind=exchange.kind, session=exchange.session, reason=exchange.reason)
         raise
 
 
@@ -671,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
             url, peer = resolve_target(args.peer, root)
             token = with_token(peer, argv)
             ex = exchange(journal_peer(args.peer, peer), "question")
-            task = ask(fetch_card_for(url, ex), args.question, token=token, context_id=args.context, wait=args.wait,
+            task = ask(fetch_card_for(url, ex, args.context), args.question, token=token, context_id=args.context, wait=args.wait,
                        nonblocking=True, exchange=ex)
             return print_task(task, args.json, journal_peer(args.peer, peer))
         if args.cmd in ("request", "rules"):

@@ -669,9 +669,10 @@ def test_demo_a_peer_whose_card_cannot_be_read_is_journaled_as_send_failed(bridg
         raise a2a.urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
     monkeypatch.setattr(a2a, "fetch_card", refused)
     with pytest.raises(a2a.urllib.error.URLError):
-        a2a.main(["ask", "open", "q", "--reason", "issue#9"])
+        a2a.main(["ask", "open", "q", "--reason", "issue#9", "--context", "ctx-1"])
     events = bridge_events(bridge)
     assert [(e["event"], e["error"], e["stage"]) for e in events] == [("send_failed", "connection_refused", "card")]
+    assert events[0]["context_id"] == "ctx-1"      # a round finds its own failed send by it
     row = aj.overview(aj.read_events(bridge / ".bridge" / "a2a-journal"), settings=aj.Settings())["rows"][0]
     assert row["state"] == "send_failed" and row["waiting_on"] == "me" and row["reason"] == "issue#9"
 
