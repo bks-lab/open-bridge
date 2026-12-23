@@ -255,6 +255,11 @@ tools, each by absolute path — no generic shell, no write tool, no arbitrary s
 The default is `Read,Glob,Grep`; an intake CLI is added explicitly, e.g.
 `Read,Glob,Grep,Bash(python3 ${tools_dir}/book_request.py:*)`.
 
+A `peer` turn is offered nothing beyond that list: the runtime passes the named tools as
+`--tools`, so without a `Bash(...)` rule there is no Bash to try, and
+`--strict-mcp-config` hides the connectors of the account the agent runs under unless
+the list names an `mcp__` tool.
+
 ### The read-only-shell denylist (backstop)
 
 A public or peer agent runs with `--permission-mode default` and the write tools

@@ -95,3 +95,42 @@ def test_unscoped_peer_turn_loads_no_project_settings():
 def test_public_turn_still_loads_project_settings():
     cmd = _runner(trust="public")._build_cmd("hello", stream=False)
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
+
+
+def _offered(cmd: list[str]) -> set[str]:
+    return set(cmd[cmd.index("--tools") + 1].split(","))
+
+
+def test_peer_turn_is_offered_only_the_tools_it_may_use():
+    # A denied tool is still offered, so the model tries it and then reports the refusal
+    # or asks the peer for an approval. A tool that is not there is not tried.
+    cmd = _runner(trust="peer")._build_cmd("hello", stream=False)
+    assert _offered(cmd) == {"Read", "Glob", "Grep"}
+    assert "--strict-mcp-config" in cmd      # the owner's own connectors are no peer's business
+
+
+def test_peer_turn_keeps_bash_for_an_instance_tool():
+    tools = "Read(//g/**),Bash(python3 /t/read_page.py:*),Bash(python3 /t/work.py)"
+    cmd = SubprocessClaudeRunner(binary="claude", model="m", system_prompt="p", working_dir="/g",
+                                 trust="peer", allowed_tools=tools)._build_cmd("q", stream=False)
+    assert _offered(cmd) == {"Read", "Bash"}
+    assert cmd[cmd.index("--allowedTools") + 1] == tools
+
+
+def test_peer_turn_keeps_a_named_mcp_tool():
+    cmd = SubprocessClaudeRunner(binary="claude", model="m", system_prompt="p", working_dir="/g",
+                                 trust="peer", allowed_tools="Read,mcp__kb__search")._build_cmd("q", stream=False)
+    assert _offered(cmd) == {"Read"}
+    assert "--strict-mcp-config" not in cmd
+
+
+def test_peer_turn_without_tools_is_offered_none():
+    cmd = SubprocessClaudeRunner(binary="claude", model="m", system_prompt="p", working_dir="/g",
+                                 trust="peer", allowed_tools="")._build_cmd("q", stream=False)
+    assert cmd[cmd.index("--tools") + 1] == ""
+
+
+def test_public_and_private_turns_keep_the_default_tool_set():
+    for trust in ("public", "private"):
+        cmd = _runner(trust=trust)._build_cmd("hello", stream=False)
+        assert "--tools" not in cmd and "--strict-mcp-config" not in cmd
