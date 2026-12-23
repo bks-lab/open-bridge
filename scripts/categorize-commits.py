@@ -202,7 +202,7 @@ PERSONAL_PATTERNS = [
 # member Bridge keeps the upstream palette; an undeclared one stays `user`.
 _CLUSTER_WRAPPER_RE = re.compile(
     r"^(?:identity/(?:personas|mandants|accounts|contracts|designs)"
-    r"|infra/(?:channels|remotes|secret-stores|a2a-peers|a2a-brokers)"
+    r"|infra/(?:channels|remotes|secret-stores|a2a-peers|a2a-brokers|data-rooms)"
     r"|workflow/(?:briefings|contexts|projects))/"
     r"(?!_(?:schema|template))"
     r"[^/]+\.(?:yaml|md)$"
@@ -781,6 +781,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/views/agents.js",
     "scripts/web/views/a2a.js",
     "scripts/web/views/bridges.js",
+    "scripts/web/views/data-rooms.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",
@@ -849,6 +850,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/text-card.js",               # the item card's texts, taken in by text.js
     "scripts/web/text-a2a.js",                # the A2A traffic tab's texts, taken in by text.js
     "scripts/web/text-bridges.js",            # the Bridges page's texts, taken in by text.js
+    "scripts/web/text-data-rooms.js",         # the Data rooms page's texts, taken in by text.js
     "scripts/web/text-checkoff.js",           # the check-off block's texts, taken in by text.js
     "scripts/web/text-taskboard.js",          # the taskboard's texts, taken in by text.js
     "scripts/web/mock.js",
@@ -861,6 +863,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/taskboard.css",              # the taskboard's rules, loaded right after flow.css
     "scripts/web/a2a.css",                    # the A2A traffic tab's rules, all under .a2t
     "scripts/web/bridges.css",                # the Bridges page's rules, all under .brg
+    "scripts/web/data-rooms.css",             # the Data rooms page's rules, all under .drm
     "scripts/web/term.css",                   # the Chat as a terminal, loaded last
     "scripts/web/favicon.ico",                # the cockpit's icon, for tabs, bookmarks and favourites
     "scripts/web/apple-touch-icon.png",
@@ -883,6 +886,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
     "scripts/tests/bridge_cockpit_walkthrough.test.mjs",   # a tab not started yet, one language per page, no false "none"
     "scripts/tests/bridge_cockpit_rounds.test.mjs",
+    "scripts/tests/bridge_cockpit_data_rooms.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",
@@ -925,6 +929,9 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_a2a_traffic.py",
     "scripts/tests/test_bridge_cockpit_rounds.py",
     "scripts/tests/test_a2a_brokers_schema.py",
+    "scripts/data-rooms.py",                  # infra/data-rooms/ for programs, the cockpit reads the same lib
+    "scripts/lib/data_rooms.py",
+    "scripts/tests/test_data_rooms.py",
     "scripts/tests/test_bridge_cockpit_demo.py",
     "scripts/tests/test_bridge_cockpit_contract.py",
     # Registered with identity/designs/: the resolver every generator asks which

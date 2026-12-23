@@ -392,11 +392,12 @@ def _by(kind: str | None, name: Any = None) -> dict | None:
     return {"kind": kind, "name": _line(name, 80) or None}
 
 
-def _by_actor(actor: Any) -> dict | None:
-    """Who wrote an inbox event: the cockpit (BRIDGE_ACTOR web) is the person, anything else the Bridge by its name"""
+def _by_actor(actor: Any, via: Any = None) -> dict | None:
+    """Who wrote an inbox event: the cockpit (BRIDGE_ACTOR web) and a button on the phone (`via`) are the person,
+    anything else the Bridge by its name"""
     if not isinstance(actor, str) or not actor.strip():
         return None
-    return _by("you") if actor.strip() == "web" else _by("bridge", actor)
+    return _by("you") if actor.strip() == "web" or via in ret.PERSON_VIA else _by("bridge", actor)
 
 
 def change(field: str, old: Any, new: Any, **extra: Any) -> dict:
@@ -821,12 +822,12 @@ class _Feed:
                 if text.startswith(ret.OWN_HEADS + ret.RESULT_HEADS):
                     own_lines.append((ev_day or (_local(ev_ms)[:10] if ev_ms else ""), ev_ms, text))
                 else:
-                    self.add("note", text, at_ms=ev_ms, day=ev_day, by=_by_actor(ev.get("by")))
+                    self.add("note", text, at_ms=ev_ms, day=ev_day, by=_by_actor(ev.get("by"), ev.get("via")))
             elif verb in INBOX_STATE:
                 new = INBOX_STATE[verb]
                 if new != state:
                     row = self.add("status", self.tx["status"], at_ms=ev_ms, day=ev_day, change=change("status", state, new),
-                                   by=_by_actor(ev.get("by")))
+                                   by=_by_actor(ev.get("by"), ev.get("via")))
                     if row:
                         self.inbox_states.append(row)
                     state = new

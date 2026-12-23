@@ -171,7 +171,7 @@ time; the consumer engine enforces them again at materialize time):
 | `rules/org/**` | Markdown | no |
 | `docs/org/**`, `identity/designs/**` | Markdown, YAML, images | no |
 | `identity/{accounts,contracts,mail-footers,mandants}/**` | YAML, Markdown | no |
-| `infra/{a2a-brokers,a2a-peers,channels,remotes,secret-stores}/**` | YAML, Markdown | no |
+| `infra/{a2a-brokers,a2a-peers,channels,data-rooms,remotes,secret-stores}/**` | YAML, Markdown | no |
 | `workflow/{briefings,cockpit-presets,contexts,mail-profiles,projects}/**` | YAML, Markdown | no |
 | `themes/<name>.yaml` | YAML | no |
 | `ecosystem.<org>.yaml` | YAML, not `personal` or `local` | no |

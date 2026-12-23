@@ -441,7 +441,8 @@ def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferre
             "area": _text(item.get("area")), "closes_when": _plain(item.get("closes_when")),
             "closer": _text(item.get("closer")), "brief": brief, "updated": _text(updated),
             "state_at": _text(state_at), "until": until, "deferred": deferred, "summary": _text(item.get("summary")),
-            "ended": ended, "checkin": checkin}
+            "ended": ended, "checkin": checkin,
+            "actions": item.get("actions"), "expires_at": _text(item.get("expires_at"))}
 
 
 _FACTS: dict = {}

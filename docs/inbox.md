@@ -100,6 +100,15 @@ passes it. `closes_when` stays the machine's probe and never becomes a criterion
 
 `open`, `approved` and `waiting` count as active and show in `list`.
 
+An item whose sender offers `approve` and `reject` and no `close` (an answer another
+Bridge waits for) is not "done" by anything but that yes or no: `inbox.py close <id>`
+refuses it until it is answered or its `expires_at` has passed, and the cockpit shows no
+Done on it. `drop` still takes it away unanswered.
+
+An event says who acted in `by`. A button on the phone writes the person there and the
+channel in `via` (`by: ada`, `via: signal`), so a yes by a person never reads like one by
+the service that carried it.
+
 A close by mistake is taken back with `reopen`, one more event: the item is `open`
 again and every yes before it is void, so an executed action does not run a second
 time without a new yes. A later close closes it again.

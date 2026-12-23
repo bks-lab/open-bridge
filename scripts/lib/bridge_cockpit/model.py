@@ -25,10 +25,20 @@ try:
     from ..briefing_view import art_of_kind, aside_of_record, asks_you, meter_of
 except ImportError:      # bridge_cockpit loaded as a top-level package, scripts/lib itself on the path
     from briefing_view import art_of_kind, aside_of_record, asks_you, meter_of  # type: ignore[no-redef]
+try:
+    from ..inbox_verbs import verdict_only
+except ImportError:
+    from inbox_verbs import verdict_only  # type: ignore[no-redef]
 
 ATTENTION = frozenset({"needs-you", "waiting"})
 # the two ways a row leaves the briefing in two clicks: done, or not doing it
 SETTLE_OUTCOMES = ("done", "not_doing")
+
+
+def settle_outcomes(facts: Any = None) -> list:
+    """How a row can be settled: an inbox item that waits for a yes or a no (`facts`: details.inbox_facts) is
+    never done, inbox.py close refuses it"""
+    return [o for o in SETTLE_OUTCOMES if o != "done" or not verdict_only(facts or {})]
 BUCKET_ORDER = ["do", "plan", "delegate", "waiting", "drop", "tasks", "resting"]
 # what waits for you is never cut (None); the board and tracker rows and the later ones start folded
 CAP = {"now": None, "give": 4, "work": 5, "track": 0, "later": 0}
@@ -338,9 +348,10 @@ def task_row(slug: str, title: str) -> dict:
 def page_tasks(view: dict) -> list[tuple]:
     """[(slug, title)] of the tasks the pages show as tasks, in page order: an item of a taskboard section is none (its
     page resolves task:<slug> from the folder, actions.page_entry), nor is an inbox item that names its task (it is
-    that item, never the task: round 1 of the four answers had a parked task back in Do under its item's title)"""
+    that item, never the task: round 1 of the four answers had a parked task back in Do under its item's title), nor a
+    line of the log: it says what happened to the task, not what the task is called"""
     return [(it["task"], it.get("title") or it["task"]) for pg in view.get("pages", []) for sec in pg.get("sections", [])
-            if sec.get("view") != "taskboard" and sec.get("kind") != "inbox"
+            if sec.get("view") != "taskboard" and sec.get("kind") not in ("inbox", "activity")
             for it in sec.get("items", []) if isinstance(it.get("task"), str) and it.get("task")]
 
 

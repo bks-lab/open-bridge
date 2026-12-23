@@ -9,11 +9,11 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
-  backOnline, codeSeen, reloadSafe, personOf, upsertRecord, addFeed, feedEvents, workersDue, setAreaAliases, setAreaTags, areaOfWord, workPageOf, withLaunch, routesToFetch, newerTicker, tickerRemember,
+  backOnline, codeSeen, reloadSafe, personOf, upsertRecord, addFeed, feedEvents, workersDue, setAreaAliases, setAreaTags, areaOfWord, workPageOf, jevInWork, withLaunch, routesToFetch, newerTicker, tickerRemember,
   applyQuickLive, quickLiveSnapshot, whenShown, pruneAnswered, organizeGroups, organizeTicks, roomsOf, askContext,
   tabWalkView, walkRefs, inProject, areasOff, areaKey, workspacesOn, AREA_PAGES, areaScope, scopeKeep, scopeRow, escapeStep, keyScope, fileClick, scopedFileQueue, TOUR_VERSION, settingsAreaOf, tourIndex, tourOffered, tourSteps, queueLiveKeys, queueView, dayQueue, workViewIn, flowPageFor, flowMode,
   focusIndex, liveDescribeAfter, homeChosen, homeListParts, homeQueue, homeView, openStream, mergePages, commandSearch, workViewWrites, focusStep,
@@ -229,6 +229,7 @@ const store = createStore({
     // a deep link into the A2A traffic tab (?sel=in:<id>, ?view=log) opens that tab (views/a2a.js reads the rest)
     page: params.get('sel') || ['overview', 'log', 'health'].includes(params.get('view')) ? A2A_TRAFFIC_PAGE
       : params.get('page') === 'bridges' ? BRIDGES_PAGE     // ?page=bridges, with &round=<id> one round open
+      : params.get('page') === 'data-rooms' ? DATA_ROOMS_PAGE
       : reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
     // the area Work, Chat and Sessions show (logic.js areaScope), Work's star filter, the news on the start page
     // one area filter: the project chosen on the start page before it was one carries over
@@ -1247,7 +1248,7 @@ const ctl = {
     // the work page and the Jev tab are views of the work tab where a page of group work exists; with By source or
     // By Jev switched off the way lands in Work through (workViewGo, nothing stored), Jev's with Prio on the left
     const work = workPageOf(s.model?.pages)
-    if (work && (id === work.id || (id === '@jev' && work.jev))) {
+    if (work && (id === work.id || (id === '@jev' && jevInWork(s)))) {
       const go = workViewGo(s, id === work.id ? 'area' : 'jev')
       if (go.save) save('bridge-cockpit.workTab', go.view)
       setUi({ workView: go.view })
@@ -1266,7 +1267,7 @@ const ctl = {
   // page id leads to Check tasks there (setPage, flowPageFor)
   openReview() {
     const s = store.get()
-    const home = reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s))
+    const home = reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s), s.work?.tab !== false)
     if (!home) return ctl.setPage(CHECK_PAGE)
     ctl.setPage(home.page)
     ctl.setWorkKind(home.label)

@@ -3,7 +3,7 @@
 // fixed page ids.
 // The rules every component keeps stand at the head of components.js.
 
-import { personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
+import { personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jevInWork, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
 import { T } from '../text.js'
 
 // the Jev page's id; components.js loads the page itself only when Jev is switched on
@@ -21,6 +21,8 @@ export const AGENTS_PAGE = '@agents'
 export const A2A_TRAFFIC_PAGE = '@a2a-traffic'
 // the Bridges page (views/bridges.js): who can be asked, one question to several, what came back
 export const BRIDGES_PAGE = '@bridges'
+// the Data rooms page (views/data-rooms.js): the rooms of infra/data-rooms/, each a link into a new tab
+export const DATA_ROOMS_PAGE = '@data-rooms'
 export const START_PAGE = '@start'     // the start screen: greeting, projects, cards that lead into the work
 export const SETTINGS_PAGE = '@settings'   // the cockpit's own settings, always there, always behind More
 // the id the Work through page had before it became a view of the work tab (flow.js); app.js leads it there
@@ -37,6 +39,12 @@ export const a2aTabCount = s => s?.a2a?.data?.kpis?.me?.n ?? 0
 
 /** Whether the Bridges page stands behind More: the server knows a peer, a broker or another Bridge (rounds.py available) */
 export const bridgesOn = s => !!s?.boot?.config?.bridges
+
+/** The data rooms of the bootstrap, and the entries left out; a person's page names none (access.py) */
+export const dataRoomsOf = s => ({ rooms: s?.boot?.config?.data_rooms?.rooms ?? [], warnings: s?.boot?.config?.data_rooms?.warnings ?? [] })
+
+/** Whether the Data rooms page stands behind More: this Bridge knows a room, or an entry that cannot be read */
+export const dataRoomsOn = s => { const d = dataRoomsOf(s); return d.rooms.length + d.warnings.length > 0 }
 
 /** The count on its tab: answers nobody looked at yet, the same in every browser tab (state.rounds) */
 export const bridgesTabCount = s => s?.rounds?.unread ?? 0
@@ -182,7 +190,7 @@ export function chatAreaActions({ get, setUi, save, now = () => Date.now(), jump
  *  work page only while the work tab offers By source and not Work through (there the check stands, checkInFlow),
  *  else the check is a tab again */
 export function reviewHomeOf(s) {
-  return reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s))
+  return reviewHome(s.model?.pages, T().workOrder.kinds, workViewsIn(s), workTabOn(s))
 }
 
 /** The sub pages a page names (`under:` in the profile, `subs` from briefing_view.pages), in their order: the
@@ -280,9 +288,10 @@ function pageList(s) {
   return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []),
+    ...(dataRoomsOn(s) ? [{ id: DATA_ROOMS_PAGE, more: true }] : []),
     ...(bridgesOn(s) ? [{ id: BRIDGES_PAGE, more: true }] : []),
     ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
-    ...(s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? [{ id: JEV_PAGE, more: true }] : []),
+    ...(s.jev?.enabled && !jevInWork(s) ? [{ id: JEV_PAGE, more: true }] : []),
     ...pages.filter(p => !isBlock(p))
       .map(p => ({ id: p.id, more: p.group === 'more' })),
     { id: SETTINGS_PAGE, more: true }]

@@ -122,6 +122,12 @@ test('do: Do it lets the Bridge take the next step, Later puts it off to a day, 
   assert.equal(a[3].run.args.outcome, 'not_doing')
 })
 
+test('do: a row that waits for a yes or no has no Done', () => {
+  const a = answersOf(row(ask('20261009-0900-q1', { gate: 'only-you', settle: ['not_doing'] })), 'do', state())
+  assert.ok(!a.some(x => x.meaning === 'done'))
+  assert.ok(a.some(x => x.meaning === 'obsolete'))
+})
+
 test('do: a tab\'s own answers win, its ready answer first and strong (tab_accept)', () => {
   const s = state({ tabs: [asking] })
   const a = answersOf({ group: 'asks', id: 'tab:surface:9', kind: 'tab', tab: asking, row: null }, 'do', s)

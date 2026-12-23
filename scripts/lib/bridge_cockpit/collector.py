@@ -250,7 +250,7 @@ def build_model(view: dict, *, root: Path, tabs: list[dict], seen: dict, control
             "closable": is_task_row and closable(row.get("task")),
             # done or not doing in two clicks, every row the same: a stream too, it only asks first ("stream")
             "stream": is_task_row and is_stream(row.get("task")),
-            "settle": list(m.SETTLE_OUTCOMES),
+            "settle": m.settle_outcomes(card_ctx.inbox(row["inbox_id"]) if row.get("inbox_id") else None),
             "review": verdicts.get(row.get("task")) if is_task_row else None,
             # the files view (logic.js queueOf): doing or review, and the next step with where it comes from
             "status": row.get("status") if is_task_row else None, "next": row.get("next") if is_task_row else None,

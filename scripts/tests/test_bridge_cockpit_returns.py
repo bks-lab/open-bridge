@@ -423,6 +423,10 @@ def test_every_other_end_says_itself_plainly_and_a_note_keeps_its_own_words(tmp_
     assert done(tmp_path / "c", "executed", "", "bridge")["plain"] == w["executed"]
     assert done(tmp_path / "d", "drop", "", "web")["plain"] == w["dropped"]
     assert done(tmp_path / "e", "reject", "", "web")["plain"] == w["rejected"]
+    # a button on the phone names the person and the channel: closed by you
+    ev = {"verb": "close", "by": "ada", "text": "", "via": "signal"}
+    assert returns.plain_line("inbox", None, ev, "en") == w["closed_you"]
+    assert returns.plain_line("inbox", None, {**ev, "via": None}, "en") == w["closed"]
     # a note of the agent's before its item ended: its own words, without the head
     clock = Clock(T0)
     b = book(tmp_path / "f", clock)

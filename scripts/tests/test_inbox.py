@@ -1193,3 +1193,31 @@ def test_sections_that_read_at_once_share_one_read(box, monkeypatch):
         got = list(pool.map(lambda _: [i.id for i in box.items()], range(5)))
     assert all(ids == got[0] and len(ids) == 20 for ids in got)
     assert len(seen) == 20
+
+
+# ---------------------------------------------------------------- a yes or no is not "done"
+
+def held(tmp_path, *extra, actions=("approve", "reject"), key="h"):
+    args = [x for a in actions for x in ("--action", a)]
+    r = run_cli(tmp_path, "add", "--from", "agent-approval/peer", "--kind", "draft", "--gate", "only-you",
+                "--summary", "Answer to peer waits", "--key", key, *args, *extra)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.split()[-1]
+
+
+def test_cli_close_refuses_an_item_that_waits_for_a_yes_or_no(tmp_path):
+    item_id = held(tmp_path, "--expires-at", "2099-01-01T00:00:00+01:00")
+    r = run_cli(tmp_path, "close", item_id, "--note", "done")
+    assert r.returncode != 0 and "approve or reject" in r.stderr
+    assert '"state": "open"' in run_cli(tmp_path, "list", "--json").stdout
+    assert run_cli(tmp_path, "drop", item_id).returncode == 0       # taking it away stays possible, and is said
+
+
+def test_cli_close_stays_open_for_everything_else(tmp_path):
+    expired = held(tmp_path, "--expires-at", "2020-01-01T00:00:00+01:00", key="old")
+    offers_close = held(tmp_path, actions=("approve", "reject", "close"), key="close")
+    approved = held(tmp_path, key="yes")
+    assert run_cli(tmp_path, "approve", approved).returncode == 0
+    for item_id in (expired, offers_close, approved):
+        r = run_cli(tmp_path, "close", item_id)
+        assert r.returncode == 0, r.stderr

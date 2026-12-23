@@ -112,7 +112,7 @@ their defaults:
 | `chat_keep_hours` | `24` | quick chats and A2A agent conversations untouched this long go to the archive (below); a chat handed to a tab stays this long after the latest of its handoff, its result and its item's end; 0 keeps them, then only the limit of 30 applies. An empty chat names the time it keeps a question ("Questions stay in the list for 7 days" with `168`) |
 | `work_view` | `due` | the view the work tab opens on: `due`, `source` (By source), `jev` (By Jev) or `flow` (Work through, with `flow.enabled`); a view the tab does not offer opens Work through where the tab offers it, else the first view kept. `files` names no view of the work tab any more: the first visit of the work tab opens the Files tab once ([The Files tab](#the-files-tab)), and the work tab keeps the view it falls back to. A click on the tab's switch still picks another for this browser, until the key changes |
 | `work_views` | `[due, source, jev, files, flow]` | the views the work tab's switch offers, in this order whatever the list's; an unknown word is left out, not a list or nothing left offers all. `files` is no view of the switch: it stands for the Files tab, right after the work tab, and is always kept (every link that opens a task's file leads there). With one view left the switch does not show. A `work_view` the list leaves out opens Work through where it is kept and on, else the first view kept; no way stores a view switched off, so a jump to the work page or to Jev lands there too. Recommended once Work through holds everything: `[files, flow]`: the work tab shows Work through alone, the Sessions tab goes (Running now lists the sessions) and the task check is the row Check tasks under Not now, with no tab of its own |
-| `work_tab` | `true` | `enable` writes `false` for a first cockpit (no `cockpit:` block yet, or an empty one); a block that is there keeps the tab until you say so. `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions and the task check get theirs back |
+| `work_tab` | `true` | `enable` writes `false` for a first cockpit (no `cockpit:` block yet, or an empty one); a block that is there keeps the tab until you say so. `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions, the task check and Jev get theirs back |
 | `focus_to_files` | `false` | `true`: when the focus on the start page runs out, its calm card and its last step lead on into the Files view of the work tab rather than to the tasks |
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
@@ -3832,6 +3832,14 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
+
+### Data rooms
+
+The tab Data rooms (`@data-rooms`, behind More) shows the rooms of `infra/data-rooms/` as tiles; a click
+opens the room in a new tab, where it asks for its own sign-in ([data-rooms.md](data-rooms.md)). The tab
+stands as soon as there is one entry, without a switch, so a team gets it with the rooms its org overlay
+ships. An entry with an error is left out and named on the page. The list is read when the page loads:
+reload after a change. The people of a served cockpit (`served.access`) do not get the page or the list. `?page=data-rooms` opens it.
 
 ### Bridges
 

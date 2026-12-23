@@ -5,6 +5,8 @@
 export const CHECKOFF = {
   en: {
     hint: 'Every point has a suggested answer. Click another one where it does not fit, then book them all at once.',
+    hintSome: 'Where a suggestion fits, its answer is already picked. The other points stay open until you pick one yourself.',
+    hintNone: 'Pick an answer for each point, then book them all at once. A point without an answer stays open.',
     answers: title => `Answer for: ${title}`,
     more: 'Details', record: 'Record', back: 'Back to the block', theme: 'Record',
     recordLoading: 'Reading the record …', recordFailed: 'The record could not be read.',
@@ -22,6 +24,8 @@ export const CHECKOFF = {
   },
   de: {
     hint: 'Zu jedem Punkt steht ein Vorschlag. Passt einer nicht, klick auf eine andere Antwort und buch dann alles auf einmal.',
+    hintSome: 'Wo ein Vorschlag passt, ist die Antwort schon gewählt. Die anderen Punkte bleiben offen, bis du selbst eine wählst.',
+    hintNone: 'Wähl zu jedem Punkt eine Antwort und buch dann alles auf einmal. Ein Punkt ohne Antwort bleibt offen.',
     answers: title => `Antwort für: ${title}`,
     more: 'Details', record: 'Akte', back: 'Zurück zum Block', theme: 'Akte',
     recordLoading: 'Die Akte wird gelesen …', recordFailed: 'Die Akte ließ sich nicht lesen.',

@@ -264,7 +264,8 @@ def end_event(root: Path, item: str) -> dict | None:
     except (OSError, yaml.YAMLError):
         ev = None
     ev = ev if isinstance(ev, dict) else {}
-    return {"verb": verb, "by": str(ev.get("by") or ""), "text": " ".join(str(ev.get("text") or ev.get("note") or "").split())[:600],
+    return {"verb": verb, "by": str(ev.get("by") or ""), **({"via": ev["via"]} if ev.get("via") in PERSON_VIA else {}),
+            "text": " ".join(str(ev.get("text") or ev.get("note") or "").split())[:600],
             "at_ms": _stamp_ms(ends[-1].name)}
 
 
@@ -272,6 +273,8 @@ def end_event(root: Path, item: str) -> dict | None:
 CHECK_TEXT = "closes_when holds"
 # who the person is in an item's events: the cockpit acts as web (BRIDGE_ACTOR), the command line as cli
 PERSON_BY = ("web", "cli")
+# and a button on the phone: the event names the person and the channel (`by: ada`, `via: signal`)
+PERSON_VIA = ("telegram", "signal")
 
 
 def plain_line(kind: str, result: dict | None, end: dict | None, lang: str) -> str:
@@ -291,7 +294,7 @@ def plain_line(kind: str, result: dict | None, end: dict | None, lang: str) -> s
     said = " ".join(str(e.get("text") or text or "").split())
     if verb == "close" and (by == "check" or said == CHECK_TEXT):
         return w["check"]
-    base = {"close": w["closed_you"] if by in PERSON_BY else w["closed"], "executed": w["executed"], "failed": w["failed"],
+    base = {"close": w["closed_you"] if by in PERSON_BY or e.get("via") in PERSON_VIA else w["closed"], "executed": w["executed"], "failed": w["failed"],
             "drop": w["dropped"], "reject": w["rejected"]}.get(verb, w["ended"])
     return f"{base} ({_without_head(said)[:300]})" if said and said != CHECK_TEXT else base
 

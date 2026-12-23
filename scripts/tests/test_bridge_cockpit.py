@@ -10810,3 +10810,16 @@ def test_the_hello_names_the_code_of_the_page_and_a_changed_file_changes_it(worl
     hello = world.app.hello_payload("c1")
     assert hello["code"] == srv.web_stamp(world.app.code_root / "scripts" / "web") != ""
     assert hello["version"] == VERSION and hello["client"] == "c1"
+
+
+def test_a_row_that_waits_for_a_yes_or_no_offers_no_done(world):
+    folder = world.root / "work" / "inbox" / ONLY_ID
+    folder.mkdir(parents=True, exist_ok=True)
+    item = "summary: Answer to peer waits\ncreated: '2026-10-09T09:00'\nkind: draft\ngate: only-you\nactions: [approve, reject]\n"
+    (folder / "item.yaml").write_text(item, encoding="utf-8")
+    world.app.collector.rebuild()
+    assert world.row(f"inbox:{ONLY_ID}")["settle"] == ["not_doing"]
+    (folder / "item.yaml").write_text(item + "expires_at: '2020-01-01T00:00:00+01:00'\n", encoding="utf-8")
+    world.app.collector.rebuild()
+    assert world.row(f"inbox:{ONLY_ID}")["settle"] == ["done", "not_doing"]     # nobody waits for it any more
+    assert world.row(f"inbox:{YES_ID}")["settle"] == ["done", "not_doing"]

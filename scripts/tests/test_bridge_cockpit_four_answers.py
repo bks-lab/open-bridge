@@ -136,6 +136,13 @@ def test_an_inbox_item_a_page_lists_names_its_task_but_is_no_task_of_its_own():
     assert m.page_tasks(view) == [("move", "Plan the move")]
 
 
+def test_a_log_line_that_names_a_task_never_becomes_its_title():
+    view = {"pages": [{"id": "log", "sections": [
+        {"id": "today", "kind": "activity", "view": "log", "items": [{"title": "Moved the reminder", "task": "move"}]}]},
+        {"id": "work", "sections": [{"id": "tasks", "kind": "tasks", "view": "table", "items": [{"title": "Plan the move", "task": "move"}]}]}]}
+    assert m.page_tasks(view) == [("move", "Plan the move")]
+
+
 def test_a_task_put_off_to_a_day_is_no_point_until_then():
     # a task the briefing puts out of sight until a day it names in `away`, and the cockpit's tasks beside the
     # briefing leave it out the same way

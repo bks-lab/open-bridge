@@ -3,11 +3,11 @@
 // The rules every component keeps stand at the head of components.js.
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { nextTheme, personOf, serverCodeNotice, agentLoad, aiWaiting, attentionTabs, canTab, checkInFlow, flowWaiting, tabsButtonCount, etaSeconds, jobCounts, pageWarnings, sessionCounts, sessionsInFlow, settingsBadgeOf, short, railOn, railShown, workPageOf } from '../logic.js'
+import { nextTheme, personOf, serverCodeNotice, agentLoad, aiWaiting, attentionTabs, canTab, checkInFlow, flowWaiting, tabsButtonCount, etaSeconds, jevInWork, jobCounts, pageWarnings, sessionCounts, sessionsInFlow, settingsBadgeOf, short, railOn, railShown } from '../logic.js'
 import { T } from '../text.js'
 import {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, FILES_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
-  a2aTabCount, a2aTrafficOn, bridgesOn, bridgesTabCount, folderOf, folderPlaces, litTab, morePages, pageOrder, reviewHomeOf, tabBadgeOf,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
+  a2aTabCount, a2aTrafficOn, bridgesOn, bridgesTabCount, dataRoomsOn, folderOf, folderPlaces, litTab, morePages, pageOrder, reviewHomeOf, tabBadgeOf,
 } from './nav.js'
 import { AgentMark, agentBadge } from './agents.js'
 import { usePopover } from './pages.js'
@@ -371,13 +371,14 @@ export function PageBar({ s, c }) {
         jobs.failing ? 'danger' : null)}
       ${tab(CHAT_PAGE, t.chatTab, html`<${ChatTabMark} kind=${chatTabSignal(s)} />`)}
       ${(s.agents?.peers ?? []).length && !agentsInChat ? tab(AGENTS_PAGE, t.agentsTab, html`<${AgentMark} kind=${agentBadge(s)} />`, agentBadge(s) === 'waiting' ? 'warning' : null) : null}
+      ${dataRoomsOn(s) ? tab(DATA_ROOMS_PAGE, t.dataRooms.tab, null) : null}
       ${bridgesOn(s) ? (() => { const n = bridgesTabCount(s)
         return tab(BRIDGES_PAGE, t.bridges.tab, n ? html`<span class="pbadge" title=${t.bridges.unread(n)}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
       ${a2aTrafficOn(s) ? (() => { const n = a2aTabCount(s)
         return tab(A2A_TRAFFIC_PAGE, t.a2a.tab, n ? html`<span class="pbadge" title=${t.a2a.kpi.me}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
       ${reviewHomeOf(s) || checkInFlow(s) ? null : tab(CHECK_PAGE, t.reviewTab, s.model?.review?.running ? html`<${Spinner} />`
         : toClose > 0 ? html`<span class="pbadge"><span class="mono">${toClose}</span></span>` : null)}
-      ${s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? tab(JEV_PAGE, 'Jev', s.jev.ready ? null : html`<${Dot} token="warning" />`, s.jev.ready ? null : 'warning') : null}
+      ${s.jev?.enabled && !jevInWork(s) ? tab(JEV_PAGE, 'Jev', s.jev.ready ? null : html`<${Dot} token="warning" />`, s.jev.ready ? null : 'warning') : null}
       ${pages.map(p => { const b = tabBadgeOf(s, p); return tab(p.id, p.title, html`<${PageBadge} badge=${b} title=${badgeTitle(p)} />`, b?.kind === 'bad' ? 'danger' : null) })}
       ${(() => { const b = settingsBadgeOf(s.model)   // a finding of the setup checks shows without opening Settings
         return tab(SETTINGS_PAGE, t.settings.title, b ? html`<${PageBadge} badge=${b} title=${t.settings.section.setup.title} />` : null,
