@@ -368,10 +368,13 @@ reads. Level semantics: [`docs/work-system.md`](docs/work-system.md).
 ### Consult before write
 
 The Bridge advises; it does not act autonomously. **Reflex-pause before the first
-*write* of any unit of work** — and a write is not only a productive-folder
-change but **any state change anywhere**: a commit or push on *any* repo, a
-GitHub/ADO issue-or-PR-or-board operation, an outbound message. Reading is always
-free; the pause fires the instant you are about to change state.
+*write* of any unit of work**: a file, a GitHub/ADO issue, PR or board operation,
+an outbound message, any state change anywhere. Reading is always free.
+
+**Work the user asked for is landed without a second question:** commit it, and push
+it to a feature branch or to their `user/*` branch on a confirmed-private origin.
+**Always ask** before a push to or merge into a shared branch, a deploy, and
+anything that leaves for other people.
 
 **Escalation cancels the read-only exemption.** A turn that began as research is
 exempt only while it stays read-only. The instant it grows a write, re-enter this
@@ -463,5 +466,5 @@ An unknown variable warns and skips the file.
 
 - Don't commit secrets or credentials to any branch
 - Don't push to `main` without user approval
-- Don't modify CORE files on a `user/` branch commit (use `/bridge-promote`)
+- Don't leave a CORE change on `user/*`: commit it there, then `/bridge-promote` it
 - Don't skip the work log — document insights, not just actions
