@@ -18,6 +18,10 @@ Read the referenced file ONLY when triggered.
 
 `calendar.enabled` must be `true` in bridge-config.yaml. If not: inform and exit.
 
+**An entry does not send itself.** open-bridge ships no sender for these entries
+(docs/calendar.md § Fire-loop). Say so when adding one, and offer `/schedule` when
+the message has to go out.
+
 ## Arguments
 
 | Argument | Effect | Default |

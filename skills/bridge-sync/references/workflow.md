@@ -106,7 +106,7 @@ will resurface on the next sync.
 ```bash
 # Default: since the last bridge-sync tag (created by Step 9)
 SINCE=$(git tag --list 'bridge-sync-*' --sort=-creatordate | head -1)
-[ -z "$SINCE" ] && SINCE="upstream/development"   # first sync ever
+[ -z "$SINCE" ] && SINCE="{name}/{branch}"   # first sync ever: the org overlay's ref, fetched in Step 0a
 
 # Or override with --since <ref>
 git log "$SINCE..HEAD" --oneline --no-merges
@@ -159,7 +159,7 @@ FILES=$(printf '%s\n' "$FILES" | grep -vxF "$SHADOWS" || true)
 
 # A path the destination deleted is reported and skipped, not recreated.
 # Once per destination: its fetched branch tip and the merge base with it.
-DEST_REF="<upstream>/<base-branch>"          # e.g. upstream/main, org/development
+DEST_REF="<upstream>/<base-branch>"          # e.g. open-bridge/main, <overlay-name>/development
 DEST_BASE=$(git merge-base HEAD "$DEST_REF" 2>/dev/null)
 if [ -z "$DEST_BASE" ] || ! git rev-parse -q --verify "$DEST_REF^{commit}" >/dev/null; then
   echo "  ✗ $DEST_REF not fetched or unrelated: fetch it, the deletion check needs it" >&2
