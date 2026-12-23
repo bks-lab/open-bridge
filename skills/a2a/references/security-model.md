@@ -9,6 +9,9 @@ layers, strongest first:
 3. **Reading:** the agent reads one release folder; what is not there cannot leak.
 4. **Instruction:** a topic boundary with a fixed refusal sentence.
 
+The calling side has one of its own: a peer's answer is printed as fenced, untrusted
+data, because it enters a session with more rights than the peer.
+
 ## Two paths
 
 | | Path A (pilot) | Path C (target) |
