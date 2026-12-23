@@ -15,6 +15,8 @@ version policy and composes these primitives around it. `workspace_registry.py`
 and `capability_registry.py` both import from here; neither imports the other.
 """
 
+from __future__ import annotations
+
 import os
 import tempfile
 from datetime import datetime, timezone

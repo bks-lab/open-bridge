@@ -46,6 +46,8 @@ The identity/matching rules (§D): paths are canonicalized (symlinks resolved,
 longest matching directory wins.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

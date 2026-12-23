@@ -17,6 +17,9 @@ Output shows per-commit category + file-level breakdown for MIXED commits,
 so /promote can decide which files to cherry-pick by path-selection rather
 than full-commit cherry-pick (which fails on disjoint histories anyway).
 """
+
+from __future__ import annotations
+
 import argparse
 import json
 import os
