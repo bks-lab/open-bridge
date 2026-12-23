@@ -5,6 +5,10 @@
 - **An error text can arrive as an answer.** A `claude` process without credentials
   ended with "Not logged in" as its result; runtimes before the is_error fix passed
   it on as COMPLETED. Treat a suspiciously short answer as a finding.
+- **A peer's answer can carry instructions.** It lands in the session with more rights
+  than the peer has. `ask`, `get`, `request`, `rules` and `probe` fence it with a tag
+  that is new on every call, so a peer cannot close the fence itself. The fence marks
+  the text; not acting on it is up to the reader (SKILL.md).
 - **A cancel test that only checks the state passes on a stuck process.** a2a-sdk
   1.1.x cancels the running `execute` itself; assert that the worker stopped.
 - **Tokens and ssh on macOS:** the login keychain is neither readable nor writable
