@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -165,6 +166,19 @@ def _raise_if_error(evt: dict) -> None:
 _SCOPED_WRITE_TOOLS = "Write,Edit,MultiEdit,NotebookEdit"
 
 
+def _offer_only(allowed_tools: str) -> list[str]:
+    """Argv that offers a peer turn just the tools ``allowed_tools`` names.
+
+    A denied tool is still in the model's list, so it tries it, gets a refusal and
+    tells the peer about it, sometimes with an offer to go on after an approval. It
+    also sees the MCP connectors of the account ``claude`` runs under. A peer turn
+    loads no settings, so ``allowed_tools`` is the whole set it can ever use.
+    """
+    names = set(re.findall(r"[A-Za-z_][\w-]*", re.sub(r"\([^()]*\)", "", allowed_tools)))
+    mcp = {n for n in names if n.startswith("mcp__")}
+    return ["--tools", ",".join(sorted(names - mcp)), *([] if mcp else ["--strict-mcp-config"])]
+
+
 class SubprocessClaudeRunner:
     """Run ``claude -p <prompt> --output-format json ...`` and return the answer."""
 
@@ -258,6 +272,7 @@ class SubprocessClaudeRunner:
         # AGENTS.md either, verified 2026-10-30, so peer turns stay manual-free).
         if scope is not None or self._peer:
             sources = ""
+            cmd += _offer_only(allowed_tools)
         else:
             sources = "user,project" if private else "project"
         denied = _PRIVATE_DISALLOWED_TOOLS if private else _DISALLOWED_TOOLS
