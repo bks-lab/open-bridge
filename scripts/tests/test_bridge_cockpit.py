@@ -413,6 +413,7 @@ def test_page_badge():
                                                                section("t", "ok", weight=0, items=[warn])]}) == \
         {"kind": "count", "n": 2, "warn": False}
     assert m.page_badge({"id": "a", "title": "A", "sections": [section("s", "ok")]}) == {"kind": "ok"}
+    assert m.page_badge({"id": "a", "title": "A", "sections": [{**section("s", "ok"), "view": "log"}]}) == {"kind": "none"}
     assert m.page_badge({"id": "a", "title": "A", "sections": [section("s", "error")]}) == {"kind": "none"}
 
 

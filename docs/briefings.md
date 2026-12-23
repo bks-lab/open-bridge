@@ -929,6 +929,15 @@ tabs unless a page names them. Tab names come from the labels `page_status`,
 section the profile does not have. Two page ids are taken: `briefing` (the
 briefing page itself) and `more` (the page for the rest).
 
+**The cockpit's Briefing and Log.** `collect --cockpit-pages` (the cockpit passes it, the terminal briefing
+never does) adds two tabs where the profile has no such page itself: `cockpit-block`, [the daily
+block](#the-daily-block) to check off, and `cockpit-log`, the log with its search. A page with a
+`view: checkoff` section takes the place of the first, a page in the bar or behind More with a
+`view: log` section that of the second; a log that only stands under the day list does not. The Log shows
+the profile's own `activity` section where there is one. To leave one out for good, name its id in
+`view.page_skip`; on one computer, switch it off in Settings, On this machine. Both ids are reserved.
+Without `view.pages`, a machine without a calendar tool gets no Dates tab.
+
 **The Setup page.** `collect --setup` (the cockpit passes it, the terminal briefing never does)
 appends three `command` sections of `scripts/bridge-setup.py`: `setup-checks` (what still keeps the
 cockpit from working well, findings only), `setup-available` (the onboarding catalogue's features
@@ -1067,7 +1076,8 @@ until the Monday after `later_days` (or the day named), `mine` and `bridge` only
 a small model reads it as one of these steps (AI service `daily-block`), and what it cannot place
 goes to the Bridge as an order. Every booking can be taken back for 14 days.
 
-**Turn it on.** In the profile the cockpit uses:
+**In the cockpit** it stands on the tab Briefing without any setting. To give the page a title, a place or
+company of its own, name it in the profile the cockpit uses:
 
 ```yaml
 sections:
@@ -1086,7 +1096,7 @@ view:
         - {id: daily-block, view: checkoff, detail: why}
 ```
 
-With `cockpit.work_tab: false` that page stands in place of Work. For one line in the briefing itself add a
+With `cockpit.work_tab: false`, as a first cockpit is set up, that page stands in place of Work. For one line in the briefing itself add a
 `command` section with `argv: [python3, scripts/daily-block.py, head]` and `report_ok: true`. The settings are in
 `bridge-config.yaml.template` under `briefing.daily_block`; the words follow `cockpit.language`, then the
 Bridge's language (English and German).

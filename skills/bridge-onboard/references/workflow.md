@@ -529,7 +529,7 @@ On `[y]` or `[c]`:
   > tasks and agent tabs at a glance, and buttons that act. Switch it on? It opens with a
   > short tour of the page, which you can skip. `[y]` `[later]`
   - `[y]` → `python3 scripts/bridge-cockpit.py enable` (it writes `cockpit.enabled: true` to
-    `bridge-config.yaml` and nothing else: every other key has its default; the language follows `language.conversation`). Leave
+    `bridge-config.yaml`, with a first block also `work_tab: false`: every other key has its default; the language follows `language.conversation`). Leave
     `cockpit.tour` out, so the first visit offers the tour. Without a terminal driver
     from D1d, say in one line that "Let AI do it" on the page starts nothing until one is
     set. Opening it waits for Phase F step 8.

@@ -1959,7 +1959,7 @@ const en = {
       launch_model: 'Model choice', ticker: 'News ticker', session_guide: 'Decision guide', voice: 'Voice',
     },
     explain: {
-      work_tab: 'The work tab stands in the bar. Off, a page with a check-off block takes its place, and the start page still leads into it.',
+      work_tab: 'The work tab stands in the bar. Off, the Briefing with its block to check off takes its place, and the start page still leads into it.',
       flow: 'Everything open once, point by point, on a page of its own.',
       flow_only: 'The work tab shows Work through alone, the Files beside it. The other views go.',
       flow_themes: 'A small model groups the points by theme across the areas and suggests a decision for each.',
@@ -3874,7 +3874,7 @@ const de = {
       launch_model: 'Modellwahl', ticker: 'Nachrichtenband', session_guide: 'Entscheidungshilfe', voice: 'Sprachausgabe',
     },
     explain: {
-      work_tab: 'Der Arbeitstab steht in der Leiste. Aus tritt eine Seite mit einem Block zum Abhaken an seine Stelle, die Startseite führt weiter hinein.',
+      work_tab: 'Der Arbeitstab steht in der Leiste. Ist er aus, steht dort das Briefing mit dem Block zum Abhaken, und die Startseite führt weiter hinein.',
       flow: 'Alles Offene genau einmal, Punkt für Punkt, auf einer eigenen Seite.',
       flow_only: 'Der Arbeitstab zeigt nur Abarbeiten, daneben die Akten. Die anderen Ansichten fallen weg.',
       flow_themes: 'Ein kleines Modell ordnet die Punkte über die Bereiche hinweg nach Themen und schlägt je eine Entscheidung vor.',

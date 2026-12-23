@@ -62,12 +62,18 @@ nothing).
 python3 scripts/bridge-cockpit.py enable     # `disable` switches it off again
 ```
 
-It sets one switch in `bridge-config.yaml` and nothing else; you can as well write it yourself:
+It sets one switch in `bridge-config.yaml`; you can as well write it yourself:
 
 ```yaml
 cockpit:
   enabled: true
+  work_tab: false      # only written with a first block: Briefing stands in place of the work tab
 ```
+
+A first cockpit opens with Start, Briefing (the daily block to check off), Files, Chat and Log. What needs a source
+comes with it: Bridges with a peer or a broker, Trackers with GitHub, Dates with a calendar tool. The work tab is
+one switch away (Settings, Features). A cockpit that has a block already keeps its work tab, and gets Briefing and
+Log beside it.
 
 `enable` starts nothing (`open` does, section 2). It adds the key, or the block at the end of the
 file, where it is missing, and every comment, quote, order and line ending of the file stays. It
@@ -106,7 +112,7 @@ their defaults:
 | `chat_keep_hours` | `24` | quick chats and A2A agent conversations untouched this long go to the archive (below); a chat handed to a tab stays this long after the latest of its handoff, its result and its item's end; 0 keeps them, then only the limit of 30 applies. An empty chat names the time it keeps a question ("Questions stay in the list for 7 days" with `168`) |
 | `work_view` | `due` | the view the work tab opens on: `due`, `source` (By source), `jev` (By Jev) or `flow` (Work through, with `flow.enabled`); a view the tab does not offer opens Work through where the tab offers it, else the first view kept. `files` names no view of the work tab any more: the first visit of the work tab opens the Files tab once ([The Files tab](#the-files-tab)), and the work tab keeps the view it falls back to. A click on the tab's switch still picks another for this browser, until the key changes |
 | `work_views` | `[due, source, jev, files, flow]` | the views the work tab's switch offers, in this order whatever the list's; an unknown word is left out, not a list or nothing left offers all. `files` is no view of the switch: it stands for the Files tab, right after the work tab, and is always kept (every link that opens a task's file leads there). With one view left the switch does not show. A `work_view` the list leaves out opens Work through where it is kept and on, else the first view kept; no way stores a view switched off, so a jump to the work page or to Jev lands there too. Recommended once Work through holds everything: `[files, flow]`: the work tab shows Work through alone, the Sessions tab goes (Running now lists the sessions) and the task check is the row Check tasks under Not now, with no tab of its own |
-| `work_tab` | `true` | `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions and the task check get theirs back |
+| `work_tab` | `true` | `enable` writes `false` for a first cockpit (no `cockpit:` block yet, or an empty one); a block that is there keeps the tab until you say so. `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions and the task check get theirs back |
 | `focus_to_files` | `false` | `true`: when the focus on the start page runs out, its calm card and its last step lead on into the Files view of the work tab rather than to the tasks |
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
@@ -3091,8 +3097,9 @@ first run after the update rates every item once again.
 ### The check-off block
 
 A handful of points gone through together, for what would otherwise pile up: outdated tasks, inbox
-items nobody closed, applications without an answer. It is opt-in: a page names a `kind: command`
-section with `actions_argv` and draws it with `view: checkoff`. The command decides what is in the
+items nobody closed, applications without an answer. The tab Briefing shows the daily block without any
+setting. For a block of your own a page names a `kind: command`
+section with `actions_argv` and draws it with `view: checkoff`; it then takes the place of the built-in tab. The command decides what is in the
 block and what each answer does; the cockpit draws it and books it. `scripts/daily-block.py` is
 the one that ships, for tasks and the inbox ([briefings.md](briefings.md#the-daily-block)); the example shows it.
 
@@ -4006,7 +4013,7 @@ Those carry an AI mark: small calls of about a cent each, within the daily budge
 
 | Feature | Card | What it switches |
 |---|---|---|
-| `work_tab` | work | `work_tab`, whether the work tab stands in the bar; a fresh cockpit has it on, so Basic puts it on |
+| `work_tab` | work | `work_tab`, whether the work tab stands in the bar; without the key it stands there; a first cockpit is set up without it, so Basic puts it off |
 | `flow` | work | `flow.enabled`, Work through ([Work through](#work-through-flow)) |
 | `flow_only` | work | on: `work_view: flow` and `work_views: [files, flow]`, Work through alone in the work tab, only while `flow` is on (otherwise it is refused, or ignored with a warning in a file); off is the config's own value, and where the config itself has it on, off gives every view back and keeps the config's `work_view` |
 | `flow_themes`, `flow_summary`, `flow_instruct`, `flow_checkin`, `flow_seen`, `flow_attach` | work | `flow.<name>.enabled` of the block of that name |

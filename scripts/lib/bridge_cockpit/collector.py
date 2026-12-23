@@ -621,7 +621,7 @@ class Collector:
         argv = [sys.executable, app.runner.script("scripts/briefing.py"), "--root", str(app.root), "collect"]
         if app.cfg.profile:
             argv.append(app.cfg.profile)
-        argv += ["--json", "--no-save", "--max-items", "500", *PASS_FLAGS[kind]]
+        argv += ["--json", "--no-save", "--max-items", "500", "--cockpit-pages", *PASS_FLAGS[kind]]
         if getattr(app.cfg, "setup", True):
             argv.append("--setup")      # the Setup page (scripts/bridge-setup.py), on every pass: a pass that leaves it out keeps it
         if fresh:
