@@ -56,12 +56,13 @@ function Commands({ tab, s, send }) {
         <code>${x.cmd}</code><span class="muted">${armed === x.cmd ? t.again : x.say}</span></button>`)}</section>`)}`
 }
 
-/** The bar. `state` is the field's own: which strips stand open and the size of the type */
-export function ToolBar({ tab, s, c, poke, keysOn, setKeysOn, writeOn, setWriteOn, histOn, setHistOn, setSize }) {
+/** The bar. `state` is the field's own: which strips stand open and the size of the type. `off`: the terminal has not
+ *  started the tab yet, so nothing here types into it */
+export function ToolBar({ tab, s, c, poke, off = false, keysOn, setKeysOn, writeOn, setWriteOn, histOn, setHistOn, setSize }) {
   const t = T().tools
   const { pop, close, open } = usePop()
   const agent = tab.state !== 'shell'
-  const can = canTab(s, 'keys')
+  const can = canTab(s, 'keys') && !off
   const steps = list => { c.termKeys(tab.ref, list); poke?.() }
   const blocked = tab.state === 'needs-you' ? t.blockedAsk : tab.ask?.draft ? t.blockedDraft : null
   const send = cmd => { close(); steps([{ text: cmd }, { key: 'enter' }]) }

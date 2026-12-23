@@ -524,13 +524,13 @@ const ChipGroup = ({ label, children }) => html`<span class="fs-chip-group" role
 /** The question to the AI over the records listed (cockpit.files_search on): a field of its own for the question and
  *  a button that names how many records go, then the line what a click sends, what stays private and how many
  *  questions are left today; at none left the button waits. The search words are never the question */
-function AskRecords({ s, c, plan, rows }) {
+function AskRecords({ s, c, plan, rows, reading = false }) {
   const f = T().dossier.start
   const [question, setQuestion] = useState('')
   const left = s.filesAsk?.data?.left ?? s.work?.files_search?.left ?? null
   const spent = left === 0
   const ask = () => c.askRecords(question.replace(/\s+/g, ' ').trim() || f.askDefault, plan.paths)
-  const note = !rows ? f.noneToSend : !plan.paths.length ? f.nothingToSend
+  const note = !rows && reading ? f.loading : !rows ? f.noneToSend : !plan.paths.length ? f.nothingToSend
     : [f.sends(plan.paths.length), plan.held.n ? f.held(plan.held.n, plan.held.words) : null,
       spent ? f.noneLeft : left != null ? f.left(left) : null].filter(Boolean).join(' ')
   return html`<div class="fs-ask">
@@ -549,7 +549,7 @@ function AskRecords({ s, c, plan, rows }) {
 function RecordsAsk({ s, c, list }) {
   const fs = s.work?.files_search ?? null
   const plan = askPlan(list.rows, fs?.block ?? [])
-  return html`${fs?.enabled ? html`<${AskRecords} s=${s} c=${c} plan=${plan} rows=${list.rows.length} />` : null}
+  return html`${fs?.enabled ? html`<${AskRecords} s=${s} c=${c} plan=${plan} rows=${list.rows.length} reading=${list.status === 'loading' || !list.status} />` : null}
     <${AskAnswer} ask=${s.filesAsk} s=${s} c=${c} />`
 }
 

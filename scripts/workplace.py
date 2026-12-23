@@ -67,6 +67,9 @@ uses for owner approval:
     {"verb": "keys", "tab": ref, "keys": [{"text": "..."} | {"key": <TERM_KEYS>} | {"paste": "..."}]} -> {"report": [...]}
                                               a keyboard, in order: the live terminal of the cockpit
     {"verb": "screen", "tab": ref, "lines": n}        -> {"text": "..."}
+                                              or {"state": "not-started"}: the tab is there, but the terminal starts
+                                              it only once a window shows it (after a restart of the app), so there is
+                                              no screen yet; a state and no failure, whoever polls asks less often
     {"verb": "close", "tab": ref}                     -> {"report": [...]}
     {"verb": "workspaces"}                            -> {"workspaces": [{"ref", "title", "cwd", ...}]}  (read only)
     {"verb": "rename_workspace", "workspace": ws_ref, "title": "..."} -> {"report": [...]}
@@ -1347,6 +1350,7 @@ def _ws_fold(name) -> str:
 # the verbs every driver serves; the others it names in its answer to `caps`
 BASE_CAPS = ("tabs", "sessions", "open", "launch", "send", "rename")
 KEYS = ("enter", "escape", "y", "n", *(str(i) for i in range(1, 10)))
+SCREEN_STATES = {"not-started": "the terminal has not started this tab yet: open it there once and it goes on"}
 # what a live terminal sends beside text: the keys of a keyboard that are no text, the same list as the cockpit's
 # (actions_base.py TERM_KEYS)
 TERM_KEYS = ("enter", "escape", "tab", "shift+tab", "backspace", "delete", "up", "down", "left", "right", "home", "end",
@@ -1451,6 +1455,8 @@ class NoneDriver:
     def keys(self, tab: str, steps: list) -> list:
         return [f"No driver configured: type in {tab} yourself."]
 
+    screen_state: str | None = None
+
     def screen(self, tab: str, lines: int) -> str | None:
         return None
 
@@ -1472,6 +1478,7 @@ class CommandDriver:
         self.env = {str(k): str(v) for k, v in (env or {}).items()}
         self.name = name or (Path(self.argv[-1]).stem if self.argv else "command")
         self.error = ""
+        self.screen_state: str | None = None    # why the last screen read has no text (SCREEN_STATES), None else
         self.failed = False
         self.refs: dict = {}          # the new refs the last verb answered: ref (a tab), ws_ref (a workspace)
 
@@ -1598,10 +1605,14 @@ class CommandDriver:
             return [f"ERROR {exc}"]
 
     def screen(self, tab: str, lines: int) -> str | None:
+        self.screen_state = None
         data = self._call({"verb": "screen", "tab": tab, "lines": int(lines)})
         text = (data or {}).get("text")
         if not isinstance(text, str):
-            if data is not None:
+            state = (data or {}).get("state")
+            if isinstance(state, str) and state in SCREEN_STATES:
+                self.screen_state, self.error = state, SCREEN_STATES[state]
+            elif data is not None:
                 self.error = f"driver {self.name} answered no screen text"
             return None
         return text
@@ -2181,6 +2192,9 @@ def main(argv=None) -> int:
     if args.cmd == "screen":
         text = driver.screen(ref, max(1, min(args.lines, SCREEN_MAX_LINES)))
         if text is None:
+            if args.json and driver.screen_state:
+                print(json.dumps({"text": None, "state": driver.screen_state}))
+                return 0
             print(getattr(driver, "error", "") or "the driver cannot read this tab", file=sys.stderr)
             return 1
         print(json.dumps({"text": text}, ensure_ascii=False) if args.json else text)

@@ -1201,7 +1201,7 @@ export function buildState(now = Date.now(), opts = {}) {
     // round 4: a tab typed into by hand whose session works on a task: the cockpit recognises it (sessions.py, task_how seen)
     { ref: 'surface:14', ws_ref: 'workspace:4', name: 'docs search', workspace: 'Docs', state: 'working', last: 'Rebuilding the index (310 of 512 pages)',
       slug: null, item: null, team: null, role: null, live: true, waiting: false, is_control: false, filed_by: null, since_ms: now - 22 * MIN, long: null },
-  ].map(t => ({ ...t, ask: asks[t.ref] ?? null, state_source: GLYPH_TABS.has(t.ref) ? 'glyph' : 'hook' }))
+  ].map(t => ({ ...t, ask: asks[t.ref] ?? null, unstarted: false, state_source: GLYPH_TABS.has(t.ref) ? 'glyph' : 'hook' }))
 
   // the return channel (returns.py build): a start at work, one whose tab asks, one that left its answer, one lost;
   // the Work through page draws the first in its lane and the others as cards. Inbox items without a task, but the
@@ -2739,6 +2739,8 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/tab/screen') {
         const tab = state.tabs.tabs.find(x => x.ref === url.searchParams.get('ref'))
         if (!tab) return fail(404, 'not_found', 'no such tab')
+        // like the server: a tab the terminal has not started yet is a state, not an error
+        if (tab.unstarted) return ok({ ok: true, ref: tab.ref, name: tab.name, state: tab.state, workspace: tab.workspace, at_ms: now(), unstarted: true })
         const text = ['❯ ' + (tab.last || 'Go on with the task'), '', '⏺ Reading the task folder and the last log rows.',
           '  ⎿  Read work/tasks/demo-task/STATUS.md (48 lines)', '', '⏺ Update(docs/guide/README.md)',
           '  ⎿  Updated docs/guide/README.md with 2 additions and 1 removal', '       41    ## Getting started', '       42 -  Run the setup first.',

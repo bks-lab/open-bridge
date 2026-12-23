@@ -29,7 +29,7 @@ import { AnswerBar, EmptyField, FieldBar, FieldClose, FieldGrid, FieldGrip, Topi
 import { Btn, Dot, Empty, Icon, StateLine, WalkBar } from './parts.js'
 import { ControlNotice } from './header.js'
 import { chatAreaOf, openOrigin } from './nav.js'
-import { TabWarnings, TermScreen, useTabScreen } from './tabs.js'
+import { LiveWord, ScreenNote, TabWarnings, TermScreen, useTabScreen } from './tabs.js'
 
 const CHATS_SHOWN = 6
 
@@ -364,6 +364,8 @@ function TabPane({ s, c, tab, i = 0, split = false }) {
   const t = T()
   // while the tab's window is open it reads the terminal itself: one reader at a time
   const { screen, err, poke } = useTabScreen(c, s.ui.tabView ? null : tab.ref)
+  // not started by its terminal yet: nothing typed here would arrive
+  const off = !!screen?.unstarted
   const typeHere = useRef(null)
   const [keysOn, setKeysOn] = useState(false)
   const [writeOn, setWriteOn] = useState(false)
@@ -401,8 +403,7 @@ function TabPane({ s, c, tab, i = 0, split = false }) {
         onClick=${() => c.openItem(`task:${slug}`, { task: slug, title: taskTitle })}>${t.sessionTask(short(taskTitle, 60))}</button>` : null}
       ${from ? html`<button type="button" class="btn-link small room-from-link" data-from=${from.kind} title=${t.rooms.fromTitle}
         onClick=${() => openOrigin(s, c, from)}>${t.rooms.from(short(from.title, 60))}</button>` : null}
-      <span class=${`tabview-live muted small${screen && !err ? ' is-live' : ''}`} aria-live="off">${err ? html`<${StateLine} token="danger" word=${t.tabViewFailed(err)} />`
-        : screen ? t.tabViewLive : t.loading}</span>
+      <${LiveWord} screen=${screen} err=${err} />
       <${StatusChips} st=${status} tab=${tab} s=${s} c=${c} poke=${poke} />
       <span class="room-head-acts">
         <${Btn} size="xs" variant="secondary" pressed=${(s.ui.fields?.panes ?? []).some(isTopic)} title=${t.fields.chatTopicTitle} onClick=${() => c.fieldTopic()}>${t.fields.topic}<//>
@@ -412,17 +413,17 @@ function TabPane({ s, c, tab, i = 0, split = false }) {
       </span>
       ${pop ? html`<${Pop} at=${pop.at} onClose=${close}><${TabMenu} tab=${tab} s=${s} c=${c} canName=${canRename(s, tab)} close=${close} /><//>` : null}
     </header>
-    <${ToolBar} tab=${tab} s=${s} c=${c} poke=${poke} keysOn=${keysOn} setKeysOn=${setKeysOn} writeOn=${writeOn} setWriteOn=${setWriteOn}
+    <${ToolBar} tab=${tab} s=${s} c=${c} poke=${poke} off=${off} keysOn=${keysOn} setKeysOn=${setKeysOn} writeOn=${writeOn} setWriteOn=${setWriteOn}
       histOn=${histOn} setHistOn=${setHistOn} setSize=${d => setSize(v => Math.min(6, Math.max(-3, v + d)))} />
     <div class="term-stage" style=${size ? { '--term-step': `${size}px` } : undefined}>
-      <${TermScreen} tabRef=${tab.ref} screen=${screen} live=${!!screen && !err} empty=${screen ? t.tabViewEmpty : t.loading}
-        canType=${canTab(s, 'keys')} c=${c} poke=${poke} focusRef=${typeHere} onSelect=${setSel} past=${tab.state !== 'shell'} />
+      <${TermScreen} tabRef=${tab.ref} screen=${screen} live=${!!screen && !err && !off}
+        empty=${html`<${ScreenNote} tabRef=${tab.ref} screen=${screen} err=${err} s=${s} c=${c} poke=${poke} />`} canType=${canTab(s, 'keys') && !off} c=${c} poke=${poke} focusRef=${typeHere} onSelect=${setSel} past=${tab.state !== 'shell'} />
       ${sel ? html`<${SelectionBar} sel=${sel} tab=${tab} s=${s} c=${c} slug=${slug} onClose=${() => setSel(null)} />` : null}
       ${histOn ? html`<${HistoryPanel} tab=${tab} c=${c} onClose=${() => setHistOn(false)} />` : null}
     </div>
-    ${replying ? html`<${AnswerBar} key=${tab.ask?.hash ?? tab.ref} tab=${tab} s=${s} c=${cc} onOwn=${() => typeHere.current?.()} onTopic=${() => c.fieldTopic()} />` : null}
-    ${writeOn ? html`<${WriteStrip} tab=${tab} c=${c} poke=${poke} onClose=${() => setWriteOn(false)} />` : null}
-    ${keysOn ? html`<${KeyStrip} tab=${tab} c=${c} poke=${poke} />` : null}
+    ${replying && !off ? html`<${AnswerBar} key=${tab.ask?.hash ?? tab.ref} tab=${tab} s=${s} c=${cc} onOwn=${() => typeHere.current?.()} onTopic=${() => c.fieldTopic()} />` : null}
+    ${writeOn && !off ? html`<${WriteStrip} tab=${tab} c=${c} poke=${poke} onClose=${() => setWriteOn(false)} />` : null}
+    ${keysOn && !off ? html`<${KeyStrip} tab=${tab} c=${c} poke=${poke} />` : null}
   </section>`
 }
 

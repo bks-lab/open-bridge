@@ -7284,6 +7284,25 @@ def test_a_tab_screen_the_driver_could_not_read_is_not_kept(world):
     assert status == 200 and json.loads(body)["text"] == "> back"
 
 
+def test_a_tab_the_terminal_has_not_started_is_a_state_and_no_error(world):
+    answers = iter([ok({"text": None, "state": "not-started"}), ok({"text": "> back"})])
+    world.runner.handlers["workplace.screen"] = lambda argv: next(answers)
+    status, _, body = world.request("GET", "/api/tab/screen?ref=surface:7", headers=world.cookie)
+    data = json.loads(body)
+    assert status == 200 and data["ok"] is True and data["unstarted"] is True
+    assert data["ref"] == "surface:7" and data["name"] == "demo-task" and data["state"] == "needs-you"
+    assert "text" not in data and "hash" not in data and "error" not in data
+    # not kept: the next read finds the tab running
+    status, _, body = world.request("GET", "/api/tab/screen?ref=surface:7", headers=world.cookie)
+    data = json.loads(body)
+    assert status == 200 and data["text"] == "> back" and "unstarted" not in data
+
+
+def test_a_state_the_cockpit_does_not_know_stays_unreadable(world):
+    world.runner.handlers["workplace.screen"] = lambda argv: ok({"text": None, "state": "melted"})
+    assert world.request("GET", "/api/tab/screen?ref=surface:7", headers=world.cookie)[0] == 502
+
+
 # ---------------------------------------------------------------- static files: ETag and 304 (#388)
 
 def test_a_static_file_answers_a_matching_if_none_match_with_304_and_no_body(world):

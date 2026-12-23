@@ -705,3 +705,90 @@ def test_the_taskboard_page_keeps_the_board_on_top_and_what_is_not_started_close
     assert pricing.count() == 1 and "mit Kim" in pricing.inner_text()
     ctx.close()
     assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- what overlaps or runs out of the page
+
+WIDTHS = [(1180, 800), (620, 900)]
+READ_FAILED = "driver example failed (exit 1): example_driver: read-screen failed: Error: no such surface, with a long tail behind it"
+# names as long as real ones, over the demo's short ones: [what stands in mock.js, what stands there instead]
+LONG_NAMES = [
+    ("name: 'alpha-release', workspace: 'Ops', state: 'needs-you', last",
+     "name: 'Answers to the open questions of the alpha release', workspace: 'Operations', state: 'needs-you', last"),
+    ("labels: ['enhancement'], people: ['demo-user']",
+     "labels: ['enhancement'], people: ['a-rather-long-login', 'another-long-login', 'one-more-long-login', 'demo-user']"),
+]
+FAILED_READ = ("if (url.pathname === '/api/tab/screen') {",
+               "if (url.pathname === '/api/tab/screen') { return fail(502, 'unreadable', '" + READ_FAILED + "')")
+UNSTARTED = ("if (tab.unstarted) return ok(", "if (tab.ref === 'surface:7') return ok(")
+
+
+def _filled(browser, base_url, size, swaps, query=""):
+    """The demo at `size` with the texts of its mock.js swapped, on its first page."""
+    mock = (DOCS / "cockpit-demo" / "mock.js").read_text(encoding="utf-8")
+    for old, new in swaps:
+        assert mock.count(old) == 1, old
+        mock = mock.replace(old, new)
+    ctx = browser.new_context(viewport={"width": size[0], "height": size[1]})
+    page = ctx.new_page()
+    page.route("**/mock.js", lambda r: r.fulfill(body=mock, content_type="text/javascript"))
+    page.goto(f"{base_url}?lang=de{query}")
+    page.wait_for_selector(".pagebar-tabs [role=tab]")
+    _steady(page)
+    page.set_default_timeout(10_000)
+    return ctx, page
+
+
+# the parts of a row that are drawn, each with its box, and what of them stands over another or out of the row
+_ROW = """sel => { const row = document.querySelector(sel), b = row.getBoundingClientRect(), out = []
+  const parts = [...row.children].filter(e => e.getBoundingClientRect().width > 0)
+  const text = e => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects()] }
+  const boxes = parts.map(e => ({ name: e.className || e.tagName, clip: getComputedStyle(e).overflowX !== 'visible',
+    own: e.getBoundingClientRect(), all: [e.getBoundingClientRect(), ...text(e)] }))
+  for (const p of boxes) for (const r of (p.clip ? [p.own] : p.all)) {
+    if (r.right > b.right + 1) out.push(`${p.name} runs out by ${Math.round(r.right - b.right)}`)
+    for (const q of boxes) if (q !== p && r.left < q.own.right - 1 && r.right > q.own.left + 1 && r.top < q.own.bottom - 1 && r.bottom > q.own.top + 1)
+      out.push(`${p.name} over ${q.name}`)
+  }
+  return [...new Set(out)] }"""
+
+
+@pytest.mark.parametrize("size", WIDTHS, ids=lambda s: str(s[0]))
+@pytest.mark.parametrize("read", [None, FAILED_READ, UNSTARTED], ids=["read", "failed", "unstarted"])
+def test_the_head_of_a_tab_and_the_bar_above_it_keep_their_parts_apart(base_url, browser, size, read):
+    ctx, page = _filled(browser, base_url, size, [LONG_NAMES[0], *([read] if read else [])], "&chat=workspaces")
+    page.locator(".pagebar-tabs > [role=tab]", has_text="Chat").click()
+    page.locator(".room-item", has_text="Answers to the open").first.click()
+    page.wait_for_selector(".tabview-head .tabview-title:has-text('Answers')")
+    page.wait_for_timeout(400)
+    assert page.evaluate(_ROW, ".tabview-head") == []
+    assert page.evaluate(_ROW, ".field-bar") == []
+    assert page.locator(".tabview-title").bounding_box()["width"] > 100
+    ctx.close()
+
+
+@pytest.mark.parametrize("size", WIDTHS, ids=lambda s: str(s[0]))
+def test_a_row_with_many_people_stays_on_the_tracker_page(base_url, browser, size):
+    ctx, page = _filled(browser, base_url, size, [LONG_NAMES[1]])
+    page.locator(".pagebar-tabs > [role=tab]", has_text="Tracker").click()
+    page.wait_for_selector(".ghl-row")
+    page.wait_for_timeout(250)
+    over = page.evaluate("() => [...document.querySelectorAll('.ghl *')].map(e => Math.round(e.getBoundingClientRect().right - innerWidth))")
+    assert max(over) <= 0
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 0
+    ctx.close()
+
+
+def test_the_steps_of_a_tile_stay_inside_it(base_url, browser):
+    # the narrowest tile the grid allows, with the buttons a tile may carry
+    ctx, page = _filled(browser, base_url, WIDTHS[0], [])
+    over = page.evaluate("""() => { const box = document.createElement('div')
+      box.className = 'rview'; box.style.width = '230px'
+      box.innerHTML = `<div class="rtiles"><article class="rtile rt-ok"><header class="rtile-head"><h4 class="rtile-title">A title</h4></header>
+        <footer class="rtile-foot">${['Dienste (12)', 'Im Browser öffnen', 'Claude fragen', 'Zurückstellen'].map(w =>
+          `<button type="button" class="btn btn-ghost btn-xs"><span class="btn-label">${w}</span></button>`).join('')}</footer></article></div>`
+      document.getElementById('main').append(box)
+      const right = box.querySelector('.rtile').getBoundingClientRect().right
+      return [...box.querySelectorAll('.rtile *')].map(e => Math.round(e.getBoundingClientRect().right - right)) }""")
+    assert max(over) <= 0
+    ctx.close()
