@@ -58,8 +58,9 @@ layout now").
 
 | File | Job |
 |---|---|
-| `scripts/bridge-cockpit.py` | CLI: serve, start, open, url, status, stop, autostart (macOS login item), new-token |
+| `scripts/bridge-cockpit.py` | CLI: enable, disable, serve, start, open, url, status, stop, autostart (macOS login item), new-token |
 | `scripts/lib/bridge_cockpit/config.py` | reads `cockpit` (formerly `briefing.web`) from `bridge-config.yaml`; a key it leaves out takes its default |
+| `scripts/lib/bridge_cockpit/enable.py` | `enable` and `disable`: `switched(text, on)` splices one word or one line into the text of `bridge-config.yaml` at the place the YAML parser names, never a dump, and takes the result only when it reads as the old data with that one value changed and `load_web_config` accepts it; `switch(root, on)` writes it in one step. `enable --json` is a contract with k2a Desktop (`test_bridge_cockpit_enable.py`) |
 | `scripts/lib/bridge_cockpit/runner.py` | the one place that starts a subprocess: an allowlist of programs and exact argv shapes (the Bridge's scripts, the quick chat, the A2A calls, the codex and Haiku judges, and organize: `organize.argv_ok`, one `claude -p` without tools, settings or session, prompt at most 24000 characters; the themes, the Activity summary and the instruction line of Work through, each its own `argv_ok` and JSON schema; the two `git log` shapes of `activity.git_argv_ok`, `Runner.git`), timeouts, clean env |
 | `scripts/lib/bridge_cockpit/collector.py` | collect pipeline (quick, full, delta), and `build_model`: the JSON the page gets |
 | `scripts/lib/bridge_cockpit/origin.py` | where a work row comes from and whether it is a task or a stream: `classify_from` (an inbox item's free `from`), `classify_row` (a row), `work_kind`, `known_from_root` (the skills, declared runs, machines and work slugs of the tree, cached 30 s); pure, never raises |
