@@ -1,7 +1,7 @@
 ---
 summary: "The A2A journal: the record of A2A traffic each Bridge keeps, one event per line without wording, written before a send and by the agent runtime on receipt. Detail levels per owner and peer, the event list, the one query (Overview, Exchange view, Health) and the cockpit tab that draws it."
 type: guide
-last_updated: 2026-12-05
+last_updated: 2026-12-23
 related:
   - ../skills/a2a/scripts/a2a_journal.py
   - ../skills/a2a/scripts/a2a.py
@@ -140,6 +140,12 @@ connection that breaks after the bytes left (an SSL EOF, a timeout) still leaves
 event with the id the peer received, followed by `send_failed`. A process killed in
 between leaves `prepared` alone; after two minutes the view calls that exchange
 `unknown`, waiting on `me`, never silently missing.
+
+A round, one question to several peers
+([rounds.md](../skills/a2a/references/rounds.md)), settles a send that was cut off from
+these lines. It finds them by peer and `context_id`, which a `send_failed` at the card
+(`stage: card`) therefore carries too. Its own files under `.bridge/a2a-rounds/` hold the
+wording whatever the level here is.
 
 ## The query
 
