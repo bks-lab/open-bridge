@@ -494,7 +494,7 @@ export function ConfirmDialog({ s, c }) {
   const ref = useFocusOnOpen(!!conf)
   if (!conf) return null
   if (conf.kind === 'runs_on') return html`<${RunsOnDialog} conf=${conf} s=${s} c=${c} dialogRef=${ref} />`
-  if (conf.kind === 'round') return html`<${RoundDialog} conf=${conf} c=${c} dialogRef=${ref} />`
+  if (conf.kind === 'round') return html`<${RoundDialog} conf=${conf} c=${c} now=${s.now || Date.now()} dialogRef=${ref} />`
   if (conf.kind === 'drop') return html`<${DropDialog} conf=${conf} c=${c} dialogRef=${ref} />`
   return html`<div class="overlay overlay-center">
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" ref=${ref}>

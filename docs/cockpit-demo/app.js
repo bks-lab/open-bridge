@@ -234,7 +234,7 @@ const store = createStore({
     // one area filter: the project chosen on the start page before it was one carries over
     area: load('bridge-cockpit.area', '') || load('bridge-cockpit.homeProject', '') || null, pinnedOnly: load('bridge-cockpit.pinnedOnly', '0') === '1',
     tickerOnStart: load('bridge-cockpit.tickerOnStart', '0') === '1',
-    roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundsEarlier: false,
+    roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundFind: '', roundsEarlier: false,
     coreConv: null, coreBrief: false, focusKey: null, picked: [], expanded: {}, sent: [],
     // the view of the work tab (due, area, jev); a page with jev: outside it reads area and jev the same way
     workView: load('bridge-cockpit.workTab', 'due'),

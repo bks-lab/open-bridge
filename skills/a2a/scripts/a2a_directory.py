@@ -10,7 +10,9 @@ them into one list. It never says "online": a row carries what was seen and when
 A route is ``<way>/<id>``: ``direct/peer-a`` for a peer file, ``<broker>/peer-a`` through a
 broker, so the same id on two brokers stays two routes. Two routes become one row only on
 declared evidence: ``a2a: [<route>, ...]`` in an instance file, ``also: [<route>, ...]`` in a
-peer file. Similar names are never merged, and a contradicting claim merges nothing.
+peer file, or two peer files with the same ``card_url``. Similar names are never merged, and a
+contradicting claim merges nothing. ``route`` of a row is the way a question should take: the first
+one whose last look succeeded. Whoever asks names a route, and exactly that one is used.
 
 Agent sessions on this machine are not here on purpose: they have no route, so no round can
 name one. Used by ``a2a_round.py``; shapes and limits: ``references/rounds.md``.
@@ -31,10 +33,10 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import a2a
 import a2a_journal as aj
@@ -55,11 +57,14 @@ STATE_DIR = Path(".bridge")
 CACHE_FILE = "a2a-directory.json"
 PEERS_TTL_S = 300
 CARD_TTL_S = 300
+FAIL_TTL_S = 60              # what failed is looked at again sooner
 LIST_TIMEOUT_S = 20
 CARD_TIMEOUT_S = 10
 CARD_MAX_BYTES = 256 * 1024
 MAX_PEERS = 200              # per source
-WORKERS = 6
+WORKERS = 6                  # client processes at once, and direct cards beside them
+PER_WAY = 3                  # of them through one broker: with six at once each took 2.5 times as long to start
+LOOKS_START_S = 80           # no look starts later than this in one call; what had no turn stays due
 SUMMARY_MAX, OWNER_MAX, ERROR_MAX = 300, 80, 300
 ENVIRONMENTS = ("prod", "test", "dev")
 
@@ -397,6 +402,28 @@ def _single_claims(claims: dict[str, list[str]], what: str, warnings: list[str])
     return {who: [k for k in keys if len(count[k]) == 1] for who, keys in claims.items()}
 
 
+def same_address(peers: dict[str, dict], warnings: list[str]) -> dict[str, str]:
+    """Peer files with one card_url are one agent: {the route of each further file: the one that stands for them}.
+
+    The file with a credential stands for the others. Files that name different environments are left apart.
+    """
+    by_url: dict[str, list[str]] = {}
+    for pid, p in peers.items():
+        by_url.setdefault(p["card_url"], []).append(pid)
+    out: dict[str, str] = {}
+    for pids in [x for x in by_url.values() if len(x) > 1]:
+        who = f"the peers {' and '.join(pids)} have the same card_url"
+        if len({peers[p]["environment"] for p in pids if peers[p].get("environment") in ENVIRONMENTS}) > 1:
+            warnings.append(f"{who} and different environments; merged with none of them")
+            continue
+        signed = [p for p in pids if peers[p].get("auth") == "bearer"]
+        first = (signed or pids)[0]
+        if len({peers[p]["credential_ref"] for p in signed}) > 1:
+            warnings.append(f"{who} and different credentials; a question goes out as {first}")
+        out.update({f"{DIRECT}/{p}": f"{DIRECT}/{first}" for p in pids if p != first})
+    return out
+
+
 def _component(start: str, edges: dict[str, list[str]]) -> set[str]:
     seen, todo = {start}, [start]
     while todo:
@@ -412,7 +439,7 @@ def merge(routes: dict[str, dict], addresses: dict[str, list[str]], also: dict[s
     """Which routes lead to the same Bridge: ({instance: its routes}, [the routes of each other row]).
 
     `addresses` are the routes an instance file declares, `also` those a peer file declares for itself.
-    The first route of a row is the one a question takes.
+    The first route of a row gives it its key.
     """
     addresses = _single_claims(addresses, "the instances", warnings)
     also = {who: [k for k in keys if k != who] for who, keys in also.items()}
@@ -459,6 +486,14 @@ def merge(routes: dict[str, dict], addresses: dict[str, list[str]], also: dict[s
 
 
 # ---------------------------------------------------------------------- directory
+
+class Look(NamedTuple):
+    """One look at a source or a card: who, through what (DIRECT: read here, no client), what is known, how."""
+    key: str
+    way: str
+    old: dict | None
+    work: Callable[[], dict]
+
 
 class Directory:
     """The directory of one Bridge. `now`, `run` and `fetch` are replaced in tests."""
@@ -507,6 +542,11 @@ class Directory:
         age = age_s((entry or {}).get("checked_at"), self.now())
         return force or age is None or not 0 <= age < ttl
 
+    def _due_at(self, entry: dict | None, ttl: float) -> str:
+        """When a call looks at this again: now when nobody ever did, or the clock stood later then."""
+        age = age_s((entry or {}).get("checked_at"), self.now())
+        return iso(self.now() + timedelta(seconds=0 if age is None or age < 0 else _ttl(entry, ttl) - age))
+
     def _checked(self, old: dict | None, work) -> dict:
         """One look at a source or a card: the new entry, or the last good one with the error beside it."""
         at = iso(self.now())
@@ -546,8 +586,45 @@ class Directory:
             raise a2a.A2AError("the client returned no card")
         return {}
 
-    def _look(self, cards: dict, route: dict) -> dict:
-        return {**self._checked(_card_of(cards, route), lambda: self._card(route)), "url": route.get("url")}
+    def _look(self, looks: list[Look], until: float, again: bool = True) -> dict[str, dict]:
+        """Do these looks and return {key: new entry}; what had no turn before `until` is not in it.
+
+        Direct cards wait for no client. Through one broker PER_WAY run at a time, the longest unseen first.
+        A timeout gets a second try at once, alone, and PER_WAY of them are enough for one broker. When one
+        fails too and nothing came through this broker yet, the rest is left for the next call: nothing piles
+        up behind a broker that is gone, and who was not looked at is not called unreachable.
+        """
+        out: dict[str, dict] = {}
+        slots = threading.Semaphore(WORKERS)
+
+        def one(look: Look) -> bool:
+            """Look once; True when it ended in a timeout."""
+            with nullcontext() if look.way == DIRECT else slots:
+                if time.monotonic() >= until:
+                    return False
+                entry = out[look.key] = self._checked(out.get(look.key) or look.old, look.work)
+            return entry["error"] == "timeout"
+
+        def through(looks: list[Look]) -> None:
+            spare = PER_WAY if again else 0
+            with ThreadPoolExecutor(max_workers=PER_WAY) as pool:
+                for i in range(0, len(looks), PER_WAY):
+                    batch = looks[i:i + PER_WAY]
+                    late = [look for look, timed_out in zip(batch, pool.map(one, batch)) if timed_out]
+                    late, spare = late[:spare], max(0, spare - len(late))
+                    for look in late:
+                        if one(look) and all(out[x.key]["error"] == "timeout" for x in looks if x.key in out):
+                            return
+
+        ways: dict[str, list[Look]] = {}
+        for look in sorted(looks, key=lambda x: (x.old or {}).get("checked_at") or ""):
+            ways.setdefault(f"{DIRECT}/{look.key}" if look.way == DIRECT else look.way, []).append(look)
+        # a thread for every broker, so neither a slow one nor many dead direct peers hold up the others
+        order = sorted(ways.values(), key=lambda v: v[0].way == DIRECT)
+        with ThreadPoolExecutor(max_workers=WORKERS + sum(v[0].way != DIRECT for v in order)) as pool:
+            for _ in pool.map(through, order):
+                pass
+        return out
 
     # ....................................................................... build
 
@@ -558,25 +635,40 @@ class Directory:
         sources, broken = read_sources(self.root, config)
         instances, instance_errors = read_instances(self.root)
         cache = self._cache()
-        force = mode == "refresh"
-        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            if mode != "cached":
-                due = [s for s in sources if self._due(cache["sources"].get(s["name"]), PEERS_TTL_S, force)]
-                if due:
-                    got = pool.map(lambda s: self._checked(cache["sources"].get(s["name"]), lambda: self._list(s)), due)
-                    cache = self._save("sources", dict(zip([s["name"] for s in due], got)), {s["name"] for s in sources})
-            warnings: list[str] = []
-            routes = self._routes(peers, sources, cache["sources"])
-            entries = self._entries(routes, peers, instances, warnings)
-            if mode != "cached" and cards:
-                first = [routes[e["routes"][0]["key"]] for e in entries if e["routes"]]
-                due = [r for r in first if self._due(_card_of(cache["cards"], r), CARD_TTL_S, force)]
-                if due:
-                    got = pool.map(lambda r: self._look(cache["cards"], r), due)
-                    cache = self._save("cards", dict(zip([r["key"] for r in due], got)), set(routes))
+        force, until = mode == "refresh", time.monotonic() + LOOKS_START_S
+
+        def ttl_of(entry: dict | None, ttl: float) -> float:
+            # a question that is about to go out does not wait for a broker that just failed
+            return _ttl(entry, ttl) if cards else ttl
+
+        if mode != "cached":
+            listed = cache["sources"]
+            looks = [Look(s["name"], s["name"], listed.get(s["name"]), lambda s=s: self._list(s)) for s in sources
+                     if self._due(listed.get(s["name"]), ttl_of(listed.get(s["name"]), PEERS_TTL_S), force)]
+            if looks:
+                cache = self._save("sources", self._look(looks, until, again=cards), {s["name"] for s in sources})
+        warnings: list[str] = []
+        same = same_address(peers, warnings)
+        routes = self._routes(peers, sources, cache["sources"], same)
+        entries = self._entries(routes, peers, instances, same, warnings)
+        # files with one address are read once, over the first of them
+        read_by = {k: r for k, r in routes.items() if k not in same}
+        if mode != "cached" and cards:
+            known = {k: _card_of(cache["cards"], r) for k, r in read_by.items()}
+            looks = [Look(k, r["via"] or DIRECT, known[k], lambda r=r: self._card(r))
+                     for k, r in read_by.items() if self._due(known[k], ttl_of(known[k], CARD_TTL_S), force)]
+            if looks:
+                got = {k: {**v, "url": routes[k].get("url")} for k, v in self._look(looks, until).items()}
+                cache = self._save("cards", got, set(routes))
+        seen = {k: _card_of(cache["cards"], routes[same.get(k, k)]) for k in routes}
         for e in entries:
+            for r in e["routes"]:
+                r["state"] = _card_state(seen[r["key"]])
             if e["routes"]:
-                e["state"] = _card_state(_card_of(cache["cards"], routes[e["routes"][0]["key"]]))
+                taken = _route_to_take(e["routes"])
+                e["route"], e["state"] = taken["key"], taken["state"]
+        due = [self._due_at(cache["sources"].get(s["name"]), PEERS_TTL_S) for s in sources]
+        due += [self._due_at(seen[k], CARD_TTL_S) for k in read_by]
         now = iso(self.now())
         out = [_source(DIRECT, now, peer_errors)]
         for s in sources:
@@ -585,14 +677,17 @@ class Directory:
                         "at": c.get("at"), "error": c.get("error")})
         out += [{"name": b["name"], "ok": False, "at": now, "error": b["error"]} for b in broken]
         out.append(_source("instances", now, instance_errors))
-        return {"v": 1, "at": now, "entries": entries, "sources": out, "warnings": warnings}
+        return {"v": 1, "at": now, "next_due_at": min(due) if due else None, "entries": entries, "sources": out,
+                "warnings": warnings}
 
-    def _routes(self, peers: dict, sources: list[dict], listed: dict) -> dict[str, dict]:
+    def _routes(self, peers: dict, sources: list[dict], listed: dict, same: dict[str, str]) -> dict[str, dict]:
         routes: dict[str, dict] = {}
+        # what one file says of an agent's environment holds for every file with its address
+        said = {same.get(f"{DIRECT}/{pid}", f"{DIRECT}/{pid}"): p["environment"] for pid, p in peers.items()
+                if p.get("environment") in ENVIRONMENTS}
         for pid, p in peers.items():
-            env = p.get("environment")
-            routes[f"{DIRECT}/{pid}"] = {"id": pid, "via": None, "kind": "peer", "url": p["card_url"],
-                                         "environment": env if env in ENVIRONMENTS else None,
+            env = said.get(same.get(f"{DIRECT}/{pid}", f"{DIRECT}/{pid}"))
+            routes[f"{DIRECT}/{pid}"] = {"id": pid, "via": None, "kind": "peer", "url": p["card_url"], "environment": env,
                                          "summary": clean(p.get("summary"), SUMMARY_MAX)[0],
                                          "owner": clean(p.get("owner"), OWNER_MAX)[0]}
         for s in sources:
@@ -606,21 +701,35 @@ class Directory:
             r["key"] = key
         return routes
 
-    def _entries(self, routes: dict, peers: dict, instances: list[dict], warnings: list[str]) -> list[dict]:
-        addresses = {i["name"]: _keys(i.get("a2a"), f"infra/instances/{i['name']}.yaml a2a", warnings)
-                     for i in instances}
-        declared = {name: list(keys) for name, keys in addresses.items()}
-        also = {f"{DIRECT}/{pid}": _keys(p.get("also"), f"infra/a2a-peers/{pid}.yaml also", warnings)
-                for pid, p in peers.items()}
-        own, others = merge(routes, addresses, also, warnings)
+    def _entries(self, routes: dict, peers: dict, instances: list[dict], same: dict[str, str],
+                 warnings: list[str]) -> list[dict]:
+        def one_each(keys: list[str]) -> list[str]:      # a claim on any file of an address is one on the agent
+            return list(dict.fromkeys(same.get(k, k) for k in keys))
+
+        declared = {i["name"]: _keys(i.get("a2a"), f"infra/instances/{i['name']}.yaml a2a", warnings)
+                    for i in instances}
+        addresses = {name: one_each(keys) for name, keys in declared.items()}
+        also: dict[str, list[str]] = {}
+        mine: set[str] = set()
+        for pid, p in peers.items():
+            key = f"{DIRECT}/{pid}"
+            claims = also.setdefault(same.get(key, key), [])
+            claims += [k for k in one_each(_keys(p.get("also"), f"infra/a2a-peers/{pid}.yaml also", warnings)) if k not in claims]
+            if p.get("own") is True:
+                mine.add(key)
+            elif p.get("own") not in (None, False):
+                warnings.append(f"infra/a2a-peers/{pid}.yaml own: must be true or false; ignored")
+        own, others = merge({k: r for k, r in routes.items() if k not in same}, addresses, also, warnings)
 
         def entry(keys: list[str], **own_fields) -> dict:
+            keys = [x for k in keys for x in (k, *(other for other, first in same.items() if first == k))]
             rs = [routes[k] for k in keys]
             first = rs[0] if rs else {}
-            return {"key": first.get("key"), "id": first.get("id"), "group": "others", "name": first.get("id"),
+            return {"key": first.get("key"), "id": first.get("id"), "group": "own" if mine.intersection(keys) else "others",
+                    "name": first.get("id"),
                     "owner": next((r["owner"] for r in rs if r["owner"]), "") or None,
                     "summary": next((r["summary"] for r in rs if r["summary"]), ""),
-                    "environment": first.get("environment"), "can_ask": bool(rs),
+                    "environment": first.get("environment"), "can_ask": bool(rs), "route": first.get("key"),
                     "routes": [{k: r[k] for k in ("key", "via", "kind", "environment")} for r in rs],
                     "state": _state("unknown"), **own_fields}
 
@@ -636,6 +745,20 @@ class Directory:
                     if declared[name] else _state("no_address")
             out.append(entry(keys, **fields))
         return out + [entry(keys) for keys in others]
+
+
+def _ttl(entry: dict | None, ttl: float) -> float:
+    """How long a look counts: one that failed only for a moment."""
+    return min(ttl, FAIL_TTL_S) if (entry or {}).get("error") else ttl
+
+
+def _is_test(route: dict) -> bool:
+    return route["environment"] in ("test", "dev")
+
+
+def _route_to_take(routes: list[dict]) -> dict:
+    """The first route whose last look succeeded, else the first. Never from a real system to a test one or back."""
+    return next((r for r in routes if r["state"]["kind"] == "card" and _is_test(r) == _is_test(routes[0])), routes[0])
 
 
 def _state(kind: str, at=None, checked_at=None, error=None) -> dict:
