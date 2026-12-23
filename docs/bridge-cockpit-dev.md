@@ -1,7 +1,7 @@
 ---
 summary: "Working on the cockpit: which files make up the server, the page and the mod relay, which of them are shared with the rest of the Bridge, the edit and test loop (mock mode, a second instance beside the live one), recipes for a new verb, a new model field and new text, the rules the tests hold, and what has to travel together when it moves to open-bridge."
 type: guide
-last_updated: 2026-10-30
+last_updated: 2026-12-23
 related:
   - bridge-cockpit.md
   - cockpit-areas.md
@@ -96,6 +96,8 @@ layout now").
 | `scripts/lib/bridge_cockpit/server.py` | HTTP: routes, auth, static files, SSE |
 | `scripts/lib/bridge_cockpit/text.py` | server texts (notes, prompts to Claude), de and en |
 | `scripts/lib/bridge_cockpit/agents.py` | A2A agents: the peers of `infra/a2a-peers/`, their public cards fetched through `net.py`, a conversation with each kept in `agents.json`, and the `a2a.py ask` and `get` shapes the runner lets through |
+| `scripts/lib/bridge_cockpit/rounds.py` | the Bridges page: the argv shapes of `a2a_round.py`, the directory and the rounds for `GET /api/rounds`, the `round_*` verbs and the one poll loop (brokers only while the page is shown, `SSEHub.shows`) |
+| `scripts/web/views/bridges.js`, `text-bridges.js`, `bridges.css` | the Bridges page and its dialog `RoundDialog`, `roundActions` (what app.js spreads into `ctl`: draft, send, read, close), its words and styles; the draft's rules (`roundEdit`, `roundAfter`) stand in `logic.js` |
 | `scripts/lib/bridge_cockpit/bridges.py` | the other Bridges on this machine for the chat: siblings and downstream instances of `infra/instances/` that have a clone here, neither read-only, dormant nor archived |
 | `scripts/lib/bridge_cockpit/daybook.py` | the day book of the start page, `days.json`: each quota's use per day (rises add up, a fall is a reset) and the counts of each day, two weeks |
 | `scripts/lib/bridge_cockpit/design.py` | the page's colours and fonts from the Bridge's own design (the theme's `branding.design`, else `DESIGN.md`, via `scripts/designs.py`), served as `/colors.css` |

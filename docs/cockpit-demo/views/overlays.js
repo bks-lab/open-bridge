@@ -16,11 +16,12 @@ import { DetailFailed, Lines, NextUp, Segmented } from './detail.js'
 import { AsOf, RelayBadge } from './header.js'
 import { ReturnPanel, goTo } from './home.js'
 import {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, CHAT_PAGE, CHECK_PAGE, JEV_PAGE, SESSIONS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, onPageOf,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, JEV_PAGE, SESSIONS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, onPageOf,
 } from './nav.js'
 import { MeterBar, RowSteps, StatusMenu } from './pages.js'
 import { GH_REF, GitHubDetail } from './github.js'
 import { CalendarFacts } from './dates.js'
+import { RoundDialog } from './bridges.js'
 import { Btn, Dot, Empty, Icon, SeenBtn, Spinner, StateLine, WalkBar } from './parts.js'
 import { TaskSessions } from './sessions.js'
 import { TabsColumn } from './tabs.js'
@@ -493,6 +494,7 @@ export function ConfirmDialog({ s, c }) {
   const ref = useFocusOnOpen(!!conf)
   if (!conf) return null
   if (conf.kind === 'runs_on') return html`<${RunsOnDialog} conf=${conf} s=${s} c=${c} dialogRef=${ref} />`
+  if (conf.kind === 'round') return html`<${RoundDialog} conf=${conf} c=${c} dialogRef=${ref} />`
   if (conf.kind === 'drop') return html`<${DropDialog} conf=${conf} c=${c} dialogRef=${ref} />`
   return html`<div class="overlay overlay-center">
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" ref=${ref}>
@@ -595,7 +597,7 @@ export function BootPanel({ s, c }) {
 export function MobileSwitch({ s, c }) {
   const t = T()
   const onPage = onPageOf(s)
-  const page = onPage ? (s.ui.page === START_PAGE ? { title: t.startTab } : s.ui.page === CHECK_PAGE ? { title: t.reviewTab } : s.ui.page === SESSIONS_PAGE ? { title: t.sessionsTab } : s.ui.page === WORKERS_PAGE ? { title: t.workersTab } : s.ui.page === CHAT_PAGE ? { title: t.chatTab } : s.ui.page === AGENTS_PAGE ? { title: t.agentsTab } : s.ui.page === A2A_TRAFFIC_PAGE ? { title: t.a2a.tab } : s.ui.page === JEV_PAGE ? { title: 'Jev' } : s.ui.page === 'briefing' ? { title: briefingTitle(s) } : (s.model?.pages ?? []).find(p => p.id === s.ui.page)) : null
+  const page = onPage ? (s.ui.page === START_PAGE ? { title: t.startTab } : s.ui.page === CHECK_PAGE ? { title: t.reviewTab } : s.ui.page === SESSIONS_PAGE ? { title: t.sessionsTab } : s.ui.page === WORKERS_PAGE ? { title: t.workersTab } : s.ui.page === CHAT_PAGE ? { title: t.chatTab } : s.ui.page === AGENTS_PAGE ? { title: t.agentsTab } : s.ui.page === A2A_TRAFFIC_PAGE ? { title: t.a2a.tab } : s.ui.page === BRIDGES_PAGE ? { title: t.bridges.tab } : s.ui.page === JEV_PAGE ? { title: 'Jev' } : s.ui.page === 'briefing' ? { title: briefingTitle(s) } : (s.model?.pages ?? []).find(p => p.id === s.ui.page)) : null
   const waiting = attentionTabs(s.tabs?.tabs).length
   const peek = onPage && ((s.ui.pageDetail && !!s.ui.selectedKey) || (!!s.ui.info?.beside && s.ui.info.on === s.ui.page))
   const tabs = personOf(s) ? [] : [['tabs', waiting ? `${t.pane.tabs} (${waiting})` : t.pane.tabs]]    // none on a person's page
