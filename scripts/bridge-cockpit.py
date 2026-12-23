@@ -180,7 +180,8 @@ def check_config(root: Path, ignore_disabled: bool, state_dir: Path | None = Non
 # ---------------------------------------------------------------- commands
 
 def cmd_enable(args, root: Path, state_dir: Path) -> int:  # noqa: ARG001
-    """enable and disable: cockpit.enabled in bridge-config.yaml, nothing else and nothing started or stopped.
+    """enable and disable: cockpit.enabled in bridge-config.yaml (a first `cockpit:` block also says `work_tab: false`),
+    nothing started or stopped.
     The --json line and the exit codes are what k2a Desktop reads"""
     from lib.bridge_cockpit.enable import CONFIG, EnableError, switch
     on = args.command == "enable"

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""`bridge-cockpit.py enable` and `disable`: set cockpit.enabled in bridge-config.yaml, and nothing else.
+"""`bridge-cockpit.py enable` and `disable`: set cockpit.enabled in bridge-config.yaml, and nothing else. The one
+exception: a Bridge that never had a `cockpit:` block (none, or an empty one) also gets `work_tab: false`, so a first
+cockpit opens on the Briefing and the Log. A block that holds any key keeps the work tab until its owner says so.
 
 The file belongs to a person, so it is never parsed and dumped again: the YAML parser says where the switch stands
 (or where it belongs), and one word or one line is put there. Every comment, quote, blank and line ending stays.
@@ -20,6 +22,7 @@ from .config import WebConfigError, load_web_config
 
 CONFIG = "bridge-config.yaml"
 BLOCK, SWITCH = "cockpit", "enabled"
+FRESH = {"work_tab": False}      # what a first `cockpit:` block says beside the switch
 BREAK_RE = re.compile(r"\r\n|[\r\n]")
 
 
@@ -37,8 +40,9 @@ def switched(text: str, on: bool) -> str:
     if ((block.get(SWITCH) if isinstance(block, dict) else None) is True) == on:
         new = text
     else:
-        new = _edited(text, "true" if on else "false")
-        want = {**old, BLOCK: {**(block or {}), SWITCH: on}}
+        fresh = FRESH if on and not block else {}
+        new = _edited(text, "true" if on else "false", [f"{k}: {str(v).lower()}" for k, v in fresh.items()])
+        want = {**old, BLOCK: {**(block or {}), SWITCH: on, **fresh}}
         if _load(new, "it would not be valid YAML after the edit") != want:
             raise EnableError(f"the edit would change more than {BLOCK}.{SWITCH}, set it by hand")
     if on:
@@ -109,23 +113,25 @@ def _load(text: str, what: str):
         raise EnableError(what) from None
 
 
-def _edited(text: str, word: str) -> str:
-    """`text` with the one splice that sets the switch to `word`; the caller checks what came out"""
+def _edited(text: str, word: str, more: list) -> str:
+    """`text` with the one splice that sets the switch to `word`, `more` lines after it in a block that is new or
+    empty; the caller checks what came out"""
     top = yaml.compose(text, Loader=yaml.SafeLoader)
     if top is None or _empty(top):
-        return _append(text, word, 0)
+        return _append(text, [f"{SWITCH}: {word}", *more], 0)
     if not isinstance(top, yaml.MappingNode):
         raise EnableError("its top level is no mapping")
     key, block = _child(text, top, BLOCK, BLOCK)
-    line = f"{SWITCH}: {word}"
+    lines = [f"{SWITCH}: {word}", *more]
+    line = ", ".join(lines)
     if key is None:
-        return _into_flow(text, top, f"{BLOCK}: {{{line}}}") if top.flow_style else _append(text, word, _column(top))
+        return _into_flow(text, top, f"{BLOCK}: {{{line}}}") if top.flow_style else _append(text, lines, _column(top))
     if isinstance(block, yaml.ScalarNode) and block.tag == "tag:yaml.org,2002:null":
         if not _empty(block):
             return _splice(text, block.start_mark.index, block.end_mark.index, f"{{{line}}}")
         if top.flow_style:
             return _fill(text, key, block, f"{{{line}}}")
-        return _line_below(text, key, key.start_mark.column + 2, line)
+        return _line_below(text, key, key.start_mark.column + 2, *lines)
     if not isinstance(block, yaml.MappingNode):
         raise EnableError(f"{BLOCK} is no mapping, set {BLOCK}.{SWITCH} by hand")
     name, value = _child(text, block, SWITCH, f"{BLOCK}.{SWITCH}")
@@ -181,13 +187,14 @@ def _fill(text: str, key: yaml.Node, value: yaml.Node, new: str) -> str:
     return _splice(text, key.end_mark.index, key.end_mark.index, f": {new}")
 
 
-def _line_below(text: str, key: yaml.Node, column: int, line: str) -> str:
-    """`line` right below the line of `key`, so a comment above the block's first key stays with that key"""
+def _line_below(text: str, key: yaml.Node, column: int, *lines: str) -> str:
+    """`lines` right below the line of `key`, so a comment above the block's first key stays with that key"""
     ending = _ending(text, key.end_mark.index)
     found = BREAK_RE.search(text, key.end_mark.index)
+    new = "".join(f"{' ' * column}{line}{ending}" for line in lines)
     if found is None:
-        return f"{text}{ending}{' ' * column}{line}{ending}"
-    return _splice(text, found.end(), found.end(), f"{' ' * column}{line}{ending}")
+        return f"{text}{ending}{new}"
+    return _splice(text, found.end(), found.end(), new)
 
 
 def _into_flow(text: str, node: yaml.MappingNode, item: str) -> str:
@@ -198,7 +205,7 @@ def _into_flow(text: str, node: yaml.MappingNode, item: str) -> str:
     return _splice(text, at, at, item)
 
 
-def _append(text: str, word: str, column: int) -> str:
+def _append(text: str, lines: list, column: int) -> str:
     """The block at the end of the file, a blank line before it"""
     ending = _ending(text)
     if not text.strip("\ufeff"):
@@ -208,4 +215,4 @@ def _append(text: str, word: str, column: int) -> str:
     else:
         gap = "" if text.endswith(ending * 2) else ending
     pad = " " * column
-    return f"{text}{gap}{pad}{BLOCK}:{ending}{pad}  {SWITCH}: {word}{ending}"
+    return f"{text}{gap}{pad}{BLOCK}:{ending}" + "".join(f"{pad}  {line}{ending}" for line in lines)

@@ -445,6 +445,8 @@ def page_badge(page: dict) -> dict:
     is_warn = any(s["weight"] > 0 and any(it["tone"] == "warn" for it in s["items"]) for s in page["sections"])
     if weight > 0:
         return {"kind": "count", "n": int(weight), "warn": is_warn}
+    if all(s.get("view") == "log" for s in page["sections"]):
+        return {"kind": "none"}         # a log is a record, nothing in it can be in order or not
     if all(s["status"] == "ok" for s in page["sections"]):
         return {"kind": "ok"}
     return {"kind": "none"}

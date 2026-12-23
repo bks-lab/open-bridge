@@ -283,6 +283,11 @@ LABELS = {
     "section_activity": "Activity",
     "section_workplace": "Workplace",
     # the cockpit's Setup page (briefing.py collect --setup, scripts/bridge-setup.py)
+    "page_cockpit-block": "Briefing",
+    "page_cockpit-log": "Log",
+    "section_cockpit_block": "Go through",
+    "cockpit_block_empty": "Nothing to go through today",
+    "cockpit_log_empty": "No log row yet",
     "page_setup": "Setup",
     "section_setup_checks": "What keeps the cockpit from working well",
     "section_setup_available": "Can be switched on",
@@ -537,6 +542,11 @@ LABELS_DE = {
     "section_calendar": "Termine",
     "section_activity": "Aktivität",
     "section_workplace": "Arbeitsplatz",
+    "page_cockpit-block": "Briefing",
+    "page_cockpit-log": "Log",
+    "section_cockpit_block": "Durchgehen",
+    "cockpit_block_empty": "Heute ist nichts durchzugehen",
+    "cockpit_log_empty": "Noch keine Logzeile",
     "page_setup": "Einrichtung",
     "section_setup_checks": "Was dem Cockpit noch fehlt",
     "section_setup_available": "Lässt sich einschalten",
@@ -616,6 +626,10 @@ SETUP_ENTRIES = ({"id": "setup-checks"},
                  {"id": "setup-available", "actionable": True, "badge": False},
                  {"id": "setup-on", "actionable": False, "badge": False})
 SETUP_SECTIONS = tuple(e["id"] for e in SETUP_ENTRIES)
+# the cockpit's Briefing and Log (briefing.py collect --cockpit-pages): sections the profile does not carry itself.
+# Their pages come with the profile as `_cockpit_pages`, after its own, and can be switched off like any other
+COCKPIT_BLOCK, COCKPIT_LOG = "cockpit-block", "cockpit-log"
+COCKPIT_SECTIONS = (COCKPIT_BLOCK, COCKPIT_LOG)
 PAGE_KEYS = {"id", "title", "sections", "group", "overview", "jev", "cards", "under", "search"}
 # the cockpit's own pages a profile may place under one of its pages (`{id: "@workers", under: ops}`): an id
 # and `under`, never sections; the page then has no tab, the bar of the folder it stands in opens it
@@ -3726,8 +3740,12 @@ def pages(result: dict, profile: dict, root: Path | None = None) -> list:
         for pid in DEFAULT_PAGES:
             plan.append((pid, labels[f"page_{pid}"],
                          [{"id": sid} for sid, s in sections.items()
-                          if PAGE_OF_KIND.get(s.get("kind")) == pid and sid not in SETUP_SECTIONS],
+                          if PAGE_OF_KIND.get(s.get("kind")) == pid and sid not in (*SETUP_SECTIONS, *COCKPIT_SECTIONS)],
                          DEFAULT_PAGE_GROUP[pid], False, None))
+    for page in _own_pages(profile):
+        plan.append((page["id"], labels[f"page_{page['id']}"], page["sections"], "main", False, None))
+        if page.get("search"):
+            searches.add(page["id"])
     # collected for something else (a file another page reads), shown nowhere
     skip = view.get("page_skip") if isinstance(view.get("page_skip"), list) else []
     placed = {e["id"] for _, _, entries, _, _, _ in plan for e in entries} | {x for x in skip if isinstance(x, str)}
@@ -3750,6 +3768,10 @@ def pages(result: dict, profile: dict, root: Path | None = None) -> list:
     out = []
     for pid, title, entries, group, overview, jev in plan:
         built = [_page_section(sections[e["id"]], e, now, labels, root, marks, you) for e in entries if e["id"] in sections]
+        if built and configured is None and pid == "dates" and all(
+                sections[e["id"]].get("status") == "skipped" and not sections[e["id"]].get("left_out")
+                for e in entries if e["id"] in sections):
+            continue        # no calendar tool on this machine: a tab nobody asked for would hold only that sentence
         if built:
             out.append({"id": pid, "title": title, "sections": built, "group": group, **({"overview": True} if overview else {}),
                         **({"jev": jev} if jev is not None else {}), **({"cards": cards[pid]} if pid in cards else {}),
@@ -3765,6 +3787,11 @@ def pages(result: dict, profile: dict, root: Path | None = None) -> list:
                 shown[pid]["under"] = under
             shown[under].setdefault("subs", []).append(pid)
     return out
+
+
+def _own_pages(profile: dict) -> list:
+    """The cockpit's Briefing and Log where the profile has no such page (briefing.py with_cockpit_pages)"""
+    return [p for p in profile.get("_cockpit_pages") or [] if isinstance(p, dict)]
 
 
 def page_catalog(profile: dict) -> list:
@@ -3797,10 +3824,15 @@ def page_catalog(profile: dict) -> list:
                         "under": page.get("under") if isinstance(page.get("under"), str) and page.get("under") else None})
     else:
         for pid in DEFAULT_PAGES:
-            ids = [x for x, s in by_id.items() if PAGE_OF_KIND.get(s.get("kind")) == pid and x not in SETUP_SECTIONS]
+            ids = [x for x, s in by_id.items() if PAGE_OF_KIND.get(s.get("kind")) == pid and x not in (*SETUP_SECTIONS, *COCKPIT_SECTIONS)]
             if ids:
                 out.append({"id": pid, "title": labels[f"page_{pid}"], "sections": [entry(x) for x in ids],
                             "group": DEFAULT_PAGE_GROUP[pid], "under": None})
+    for page in _own_pages(profile):
+        ids = [e["id"] for e in page["sections"] if e["id"] in by_id]
+        if ids:
+            out.append({"id": page["id"], "title": labels[f"page_{page['id']}"], "sections": [entry(x) for x in ids],
+                        "group": "main", "under": None})
     skip = view.get("page_skip") if isinstance(view.get("page_skip"), list) else []
     placed = {x["id"] for p in out for x in p["sections"]} | {x for x in skip if isinstance(x, str)} | set(SETUP_SECTIONS)
     if configured is None or view.get("page_rest", "show") != "hide":
@@ -3835,4 +3867,5 @@ def switched_off(profile: dict, pages_off=(), sections_off=()) -> dict:
     if kept:
         view["page_skip"] = [*(view.get("page_skip") if isinstance(view.get("page_skip"), list) else []), *kept]
     sections = [s for s in profile.get("sections") or [] if not (isinstance(s, dict) and str(s.get("id") or s.get("kind")) in drop)]
-    return {**profile, "sections": sections, **({"view": view} if view or "view" in profile else {})}
+    own = {"_cockpit_pages": [p for p in _own_pages(profile) if p["id"] not in off]} if "_cockpit_pages" in profile else {}
+    return {**profile, "sections": sections, **own, **({"view": view} if view or "view" in profile else {})}
