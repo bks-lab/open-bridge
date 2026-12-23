@@ -59,6 +59,7 @@ searches again.
 | What do I owe after a push before I call it done? | [`rules/ci-discipline.md`](../rules/ci-discipline.md) |
 | How do I run every check CI runs on my own machine? | [`docs/updating.md`](updating.md#check-everything-after-a-merge) |
 | When does work need an independent review before "done"? | [`rules/operations.md`](../rules/operations.md#pre-done-independent-review) |
+| How do I have an important message checked from several sides before it goes out? | [`rules/multi-agent-review.md`](../rules/multi-agent-review.md) |
 | May I trust a `status:` field that says a service is running? | [`rules/deploy-reconciliation.md`](../rules/deploy-reconciliation.md#the-rule) |
 | How much may a session load before it starts working? | [`context-budget.yaml`](../context-budget.yaml) |
 | How does a CORE change get from my instance to open-bridge? | [`rules/operations.md`](../rules/operations.md#coreuser-separation), [`rules/core-fix-workflow.md`](../rules/core-fix-workflow.md) |

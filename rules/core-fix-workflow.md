@@ -55,6 +55,13 @@ merge; the daily `scripts/upstream-monitor.sh` runs it every morning and writes
 - The divergence is intentional and instance-specific → accept a one-time 3-way
   merge on that file (and reconsider whether it should be a config knob instead).
 
+## When to suggest contributing
+
+On a `user/*` branch, name `/contribute <path>` once, at the end of a work block, when
+the user created a generic standing order, theme or agent preset, or changed more than
+20 lines of a CORE template. Stay silent when the file is unfinished, holds personal
+data, or the user already said no to it in this session.
+
 ## Related
 - `rules/operations.md` (promote routing) · `rules/promote-safety.md`
 - `scripts/bridge-divergence-check.py` · `scripts/upstream-monitor.sh`
