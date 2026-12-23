@@ -452,13 +452,26 @@ def test_many_dead_peers_behind_a_living_broker_get_few_second_tries(root, clock
 def test_few_clients_at_once_and_a_direct_card_waits_for_none(root, clock):
     for name in ("relay", "other", "third"):
         broker(root, name)
-    peer(root, "peer-a")
+    for i in range(ad.WORKERS):
+        peer(root, f"peer-{i}")
     client = Slow({n: many(6) for n in ("relay", "other", "third")}, hold=0.03)
-    read_at = []
-    d = directory(root, clock, client, fetch=lambda url: read_at.append(len(client.looked())) or {})
-    d.build()
+    all_read, waited, reading, guard = threading.Event(), [], [], threading.Lock()
+
+    def fetch(url):                        # as many direct cards at once as clients may run, beside the clients
+        with guard:
+            reading.append(url)
+            if len(reading) == ad.WORKERS:
+                all_read.set()
+        waited.append(all_read.wait(5))
+        return {}
+
+    def run(argv, timeout, cwd):
+        if argv[4] == "card":              # no client gives its place free before that
+            waited.append(all_read.wait(5))
+        return client(argv, timeout, cwd)
+    directory(root, clock, run, fetch=fetch).build()
     assert client.most["relay"] <= ad.PER_WAY and client.most["all"] <= ad.WORKERS
-    assert len(client.looked()) == 18 and read_at[0] <= ad.WORKERS
+    assert len(client.looked()) == 18 and all(waited)
 
 
 def test_many_dead_direct_peers_hold_up_no_broker(root, clock):
@@ -466,20 +479,19 @@ def test_many_dead_direct_peers_hold_up_no_broker(root, clock):
         peer(root, f"dead-{i}")
     broker(root, "relay")
     client = Slow({"relay": many(1)})
-    waiting = threading.Event()
+    read, waited = threading.Event(), []
 
-    def fetch(url):
-        waiting.wait(5)                    # until the broker's card was read, or this test has failed
+    def fetch(url):                        # no direct card comes back before the broker's was read
+        waited.append(read.wait(10))
         raise OSError("gone")
 
     def run(argv, timeout, cwd):
         res = client(argv, timeout, cwd)
         if argv[4] == "card":
-            waiting.set()
+            read.set()
         return res
-    start = time.monotonic()
     directory(root, clock, run, fetch=fetch).build()
-    assert client.looked() == ["p-00"] and time.monotonic() - start < 4
+    assert client.looked() == ["p-00"] and all(waited)
 
 
 def test_a_clock_that_was_set_back_asks_now(root, clock):
@@ -491,17 +503,27 @@ def test_a_clock_that_was_set_back_asks_now(root, clock):
 
 
 def test_no_look_starts_after_the_limit_and_the_rest_stays_due(root, clock, monkeypatch):
+    """The time of a call is counted, not waited for: every card takes as long as the whole call may."""
     broker(root, "relay")
-    monkeypatch.setattr(ad, "LOOKS_START_S", 0.2)
-    client = Slow({"relay": many(9)}, hold=0.15)
-    d = directory(root, clock, client)
+    client, passed = Client({"relay": many(9)}), []
+
+    class Ticks:
+        monotonic = staticmethod(lambda: len(passed) * ad.LOOKS_START_S)
+
+    def run(argv, timeout, cwd):
+        res = client(argv, timeout, cwd)
+        if argv[4] == "card":
+            passed.append(1)
+        return res
+    monkeypatch.setattr(ad, "time", Ticks)
+    d = directory(root, clock, run)
     out = d.build()
     left = [e["id"] for e in out["entries"] if e["state"]["kind"] == "unknown"]
-    assert left and out["next_due_at"] <= out["at"]
+    assert len(left) >= 9 - ad.PER_WAY and out["next_due_at"] <= out["at"]
     client.calls.clear()
-    monkeypatch.setattr(ad, "LOOKS_START_S", 60)
+    monkeypatch.setattr(Ticks, "monotonic", staticmethod(lambda: 0.0))
     d.build()
-    assert sorted(client.looked()) == left
+    assert sorted(c[-1] for c in client.calls if c[1] == "card") == left
 
 
 def test_the_directory_says_when_something_is_due_again(root, clock):
