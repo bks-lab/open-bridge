@@ -145,3 +145,10 @@ def test_a_router_that_cannot_run_blocks(clone, tmp_path):
     done = push(clone, hook=broken / "hooks" / "pre-push")
     assert done.returncode == 1
     assert "scope router" in done.stderr
+
+
+def test_tree_mode_lists_what_is_not_core():
+    done = subprocess.run(["python3", str(REPO / "scripts/lib/push_scope.py"), "--tree"], cwd=REPO,
+                          input="docs/structure.md\nrules/user/mine.md\nwork/templates/day.md\n",
+                          capture_output=True, text=True, check=True)
+    assert done.stdout == "rules/user/mine.md\n"

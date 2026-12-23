@@ -45,8 +45,8 @@ echo "push exit: $?   (non-zero = guard blocked, as intended)"
 echo "--- positive control: push CORE-only ci/probe (the guard must ALLOW this) ---"
 git checkout -q main
 git checkout -q -b ci/probe
-: > .onboard-sim-probe
-git add .onboard-sim-probe
+echo "# onboard-sim probe" > docs/onboard-sim-probe.md   # a CORE path: the guard asks the scope router
+git add docs/onboard-sim-probe.md
 git commit -q -m "ci: onboard-sim transport probe (CORE-only, no USER content)"
 git push -u origin ci/probe
 echo "probe push exit: $?   (zero = transport works + CORE push allowed, as intended)"

@@ -3,6 +3,7 @@
 """Which files in a push are not CORE, asked of the scope router.
 
     git rev-list <range> | push_scope.py <tip-sha>
+    git ls-files         | push_scope.py --tree        the same question about files in this directory
 
 scripts/hooks/pre-push calls this for a push to a public or unverified remote.
 It prints every added or changed file whose tier is not `core`, one per line, and
@@ -85,9 +86,21 @@ def load_router():
     return module
 
 
+def not_core(router, path: str) -> bool:
+    return not SHIPPED.match(path) and router.classify_file(path) != "core"
+
+
+def emit(paths) -> int:
+    sys.stdout.buffer.write("".join(f"{p}\n" for p in sorted(paths)).encode("utf-8", "surrogateescape"))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     tip = argv[0]
     router = load_router()
+    if tip == "--tree":
+        listed = sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")
+        return emit(p for p in listed if p and not_core(router, p))
     root = git("rev-parse", "--show-toplevel").decode().strip()
     os.chdir(root)
     private: set[str] = set()
@@ -97,11 +110,10 @@ def main(argv: list[str]) -> int:
             os.chdir(tmp)
             try:
                 router._LOGO_BY_THEME_CACHE = None
-                private |= {p for p in paths if not SHIPPED.match(p) and router.classify_file(p) != "core"}
+                private |= {p for p in paths if not_core(router, p)}
             finally:
                 os.chdir(root)
-    sys.stdout.buffer.write("".join(f"{p}\n" for p in sorted(private)).encode("utf-8", "surrogateescape"))
-    return 0
+    return emit(private)
 
 
 if __name__ == "__main__":
