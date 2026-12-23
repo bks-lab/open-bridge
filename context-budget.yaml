@@ -282,12 +282,11 @@ items:
       enforces on the file itself.
   "cmd:python3 scripts/worklog.py --recent 3":
     source: phase1
+    max_bytes: 12800
     note: >-
-      The week header, the rolling TODO and the three most recent day blocks.
-      No cap shipped, for the same reason board.md carries none: CORE cannot
-      know how long an instance's log rows run. Watch this line anyway. On the
-      instance this was built against, the whole log measured 405,076 bytes and
-      this slice 115,492, of which a single day was 95,842 across 55 rows.
-      NOT what `/archive` fixes, and the earlier wording here said otherwise:
-      the slice is always the three most recent blocks, and archiving removes
-      what lies BEFORE them. The driver is row length times rows per day.
+      The three most recent day blocks, or a digest of them once they pass
+      `DEFAULT_MAX_BYTES` (12,000) in scripts/worklog.py; the rest is room for
+      the rollover notice. On the instance this was built against the raw slice
+      measured 142,256 bytes, of which Claude Code shows the first 2,000
+      characters. Archiving does not shrink it: it removes what lies BEFORE the
+      three blocks.
