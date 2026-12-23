@@ -86,7 +86,20 @@ USER_PATHS='^(work/(log\.md|board\.md|inbox\.md|onboarding-state\.yaml|bridge-pr
 # nested below it is instance content.
 CORE_EXEMPT='^((agents|identity/(personas|mandants|accounts|contracts|vehicles|agent)|infra/(remotes|channels|backups|instances|utilities|transcriptions|secret-stores|object-stores)|workflow/(calendars|contexts|projects|checks|workspaces|workloads))/README\.md$|agents/(tests/|pyproject\.toml$|__init__\.py$|\.gitignore$)|ecosystem\.example\.yaml$)'
 
+# What a public remote already holds is no longer private, so the router is not
+# asked about it again. Without this, the first push to a fresh fork (no tracking
+# refs yet) would be judged on the whole public history.
+public_have=""
+for r in $(git remote 2>/dev/null); do
+  [ "$r" = "$REMOTE_NAME" ] && continue
+  command -v classify_remote >/dev/null 2>&1 || break
+  [ "$(classify_remote "$(slug_of "$(git remote get-url "$r" 2>/dev/null)")" "$ROOT")" = public ] \
+    && public_have="$public_have --remotes=$r"
+done
+
 blocked=""
+named=""      # the files the router named, for the message
+blind=""      # set when the router could not run
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "${remote_ref:-}" ] && continue
   [ "$local_sha" = "$ZERO" ] && continue          # branch deletion — nothing pushed
@@ -146,11 +159,50 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # Without -q, grep consumes all input and nothing gets a SIGPIPE.
   if [ -n "$changed" ] && printf '%s\n' "$changed" | grep -E "$USER_PATHS" >/dev/null 2>&1; then
     blocked="$blocked ${dest}(USER-content)"
+    continue
+  fi
+  # USER_PATHS names the private places somebody thought of. The scope router
+  # knows the tier of EVERY path (rules/user/, docs/user/, an org skill, a file
+  # nobody registered), so it has the last word: only CORE goes to a remote that
+  # is not confirmed private. If it cannot run, the push is blocked.
+  [ -z "$push_commits" ] && continue
+  if [ "$remote_sha" = "$ZERO" ] || ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    have="--remotes=$REMOTE_NAME"
+  else
+    have="$remote_sha"
+  fi
+  if [ -z "${PY_ANY:-}" ] && [ -f "$_hookdir/../lib/bridge-python.sh" ]; then
+    . "$_hookdir/../lib/bridge-python.sh" || :      # the router needs no PyYAML, any Python 3 will do
+  fi
+  # shellcheck disable=SC2086  # public_have is a list of flags
+  if new_commits=$(git rev-list "$local_sha" --not "$have" $public_have 2>/dev/null) \
+     && [ -n "${PY_ANY:-}" ] \
+     && private=$(printf '%s\n' "$new_commits" | "$PY_ANY" "$_hookdir/../lib/push_scope.py" "$local_sha" 2>/dev/null); then
+    [ -z "$private" ] && continue
+    blocked="$blocked ${dest}(not-CORE)"
+    named="$named
+$private"
+  else
+    blocked="$blocked ${dest}(scope-router-failed)"
+    blind=1
   fi
 done
 
 # CORE-clean push (no user/* dest, no USER content) → allowed to ANY target.
 [ -z "$blocked" ] && exit 0
+
+if [ -n "$named" ]; then
+  {
+    echo
+    echo "  Files in this push whose tier is not CORE (first 15):"
+    printf '%s\n' "$named" | sed '/^$/d' | sort -u | head -15 | sed 's/^/     /'
+    echo "  Meant for CORE? A new script or root file needs its line in scripts/categorize-commits.py,"
+    echo "  a skill or rule its \`scope: core\`."
+  } >&2
+fi
+if [ -n "$blind" ]; then
+  echo "pre-push: the scope router did not run (it needs Python 3 and scripts/lib/push_scope.py), so this push cannot be checked" >&2
+fi
 
 if [ "$target_state" = public ]; then
   cat >&2 <<EOF
