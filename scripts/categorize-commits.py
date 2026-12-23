@@ -617,6 +617,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/bridge-cockpit.py",
     "scripts/lib/bridge_cockpit/__init__.py",
     "scripts/lib/bridge_cockpit/config.py",
+    "scripts/lib/bridge_cockpit/enable.py",               # enable and disable: the one switch in bridge-config.yaml
+    "scripts/tests/test_bridge_cockpit_enable.py",
     "scripts/lib/bridge_cockpit/runner.py",
     "scripts/lib/bridge_cockpit/model.py",
     "scripts/lib/bridge_cockpit/text.py",
