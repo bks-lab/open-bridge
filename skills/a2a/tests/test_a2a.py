@@ -93,6 +93,23 @@ def test_a_peer_file_that_would_leak_or_misroute_is_refused(bad):
         a2a.check_peer(bad, "alice")
 
 
+def test_a_broken_peer_file_takes_only_itself_out(bridge, capsys, monkeypatch):
+    folder = bridge / "infra" / "a2a-peers"
+    (folder / "broken.yaml").write_text("name: [s3cr3t\n")
+    (folder / "other.yaml").write_text("name: not-the-filename\n")
+    (folder / "list.yaml").write_text("- 1\n")
+    assert sorted(a2a.load_peers(bridge)) == ["alice", "open"]
+    assert a2a.resolve_target("open", bridge)[1]["name"] == "open"
+    for name in ("broken", "other", "list"):
+        with pytest.raises(a2a.A2AError, match=f"{name}.yaml") as e:
+            a2a.resolve_target(name, bridge)
+        assert "s3cr3t" not in str(e.value)
+    monkeypatch.chdir(bridge)
+    assert a2a.main(["peers"]) == 1              # a finding, and the good ones are still listed
+    got = capsys.readouterr()
+    assert "alice" in got.out and "open" in got.out and "broken.yaml" in got.err
+
+
 def test_a_url_target_gets_the_well_known_path(bridge):
     url, peer = a2a.resolve_target("https://x.example", bridge)
     assert url == "https://x.example/.well-known/agent-card.json" and peer is None

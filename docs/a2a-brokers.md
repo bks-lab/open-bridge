@@ -1,12 +1,13 @@
 ---
 summary: "A2A brokers: relays a Bridge reaches peers through, one file each under infra/a2a-brokers/ (address, client script, own name there, identity references, peers). Several at once, for example production and test. The file format, the client contract the cockpit and any tool call, and how it differs from infra/a2a-peers/."
 type: guide
-last_updated: 2026-12-05
+last_updated: 2026-12-23
 related:
   - ../infra/a2a-brokers/_schema.yaml
   - ../infra/a2a-brokers/_template.yaml
   - ../infra/a2a-peers/_schema.yaml
   - ../skills/a2a/references/peers.md
+  - ../skills/a2a/references/rounds.md
   - ../scripts/lib/bridge_cockpit/config.py
   - ../scripts/lib/bridge_cockpit/agents.py
   - bridge-cockpit.md
@@ -109,8 +110,14 @@ reads the last JSON line it prints:
 |---|---|
 | `<client> --broker <name> peers --json` | `{"peers": [{"id", "summary"?, "owner"?}, ...]}` |
 | `<client> --broker <name> card --json <peer>` | `{"card": {<agent card>}}` |
-| `<client> --broker <name> ask --json --wait 90 [--context <id>] <peer> -- <text>` | as `skills/a2a/scripts/a2a.py ask --json` |
+| `<client> --broker <name> ask --json --wait <0..90> [--context <id>] <peer> -- <text>` | as `skills/a2a/scripts/a2a.py ask --json` |
 | `<client> --broker <name> get --json <peer> <task>` | as `a2a.py get --json` |
+
+`--wait` is the number of seconds the client may poll for the answer, 0 to 90. The
+cockpit's one-to-one talk sends 90; a round
+([rounds.md](../skills/a2a/references/rounds.md)) sends 0 and wants the receipt with
+the task id at once. A client that takes only 90 shows up there as `unclear` with its
+own error line.
 
 A client:
 
@@ -120,6 +127,8 @@ A client:
   and sends it only to the file's `url`;
 - when the file leaves out `bridge` or `credentials`, derives them by a
   documented rule, and never so that another broker's identity is used;
+- writes its sends into the A2A journal where it can ([a2a-journal.md](a2a-journal.md)):
+  only there a round can find out what became of a send that was cut off;
 - lists each peer with the `summary` and `owner` the file gives it;
 - may keep supporting its older single-broker setting when `--broker` is left
   out, so existing Bridges keep working while they move to files.
@@ -142,4 +151,5 @@ out and named in `bridge-cockpit.py status`.
 ## Related
 
 - [a2a-journal.md](a2a-journal.md): what each Bridge records of its A2A traffic
+- [skills/a2a/references/rounds.md](../skills/a2a/references/rounds.md): one question to several peers, across brokers
 - [skills/a2a/references/peers.md](../skills/a2a/references/peers.md): peers reached directly

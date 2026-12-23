@@ -30,6 +30,7 @@ Read the referenced file ONLY when the branch below sends you there.
 | `card <peer\|url>` | fetch the card, report endpoint, version, dialect, https, skills, schemes |
 | `ask <peer> "<question>" [--context ID] [--wait S] [--json]` | send one question in the peer's dialect; always sent with `returnImmediately`; `--wait S` (default 10) is client-side: the client polls `GetTask` up to S seconds (a peer waiting for its owner's approval stays `working`), `--wait 0` returns the receipt with the task id at once, fetch it later with `get` |
 | `journal list\|show\|health [--hours N] [--peer ID] [--json]` | what went in and out over A2A, from this Bridge's journal (Overview, one exchange, health per peer and day); see references/journal.md |
+| `round directory\|ask\|list\|show\|poll\|read\|close` | one question to several peers: who can be asked, send once, read the answers later; always JSON; see references/rounds.md |
 | `get <peer> <task_id> [--json]` | read a held task again (approved meanwhile?) without sending anything new |
 | `request <peer> "<what>" [--subject S] [--wait S] [--json]` | ask the peer's OWNER to do something; the owner (or a rule the owner set) decides, the model never sees it. Needs `owner_request` on the card |
 | `rules <peer> [--json]` | the owner's rules for you and your request history at that peer (`owner_policy`) |
@@ -61,6 +62,8 @@ where the client has one.
 What does the user want?
 ├── Ask another Bridge something          → `a2a.sh ask <peer> "..."`; unknown peer →
 │                                           `a2a.sh peers`, then references/peers.md
+├── Ask several Bridges the same          → references/rounds.md: `a2a.sh round directory`,
+│                                           show recipients and text, then `round ask`
 ├── Ask another Bridge's owner to DO sth  → `a2a.sh request <peer> "..." --subject a/b/c`,
 │                                           then `get`; their rules: `a2a.sh rules <peer>`
 ├── Let peers request actions from you    → references/peer-agent.md § 4b
@@ -84,7 +87,8 @@ What does the user want?
 |---|---|
 | `scripts/a2a.py` | the engine |
 | `scripts/a2a_journal.py` | the A2A journal: writes events, `list`, `show`, `health`, `prune` (docs/a2a-journal.md) |
+| `scripts/a2a_round.py`, `scripts/a2a_directory.py` | rounds (one question to several peers) and the directory of who can be asked |
 | `assets/peer-*.tmpl`, `assets/share-README.md` | what `new-agent --trust peer` writes |
 | `assets/probe-prompts.yaml` | generic boundary prompts; an overlay ships its own set |
-| `tests/test_a2a.py`, `tests/test_a2a_journal.py` | hermetic tests, `bash skills/a2a/run-tests.sh` |
+| `tests/test_*.py` | hermetic tests, `bash skills/a2a/run-tests.sh` |
 | `../../infra/a2a-peers/_template.yaml`, `_schema.yaml` | one peer |
