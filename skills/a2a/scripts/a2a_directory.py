@@ -26,6 +26,8 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +43,10 @@ try:  # one writer at a time across processes, as in a2a_journal.py
     import fcntl
 except ImportError:  # pragma: no cover
     fcntl = None
+try:  # the same on Windows
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 DIRECT = "direct"            # the way to a peer file; no broker may take the name
 INSTANCE = "instance"        # the prefix of a row without a route; no way to ask it
@@ -112,18 +118,41 @@ def last_line(*texts: str) -> str:
     return ""
 
 
+_THREADS: dict[str, threading.Lock] = {}
+
+
+def can_lock() -> bool:
+    """Can this system keep two processes off one file? Without that no round is sent."""
+    return fcntl is not None or msvcrt is not None
+
+
 @contextmanager
 def locked(path: Path):
-    """Hold an exclusive lock on `path` across processes and threads. Never held during a network call."""
-    if fcntl is None:  # pragma: no cover
-        yield
-        return
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)         # closing the descriptor releases the lock
+    """Hold an exclusive lock on `path`: across threads always, across processes with flock or, on
+    Windows, a locked byte. Not re-entrant, and never held during a network call."""
+    with _THREADS.setdefault(str(path), threading.Lock()):
+        if not can_lock():
+            yield
+            return
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)       # closing the descriptor releases it
+                yield
+                return
+            while True:
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            try:
+                yield
+            finally:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -160,7 +189,7 @@ def run_client(argv: list[str], timeout: float, cwd: Path) -> Run:
     leaves its trace in the journal, from which the round is settled later. A token in this process
     belongs to one peer; every client resolves its own.
     """
-    env = {k: v for k, v in os.environ.items() if k != a2a.TOKEN_ENV}
+    env = {**{k: v for k, v in os.environ.items() if k != a2a.TOKEN_ENV}, "PYTHONIOENCODING": "utf-8"}
     try:
         p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              cwd=str(cwd), env=env, start_new_session=True)
@@ -184,7 +213,30 @@ def run_client(argv: list[str], timeout: float, cwd: Path) -> Run:
 
 
 def fetch_card(url: str) -> dict:
-    """GET one agent card, at most CARD_MAX_BYTES; an https card is never taken from plain http."""
+    """GET one agent card within CARD_TIMEOUT_S in all, however slowly it drips.
+
+    A socket timeout starts anew with every byte, so the read runs on a thread that is left behind at the limit.
+    """
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["card"] = _read_card(url)
+        except Exception as exc:  # noqa: BLE001, handed to the caller below
+            box["error"] = exc
+
+    t = threading.Thread(target=work, name="a2a-card", daemon=True)
+    t.start()
+    t.join(CARD_TIMEOUT_S)
+    if "error" in box:
+        raise box["error"]
+    if "card" not in box:
+        raise TimeoutError
+    return box["card"]
+
+
+def _read_card(url: str) -> dict:
+    """At most CARD_MAX_BYTES; an https card is never taken from plain http."""
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "open-bridge-a2a/1"})
     with a2a._open(req, CARD_TIMEOUT_S) as resp:
         if url.startswith("https://") and not str(resp.geturl()).startswith("https://"):
@@ -291,19 +343,10 @@ def _bad_script(root: Path, script: Any) -> str | None:
 
 def read_peers(root: Path) -> tuple[dict[str, dict], list[str]]:
     """The peer files that a2a.py would accept, by id, and one reason per file left out."""
-    good, errors = {}, []
-    for path in _files(root / "infra" / "a2a-peers"):
-        at = f"infra/a2a-peers/{clean(path.name, 80)[0]}"
-        try:
-            data = _mapping(path, at)
-            a2a.check_peer(data, path.stem)
-            if not PEER_RE.fullmatch(path.stem):
-                raise ValueError(f"{at}: the name is too long")
-        except (ValueError, a2a.A2AError) as exc:
-            errors.append(clean(str(exc), ERROR_MAX)[0])
-            continue
-        good[path.stem] = data
-    return good, errors
+    found, broken = a2a.read_peers(root)
+    good = {name: data for name, data in found.items() if PEER_RE.fullmatch(name)}
+    errors = [*broken.values(), *(f"infra/a2a-peers/{name}.yaml: the name is too long" for name in found if name not in good)]
+    return good, [clean(e, ERROR_MAX)[0] for e in errors]
 
 
 def read_instances(root: Path) -> tuple[list[dict], list[str]]:
@@ -503,6 +546,9 @@ class Directory:
             raise a2a.A2AError("the client returned no card")
         return {}
 
+    def _look(self, cards: dict, route: dict) -> dict:
+        return {**self._checked(_card_of(cards, route), lambda: self._card(route)), "url": route.get("url")}
+
     # ....................................................................... build
 
     def build(self, mode: str = "stale", cards: bool = True) -> dict:
@@ -524,13 +570,13 @@ class Directory:
             entries = self._entries(routes, peers, instances, warnings)
             if mode != "cached" and cards:
                 first = [routes[e["routes"][0]["key"]] for e in entries if e["routes"]]
-                due = [r for r in first if self._due(cache["cards"].get(r["key"]), CARD_TTL_S, force)]
+                due = [r for r in first if self._due(_card_of(cache["cards"], r), CARD_TTL_S, force)]
                 if due:
-                    got = pool.map(lambda r: self._checked(cache["cards"].get(r["key"]), lambda: self._card(r)), due)
+                    got = pool.map(lambda r: self._look(cache["cards"], r), due)
                     cache = self._save("cards", dict(zip([r["key"] for r in due], got)), set(routes))
         for e in entries:
             if e["routes"]:
-                e["state"] = _card_state(cache["cards"].get(e["routes"][0]["key"]))
+                e["state"] = _card_state(_card_of(cache["cards"], routes[e["routes"][0]["key"]]))
         now = iso(self.now())
         out = [_source(DIRECT, now, peer_errors)]
         for s in sources:
@@ -594,6 +640,12 @@ class Directory:
 
 def _state(kind: str, at=None, checked_at=None, error=None) -> dict:
     return {"kind": kind, "at": at, "checked_at": checked_at, "error": error}
+
+
+def _card_of(cards: dict, route: dict) -> dict | None:
+    """What is known of a route's card; what was read at another address does not count."""
+    card = cards.get(route["key"])
+    return card if card and card.get("url") == route.get("url") else None
 
 
 def _card_state(card: dict | None) -> dict:

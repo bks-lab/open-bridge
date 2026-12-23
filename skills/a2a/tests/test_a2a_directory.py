@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import stat
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -324,6 +325,35 @@ def test_the_client_runner_ends_a_client_that_hangs(tmp_path):
     script.write_text("import sys, time\nprint('started', flush=True)\ntime.sleep(60)\n")
     run = ad.run_client([sys.executable, str(script)], 1.0, tmp_path)
     assert run.timed_out and run.code != 0
+
+
+def test_a_card_that_drips_ends_at_the_total_limit(monkeypatch):
+    class Drip:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def geturl(self): return "https://x.example.com/"
+
+        def read(self, n=-1):
+            time.sleep(5)              # a socket that always has one more byte just in time
+            return b"{}"
+
+    monkeypatch.setattr(ad, "CARD_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(ad.a2a, "_open", lambda req, timeout: Drip())
+    start = time.monotonic()
+    with pytest.raises(TimeoutError):
+        ad.fetch_card("https://x.example.com/")
+    assert time.monotonic() - start < 3
+
+
+def test_a_changed_card_url_is_read_at_once(root, clock):
+    seen = []
+    peer(root, "peer-a")
+    d = directory(root, clock, fetch=lambda url: seen.append(url) or {})
+    d.build()
+    peer(root, "peer-a", card_url="https://moved.example.com/")
+    assert d.build("cached")["entries"][0]["state"]["kind"] == "unknown"
+    assert d.build()["entries"][0]["state"]["kind"] == "card"
+    assert seen == ["https://peer-a.example.com/", "https://moved.example.com/"]
 
 
 def test_a_token_of_one_peer_never_reaches_another_client(tmp_path, monkeypatch):
