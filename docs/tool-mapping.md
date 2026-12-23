@@ -1,7 +1,7 @@
 ---
 summary: How this repo's tool names map onto other agent platforms, and what a missing delegation API changes.
 type: reference
-last_updated: 2026-09-13
+last_updated: 2026-12-23
 related:
   - AGENTS.md
   - docs/skill-distribution-architecture.md
@@ -39,6 +39,18 @@ changes what happens rather than what it is called.
 Prefer `rg` and `rg --files` for search, `apply_patch` for edits, and
 `AGENTS.md` as the repo-level instruction file. Codex reads the same universal
 skills through `.agents/skills/*/SKILL.md`.
+
+Codex 0.180 leaves the skill descriptions out of the prompt by default (feature
+`omit_skill_descriptions`), so the model sees skill names without the trigger
+words that say when to use one. Switch it off once per machine:
+
+```bash
+codex features disable omit_skill_descriptions
+```
+
+That writes to your own `~/.codex/config.toml`. The same setting in a
+`.codex/config.toml` inside this repo had no effect when tested, so the Bridge
+cannot ship it. For a single run: `codex --disable omit_skill_descriptions`.
 
 ## Mistral Vibe notes
 

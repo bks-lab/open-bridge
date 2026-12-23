@@ -43,6 +43,13 @@ self-dates, so a Tuesday row under the Monday heading is detectable. It is kept
 apart from `--check` on purpose: a session past midnight files tomorrow's rows
 under today, which is cosmetic, and must not drown the archive signal.
 
+THE SLICE IS BOUNDED. A slice within `--max-bytes` is printed as it is. A larger
+one becomes a digest: the header, any pinned section, the newest rows, then the
+last row of every other context, each cut to one line, and a closing line that
+says how many rows are missing and how to fetch them (`--context TAG` prints one
+thread uncut, `--full` everything). Three days once measured 141,917 bytes, of
+which a session saw the first 2,000 characters, the oldest rows of the day.
+
 THE WRITE PATH. `--append --context C --what W` puts one row into the block of
 the row's own date and opens that block when it is missing, in the log's own
 order. The day ends at the next `## ` heading of any kind, so a pinned section
@@ -68,6 +75,15 @@ from pathlib import Path
 LOG_PATH = Path("work") / "log.md"
 DAY_HEADING = re.compile(r"^## .*?(\d{2})\.(\d{2})\s*$")
 DEFAULT_RECENT = 3
+#: What the slice may cost a session. Claude Code shows at most 30,000 characters
+#: of a command inline and the first 2,000 of anything longer; this leaves room
+#: for board.md and the registry card in the same command.
+DEFAULT_MAX_BYTES = 12000
+#: The digest: how many of the newest rows it leads with, and how long a row may
+#: be there and in the one-line-per-context list below them.
+LEAD_ROWS = 12
+LEAD_CHARS = 300
+THREAD_CHARS = 110
 #: A worklog row's own date, the frozen `| YYYY-MM-DD HH:MM |` format.
 ROW_DATE = re.compile(r"^\|\s*(\d{4})-(\d{2})-(\d{2})[ T]")
 HERE = Path(__file__).resolve().parent
@@ -159,6 +175,65 @@ def render(header: str, blocks: list[str]) -> str:
     parts = [header.rstrip()] if header.strip() else []
     parts += [block.rstrip() for block in blocks]
     return ("\n\n".join(parts) + "\n") if parts else ""
+
+
+# ------------------------------------------------------------ the digest --
+
+def _rows(blocks: list[str]) -> list[list[str]]:
+    """Every log row as [stamp, glyph, context, what], newest first."""
+    found = []
+    for block in blocks:
+        for line in block.split("\n"):
+            if ROW_DATE.match(line):
+                cells = [c.strip() for c in line.strip().strip("|").split("|", 3)]
+                if len(cells) == 4:
+                    found.append(cells)
+    return sorted(found, key=lambda r: r[0], reverse=True)
+
+
+def _cut(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 1].rstrip() + "…"
+
+
+def digest(header: str, blocks: list[str], max_bytes: int, count: int) -> str:
+    """The newest rows, then where every other thread stopped, within `max_bytes`.
+
+    Threads, not days, are what a session resumes: one busy thread can hold the
+    last fifty rows, and a plain tail would show nothing else.
+    """
+    rows = _rows(blocks)
+    pinned = [b for b in blocks if not _dated(b)]
+    lead, rest = rows[:LEAD_ROWS], rows[LEAD_ROWS:]
+    per_context: dict[str, int] = {}
+    for row in rows:
+        per_context[row[2]] = per_context.get(row[2], 0) + 1
+
+    # Header and pinned text are the author's own; only a runaway one is cut.
+    head = _cut(render(header, pinned).rstrip(), max_bytes // 4)
+    parts = ([head, ""] if head else []) + [f"## Newest {len(lead)} rows", ""]
+    parts += [f"| {r[0]} | {r[2]} | {_cut(r[3], LEAD_CHARS)} |" for r in lead]
+
+    shown, threads = {r[2] for r in lead}, []
+    for row in rest:
+        if row[2] not in shown:
+            shown.add(row[2])
+            threads.append(f"| {row[0][5:]} | {row[2]} ({per_context[row[2]]}) | {_cut(row[3], THREAD_CHARS)} |")
+
+    def close(kept: list[str]) -> str:
+        left = len(threads) - len(kept)
+        more = f", {left} older context(s) not listed" if left else ""
+        tail = (f"> Digest: {len(lead) + len(kept)} of {len(rows)} rows from {len(blocks) - len(pinned)} day(s){more}. "
+                f"One thread uncut: `python3 scripts/worklog.py --recent {count} --context TAG`; everything: `--full`.")
+        middle = ["", "## Last row of every other context (rows in the slice)", "", *kept] if kept else []
+        return "\n".join(parts + middle + ["", tail]) + "\n"
+
+    while threads and len(close(threads).encode("utf-8")) > max_bytes:
+        # Drop the oldest first; `close` counts from the full list, so keep it.
+        kept = threads[:-1]
+        while kept and len(close(kept).encode("utf-8")) > max_bytes:
+            kept.pop()
+        return close(kept)
+    return close(threads)
 
 
 # ---------------------------------------------------------- the rollover --
@@ -367,7 +442,10 @@ def main(argv=None):
         action="store_true",
         help="open today's day block when it is missing, no row (session start, Phase 1)",
     )
-    parser.add_argument("--context", help="--append: the repo or area tag")
+    parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES,
+                        help="--recent: print a digest when the slice is larger")
+    parser.add_argument("--full", action="store_true", help="--recent: the raw day blocks, any size")
+    parser.add_argument("--context", help="--append: the repo or area tag; --recent: only this thread, uncut")
     parser.add_argument("--what", help="--append: what happened, and why")
     parser.add_argument("--glyph", default=DEFAULT_GLYPH, help="--append: activity glyph")
     parser.add_argument("--at", type=_minute, help="--append: 'YYYY-MM-DD HH:MM', default now")
@@ -416,9 +494,14 @@ def main(argv=None):
         return 1 if report else 0
 
     header, blocks = parse_blocks(text)
-    out = render(header, recent_blocks(blocks, args.recent))
+    chosen = recent_blocks(blocks, args.recent)
+    out = render(header, chosen)
     if args.to_string:
         return out
+    if args.context:
+        out = "".join(f"| {' | '.join(r)} |\n" for r in _rows(chosen) if r[2] == args.context)
+    elif not args.full and len(out.encode("utf-8")) > args.max_bytes and _rows(chosen):
+        out = digest(header, chosen, args.max_bytes, args.recent)
     try:
         notice = rollover_notice(archive_status(text, _cadence(root), today))
     except Exception:  # noqa: BLE001 - the slice is the job; a failed plan never hides it

@@ -25,7 +25,7 @@ what the slice exists to stop:
 
 1. Read the recent slice of the work log with
    `python3 scripts/worklog.py --recent 3` (the week header, the rolling TODO
-   and the three most recent day blocks) plus `work/board.md` (active tasks —
+   and the three most recent day blocks, or a digest of a busy log) plus `work/board.md` (active tasks —
    `work/tasks/` finite, `work/streams/` long-running). Reading the whole log to
    reach the last activity is what the slice exists to stop: on one live
    instance that file was 405,076 bytes. `/briefing` and `/archive` still read
