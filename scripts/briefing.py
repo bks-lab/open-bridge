@@ -453,6 +453,36 @@ def with_setup(profile: dict, root: Path, cfg: dict) -> dict:
                                     *(s for s in setup_sections(root, cfg, profile.get("view")) if s["id"] not in own)]}
 
 
+def with_cockpit_pages(profile: dict, root: Path, cfg: dict) -> dict:
+    """The profile with the cockpit's Briefing (the daily block, checked off) and Log, each only where the profile has
+    no such page itself (`collect --cockpit-pages`: the cockpit passes it, a briefing in the chat never does). The Log
+    shows the profile's own activity section where there is one. `view.page_skip` with `cockpit-block` or
+    `cockpit-log` leaves one out for good, Settings, On this machine for one computer."""
+    view = _view()
+    cfgd = profile.get("view") if isinstance(profile.get("view"), dict) else {}
+    words = view._labels(cfgd, conversation_language(cfg))
+    sections = [s for s in profile.get("sections") or [] if isinstance(s, dict)]
+    kinds = {section_id(s): s.get("kind") for s in sections}
+    skip = cfgd.get("page_skip") if isinstance(cfgd.get("page_skip"), list) else []
+    placed = [(p.get("group", "main"), e) for p in (cfgd.get("pages") if isinstance(cfgd.get("pages"), list) else [])
+              if isinstance(p, dict) for e in p.get("sections") or [] if isinstance(e, dict)]
+    added, pages = [], []
+    if view.COCKPIT_BLOCK not in skip and not any(e.get("view") == "checkoff" for _, e in placed):
+        script = ["python3", str(ROOT / "scripts" / "daily-block.py"), "--root", str(root)]
+        added.append({"kind": "command", "id": view.COCKPIT_BLOCK, "title": words["section_cockpit_block"], "bucket": "none",
+                      "quick": True, "argv": [*script, "rows"], "actions_argv": [*script, "act", "{id}", "{action}", "{text}"]})
+        pages.append({"id": view.COCKPIT_BLOCK, "sections": [{"id": view.COCKPIT_BLOCK, "view": "checkoff", "detail": "why",
+                                                              "empty": words["cockpit_block_empty"]}]})
+    if view.COCKPIT_LOG not in skip and not any(e.get("view") == "log" and group in ("main", "more") for group, e in placed):
+        own = next((sid for sid, kind in kinds.items() if kind == "activity"), None)
+        if own is None:
+            own = view.COCKPIT_LOG
+            added.append({"kind": "activity", "id": own, "title": words["section_activity"], "days": 7, "bucket": "none"})
+        pages.append({"id": view.COCKPIT_LOG, "search": True, "sections": [{"id": own, "view": "log", "badge": False,
+                                                                           "empty": words["cockpit_log_empty"]}]})
+    return {**profile, "sections": [*sections, *(s for s in added if s["id"] not in kinds)], "_cockpit_pages": pages}
+
+
 def select(root: Path, cfg: dict, pid: str | None = None) -> dict:
     profiles = load_profiles(root)
     by_id = {p.get("id"): p for p in profiles}
@@ -708,6 +738,8 @@ def profile_problems(data, stem: str) -> list:
             out.append(f"{where}: id {sid!r} used twice (give one section an `id:`)")
         if sid in _view().SETUP_SECTIONS:
             out.append(f"{where}: id {sid!r} is reserved for the cockpit's Setup page (briefing.py collect --setup)")
+        if sid in _view().COCKPIT_SECTIONS:
+            out.append(f"{where}: id {sid!r} is reserved for the cockpit's own pages (briefing.py collect --cockpit-pages)")
         seen.add(sid)
         for key in sorted(set(s) - SECTION_KEYS):
             out.append(f"{where}: unknown key {key}")
@@ -2648,6 +2680,8 @@ def act(root: Path, cfg: dict, profile: dict, section_ref: str, row_id: str, act
     (the row may be gone by then); the command checks it. Returns (exit code, output or reason)."""
     if section_ref in _view().SETUP_SECTIONS:      # the Setup page's steps, whether or not this run collected it
         profile = with_setup(profile, root, cfg)
+    if section_ref in _view().COCKPIT_SECTIONS:
+        profile = with_cockpit_pages(profile, root, cfg)
     section = next((s for s in profile.get("sections") or [] if section_id(s) == section_ref), None)
     if section and section.get("kind") == "calendar":
         return _act_calendar(root, cfg, section, row_id, action)
@@ -2901,6 +2935,8 @@ def main(argv=None) -> int:
             p.add_argument("--json", action="store_true")
             p.add_argument("--setup", action="store_true",
                            help="add the cockpit's Setup page (scripts/bridge-setup.py); the cockpit passes it")
+            p.add_argument("--cockpit-pages", action="store_true",
+                           help="add the cockpit's Briefing and Log where the profile has no such page; the cockpit passes it")
             p.add_argument("--skip-page", action="append", default=[], metavar="PAGE",
                            help="leave out this page of view.pages and the sections only it names (repeatable; "
                                 "the cockpit passes what Settings, On this machine switched off)")
@@ -3045,6 +3081,8 @@ def main(argv=None) -> int:
         whole = {"_whole": True, **({"_print_max": view_cfg["max_items"]} if "max_items" in view_cfg else {})} \
             if args.cmd == "collect" else {}
         profile = {**profile, "view": {**view_cfg, "max_items": max(1, args.max_items)}, **whole}
+    if getattr(args, "cockpit_pages", False):
+        profile = with_cockpit_pages(profile, root, cfg)
     if getattr(args, "setup", False):
         profile = with_setup(profile, root, cfg)
     # what one machine switched off (the cockpit's views.json): the catalog still lists it, so it can come back on

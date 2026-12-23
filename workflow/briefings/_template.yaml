@@ -104,8 +104,8 @@ sections:
   # through the configured driver (docs/workplace.md; cmux ships as skills/cmux).
   # - kind: workplace
 
-  # The daily block: a handful of due and stale points with a suggested answer, gone through in the
-  # cockpit on a page of its own (docs/briefings.md § The daily block has the page entry).
+  # The daily block: a handful of due and stale points to go through. The cockpit shows it on its tab
+  # Briefing by itself; name it here only to place it yourself (docs/briefings.md § The daily block has the page entry).
   # - kind: command
   #   id: daily-block
   #   title: "Go through"

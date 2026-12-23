@@ -67,7 +67,7 @@ SHAPES = {
                            "cockpit: { port: 8801, enabled: true } # c\nz: [1,  2]\n"),
     "one line, key missing": ("cockpit: {port: 8801}\n", "cockpit: {enabled: true, port: 8801}\n"),
     "one line, spaced, key missing": ("cockpit: { port: 8801 }\n", "cockpit: {enabled: true, port: 8801 }\n"),
-    "one line, empty": ("cockpit: {}\n", "cockpit: {enabled: true}\n"),
+    "one line, empty": ("cockpit: {}\n", "cockpit: {enabled: true, work_tab: false}\n"),
     "one line, key without a value": ("cockpit: {enabled: }\n", "cockpit: {enabled: true }\n"),
     "one line, key alone": ("cockpit: {enabled}\n", "cockpit: {enabled: true}\n"),
     "flow over lines": ("cockpit: {\n  port: 8801\n}\n", "cockpit: {enabled: true,\n  port: 8801\n}\n"),
@@ -76,24 +76,24 @@ SHAPES = {
     "block, four spaces": ("cockpit:\n    port: 8801\n", "cockpit:\n    enabled: true\n    port: 8801\n"),
     "block, key without a value": ("cockpit:\n  enabled:   # later\n  port: 8801\n",
                                    "cockpit:\n  enabled: true   # later\n  port: 8801\n"),
-    "block without a body": ("cockpit:\nb: 2\n", "cockpit:\n  enabled: true\nb: 2\n"),
+    "block without a body": ("cockpit:\nb: 2\n", "cockpit:\n  enabled: true\n  work_tab: false\nb: 2\n"),
     "block with only comments": ("cockpit:   # the page\n  # enabled: false\nb: 2\n",
-                                 "cockpit:   # the page\n  enabled: true\n  # enabled: false\nb: 2\n"),
-    "block without a body at the end": ("b: 2\ncockpit:", "b: 2\ncockpit:\n  enabled: true\n"),
-    "block, null": ("cockpit: ~  # none\nb: 2\n", "cockpit: {enabled: true}  # none\nb: 2\n"),
+                                 "cockpit:   # the page\n  enabled: true\n  work_tab: false\n  # enabled: false\nb: 2\n"),
+    "block without a body at the end": ("b: 2\ncockpit:", "b: 2\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "block, null": ("cockpit: ~  # none\nb: 2\n", "cockpit: {enabled: true, work_tab: false}  # none\nb: 2\n"),
     "a text in place of the switch": ("cockpit:\n  enabled: \"false\"\n", "cockpit:\n  enabled: true\n"),
     "a quoted key": ("\"cockpit\":\n  'enabled': no\n", "\"cockpit\":\n  'enabled': true\n"),
-    "no block": ("a: 1\n", "a: 1\n\ncockpit:\n  enabled: true\n"),
-    "no block, no last line break": ("a: 1", "a: 1\n\ncockpit:\n  enabled: true\n"),
-    "no block, a blank line at the end": ("a: 1\n\n", "a: 1\n\ncockpit:\n  enabled: true\n"),
+    "no block": ("a: 1\n", "a: 1\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "no block, no last line break": ("a: 1", "a: 1\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "no block, a blank line at the end": ("a: 1\n\n", "a: 1\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
     "no block, comments at the end": ("a: 1\n# cockpit:\n#   enabled: false\n",
-                                      "a: 1\n# cockpit:\n#   enabled: false\n\ncockpit:\n  enabled: true\n"),
-    "no block in a flow file": ("{a: 1}\n", "{cockpit: {enabled: true}, a: 1}\n"),
+                                      "a: 1\n# cockpit:\n#   enabled: false\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "no block in a flow file": ("{a: 1}\n", "{cockpit: {enabled: true, work_tab: false}, a: 1}\n"),
     "a nested key of the same name": ("x:\n  cockpit:\n    enabled: false\n",
-                                      "x:\n  cockpit:\n    enabled: false\n\ncockpit:\n  enabled: true\n"),
-    "a document start": ("---\na: 1\n", "---\na: 1\n\ncockpit:\n  enabled: true\n"),
-    "only comments": ("# nothing yet\n", "# nothing yet\n\ncockpit:\n  enabled: true\n"),
-    "an empty file": ("", "cockpit:\n  enabled: true\n"),
+                                      "x:\n  cockpit:\n    enabled: false\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "a document start": ("---\na: 1\n", "---\na: 1\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "only comments": ("# nothing yet\n", "# nothing yet\n\ncockpit:\n  enabled: true\n  work_tab: false\n"),
+    "an empty file": ("", "cockpit:\n  enabled: true\n  work_tab: false\n"),
     "umlauts before the key": ("n: \"Grüße 😀 ß\"\ncockpit: {enabled: false}\n", "n: \"Grüße 😀 ß\"\ncockpit: {enabled: true}\n"),
     "a merge key": ("d: &d {port: 8801}\ncockpit:\n  <<: *d\n", "d: &d {port: 8801}\ncockpit:\n  enabled: true\n  <<: *d\n"),
 }
@@ -134,9 +134,18 @@ def test_enable_leaves_what_the_reader_calls_on_as_written(text):
     assert en.switched(text, True) == text
 
 
+def test_only_a_first_cockpit_starts_without_the_work_tab():
+    # a block with any key of its own is a cockpit somebody set up: it keeps the work tab until its owner says so
+    assert yaml.safe_load(en.switched("a: 1\n", True))["cockpit"] == {"enabled": True, "work_tab": False}
+    for text in ("cockpit:\n  enabled: false\n", "cockpit:\n  port: 8801\n"):
+        assert "work_tab" not in en.switched(text, True)
+    once = en.switched("a: 1\n", True)
+    assert en.switched(en.switched(once, False), True) == once
+
+
 def test_the_template_of_a_bridge_takes_the_block():
     text = (ROOT / "bridge-config.yaml.template").read_text(encoding="utf-8")
-    assert en.switched(text, True) == text + "\ncockpit:\n  enabled: true\n"
+    assert en.switched(text, True) == text + "\ncockpit:\n  enabled: true\n  work_tab: false\n"
 
 
 REFUSED = {
@@ -269,7 +278,7 @@ def test_a_link_out_of_the_bridge_is_refused_and_one_inside_followed(tmp_path):
     (root / en.CONFIG).symlink_to("conf/mine.yaml")
     assert en.switch(root, True) is True
     assert (root / en.CONFIG).is_symlink()
-    assert (root / "conf" / "mine.yaml").read_text() == "a: 1\n\ncockpit:\n  enabled: true\n"
+    assert (root / "conf" / "mine.yaml").read_text() == "a: 1\n\ncockpit:\n  enabled: true\n  work_tab: false\n"
 
 
 def test_a_folder_in_its_place_is_refused(tmp_path):

@@ -359,12 +359,12 @@ def test_a_served_cockpit_never_sorts_by_itself(world):
 
 # ---------------------------------------------------------------- 3. presets
 
-def test_the_built_in_basic_puts_every_feature_at_its_default():
+def test_the_built_in_basic_puts_every_feature_at_its_default_and_leaves_the_work_tab_out():
     basic = ft.builtin_presets()["basic"]
     assert set(basic) == set(TABLE)
     for fid, (_g, kind, values, *_rest) in TABLE.items():
         # a switch is off, but the one a fresh cockpit has on (Work through by the briefing's buckets)
-        assert basic[fid] == ((fid in SWITCHES_ON) if kind == "switch" else values[0]), fid
+        assert basic[fid] == ((fid in SWITCHES_ON - {"work_tab"}) if kind == "switch" else values[0]), fid
 
 
 def test_the_built_in_full_leaves_files_search_and_flow_only_alone():
@@ -447,7 +447,7 @@ def test_apply_sets_only_the_features_a_preset_names(tmp_path):
 
 
 def test_matches_says_whether_every_named_feature_has_its_value(tmp_path):
-    w = make_world(tmp_path, "cockpit:\n  enabled: true\n  language: en\n")
+    w = make_world(tmp_path, "cockpit:\n  enabled: true\n  language: en\n  work_tab: false\n")
     try:
         write_preset(w.root, "team.yaml", TEAM)
         f = w.app.features

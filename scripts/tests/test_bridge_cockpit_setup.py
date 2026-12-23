@@ -682,3 +682,64 @@ def test_a_login_item_or_platform_test_with_a_wrong_argument_holds_nothing(tmp_p
     root = bridge(tmp_path)
     assert bs.holds({"login_item": "other"}, root, GOOD) is False
     assert bs.holds({"platform": 3}, root, GOOD) is False
+
+
+# ---------------------------------------------------------------- briefing.py collect --cockpit-pages
+
+def pages_of(root, capsys, *extra) -> dict:
+    data = collected(root, "--skip", "calendar", "--cockpit-pages", *extra, capsys=capsys)
+    return {p["id"]: p for p in data["pages"]}
+
+
+def test_the_cockpit_gets_a_briefing_and_a_log_and_the_chat_briefing_gets_neither(tmp_path, capsys):
+    root = bridge(tmp_path, {**GOOD, "work": {"enabled": False}})
+    plain = collected(root, capsys=capsys)
+    assert not {p["id"] for p in plain["pages"]} & set(bv.COCKPIT_SECTIONS)
+    assert not {s["id"] for s in plain["sections"]} & set(bv.COCKPIT_SECTIONS)
+    pages = pages_of(root, capsys)
+    block, log = pages["cockpit-block"], pages["cockpit-log"]
+    assert (block["title"], block["group"], block["sections"][0]["view"]) == ("Briefing", "main", "checkoff")
+    assert (log["title"], log["group"], log["sections"][0]["view"]) == ("Log", "main", "log")
+    assert log["search"] is True
+    # each on its own page only: no Status tab that holds nothing but the block
+    assert [p for p in pages if any(s["id"] in bv.COCKPIT_SECTIONS for s in pages[p]["sections"])] == ["cockpit-block", "cockpit-log"]
+
+
+def test_a_page_of_the_profile_wins_over_the_cockpits_own():
+    own = {"id": "mine", "sections": [{"kind": "command", "id": "tidy", "argv": ["x"]}, {"kind": "activity"}],
+           "view": {"pages": [{"id": "tidy", "sections": [{"id": "tidy", "view": "checkoff"}]},
+                              {"id": "log", "group": "more", "sections": [{"id": "activity", "view": "log"}]}]}}
+    assert bf.with_cockpit_pages(own, ROOT, {})["_cockpit_pages"] == []
+    # a log that only stands under the day list has no tab: it gets one, with the section the profile has
+    own["view"]["pages"][1]["group"] = "day"
+    got = bf.with_cockpit_pages(own, ROOT, {})
+    assert [(p["id"], p["sections"][0]["id"]) for p in got["_cockpit_pages"]] == [("cockpit-log", "activity")]
+    assert len(got["sections"]) == 2
+    # left out for good
+    own["view"] = {"page_skip": ["cockpit-block", "cockpit-log"]}
+    assert bf.with_cockpit_pages(own, ROOT, {})["_cockpit_pages"] == []
+
+
+def test_one_computer_may_switch_the_two_pages_off(tmp_path, capsys):
+    root = bridge(tmp_path, {**GOOD, "work": {"enabled": False}})
+    data = collected(root, "--skip", "calendar", "--cockpit-pages", "--skip-page", "cockpit-log", "--skip-page", "cockpit-block",
+                     capsys=capsys)
+    assert not {p["id"] for p in data["pages"]} & set(bv.COCKPIT_SECTIONS)
+    assert "cockpit-block" not in {s["id"] for s in data["sections"]}
+    assert {"cockpit-block", "cockpit-log"} <= {p["id"] for p in data["page_catalog"]}      # so they can come back
+
+
+def test_no_dates_tab_without_a_calendar_tool(monkeypatch):
+    skipped = {"id": "calendar", "kind": "calendar", "status": "skipped", "reason": "no calendar tool", "items": []}
+    result = {"collected_at": "2026-12-22T08:00:00", "sections": [skipped]}
+    assert "dates" not in {p["id"] for p in bv.pages(result, {"id": "x", "sections": []})}
+    asked = {"id": "x", "sections": [], "view": {"pages": [{"id": "dates", "sections": ["calendar"]}]}}
+    assert "dates" in {p["id"] for p in bv.pages(result, asked)}
+
+
+def test_the_cockpit_always_asks_for_its_own_pages(tmp_path):
+    w = World(tmp_path / "off", config="cockpit:\n  enabled: true\n  setup: false\n", serve=False, prepare=False)
+    try:
+        assert "--cockpit-pages" in w.app.collector.collect_argv("quick", False)
+    finally:
+        w.close()

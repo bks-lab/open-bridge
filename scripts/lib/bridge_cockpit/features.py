@@ -199,10 +199,11 @@ def read_overrides(path: Path) -> dict:
 # ---------------------------------------------------------------- presets
 
 def builtin_presets() -> dict[str, dict]:
-    """basic: every feature at its default. full: every switch on and the widest choices, except Ask AI in Files
+    """basic: every feature at its default, and without the work tab, as `bridge-cockpit.py enable` sets up a first
+    cockpit (enable.FRESH; the key's own default stays on for a Bridge that never said). full: every switch on and the widest choices, except Ask AI in Files
     (it should first get block words) and flow_only (it hides views), which full leaves as they are"""
     full_choices = {"describe": "stale", "chat_layout": "workspaces", "files_scope": "all"}
-    return {"basic": {f.id: f.default for f in CATALOG},
+    return {"basic": {**{f.id: f.default for f in CATALOG}, "work_tab": False},
             "full": {f.id: full_choices.get(f.id, True) for f in CATALOG if f.id not in ("files_search", "flow_only")}}
 
 
