@@ -12,16 +12,36 @@
 .brg-needs [role="status"]:empty { display: none; }
 .brg-needs [role="status"] strong + strong { margin-left: 8px; }
 .brg-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
-.brg-group { margin: 12px 0 0; font-size: var(--text-label); font-weight: 600; color: var(--on-surface-muted); }
+.brg-of { margin-top: 12px; }
+.brg-of .brg-list { margin-top: 4px; }
+.brg-find { width: 100%; margin-top: 8px; }
+.brg-picks { display: flex; align-items: center; gap: 8px; }
+.brg-picked { font-weight: 600; }
+.brg-group { margin: 0; font-size: var(--text-label); font-weight: 600; color: var(--on-surface-muted); }
 .brg-row { min-width: 0; border-radius: var(--radius-md); }
-.brg-row label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; cursor: pointer; border-radius: var(--radius-md); }
-.brg-row label:hover { background: var(--surface-muted); }
+.brg-line { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius-md); }
+.brg-row label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; cursor: pointer; flex: 1 1 auto; min-width: 0; }
+.brg-line:has(label):hover { background: var(--surface-muted); }
 .brg-row input { flex: 0 0 auto; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--secondary); }
-.brg-row.is-on label { background: var(--accent-subtle); }
-.brg-row > .brg-who { padding: 7px 8px; }
+.brg-row.is-on .brg-line, .brg-row.is-on .brg-line:hover { background: var(--accent-subtle); }
+.brg-line > .brg-who { padding: 7px 8px; }
+.brg-more { flex: 0 0 auto; margin: 4px 4px 0 0; }
 .brg-who { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
 .brg-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
-.brg-sum { overflow-wrap: anywhere; }
+.brg-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brg-state-line { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.brg-seen { min-width: 0; overflow-wrap: anywhere; }
+/* filled: it answered lately. A ring: that is long ago, or nobody looked. A square: it was not reached */
+.brg-dot.is-old, .brg-dot.is-unknown { background: none; border: 2px solid var(--tk); }
+.brg-dot.is-failed { border-radius: 1px; }
+.brg-details { display: grid; gap: 6px; padding: 2px 10px 10px 34px; overflow-wrap: anywhere; }
+.brg-details p { margin: 0; }
+.brg-ways { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.brg-ways li { display: grid; gap: 1px; padding-left: 8px; border-left: 2px solid var(--border); min-width: 0; }
+.brg-bare { margin-top: 12px; }
+.brg-bare summary { cursor: pointer; }
+.brg-bare p { margin: 6px 0 0; }
+.brg-doubt { font-weight: 600; }
 .brg-row.is-off .brg-name strong { color: var(--on-surface-muted); }
 .brg-env { padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); font-size: 12px; background: color-mix(in srgb, var(--warning) 14%, var(--surface-raised)); }
 .brg-here .brg-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 8px; }
@@ -83,6 +103,6 @@
   /* a refusal makes it taller than a small window can spare */
   .brg-ask.is-tall { position: static; }
   /* what gets the keyboard focus scrolls clear of the box, and of the bars above */
-  .brg-left input, .brg-left button { scroll-margin: 200px 0 calc(24vh + 180px); }
+  .brg-left input, .brg-left button, .brg-left summary { scroll-margin: 200px 0 calc(24vh + 180px); }
   .brg-state { margin-left: 0; }
 }

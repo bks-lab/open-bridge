@@ -4,24 +4,29 @@
 // (skills/a2a/references/rounds.md).
 //
 // What holds here: nothing goes out but by the button in RoundDialog, which shows every recipient with way and
-// environment and the whole text. A state says what was seen and when, never "online". What the other side wrote is a
+// environment and the whole text, and sends over exactly the ways it shows (conf.parts). A state says what was seen and
+// when, also of a look that failed, never "online". What the other side wrote is a
 // quote: text without links or buttons (Prose plain), handed to nobody. Sessions of this machine are only shown.
 // The rules every component keeps stand at the head of components.js; the styles live in bridges.css under .brg.
 
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import {
-  ROUND_MAX, ROUND_TEXT_MAX, a2aTrouble, chatStamp, roundAfter, roundAnew, roundDraftOf, roundEdit, roundHeld, roundId, roundLost, roundOver, roundPartNew, roundPartOpen, roundParts,
+  ROUND_MAX, ROUND_TEXT_MAX, a2aTrouble, chatStamp, roundAfter, roundAnew, roundDraftOf, roundEdit, roundHeld, roundId, roundLost, roundOver, roundPartNew, roundPartOpen, roundParts, roundRoute,
 } from '../logic.js'
 import { T, language } from '../text.js'
 import { Segmented } from './detail.js'
 import { A2A_TRAFFIC_PAGE, BRIDGES_PAGE, a2aTrafficOn } from './nav.js'
-import { Btn, Spinner, StateLine } from './parts.js'
+import { Btn, Icon, Spinner, StateLine } from './parts.js'
 import { Prose } from './prose.js'
 import { sessionState } from './sessions.js'
 
 const TONE = { answered: 'success', needs_you: 'warning', unclear: 'warning', failed: 'danger', sent: 'secondary', in_progress: 'secondary' }
 const SESSIONS_SHOWN = 6
 const LONG = 900            // an answer beyond this is folded
+const FRESH_MS = 15 * 60000 // a look older than this says nothing about now
+const SEARCH_FROM = 11      // rows; fewer are seen at a glance
+const DOT = { ok: 'success', old: 'on-surface-muted', failed: 'danger', unknown: 'on-surface-muted' }
+const RANK = { ok: 0, old: 0, unknown: 1, failed: 2 }
 const FOCUS_AT = { going: '.brg-going', why: '.brg-why', ask: '.brg-ask textarea' }
 const isTest = e => e.environment === 'test' || e.environment === 'dev'
 const routeKeyOf = e => e.routes?.[0]?.key
@@ -29,34 +34,62 @@ const agoOf = (iso, now, b) => b.dur(now - Date.parse(iso))
 
 // ---------------------------------------------------------------- who is there
 
-/** What was seen of one, and when; for a peer behind a broker the card proves only that the broker answered */
-function seenWord(e, now, t) {
-  const b = t.bridges
-  const st = e.state ?? {}
-  const via = e.routes?.[0]?.via
-  if (st.kind === 'no_address') return b.noAddress
-  if (st.kind === 'card' && st.at) return via ? b.seen.broker(via, agoOf(st.at, now, b)) : b.seen.card(agoOf(st.at, now, b))
-  if (st.kind !== 'unreachable') return b.seen.unknown
-  const why = t.agentTrouble[a2aTrouble(st.error)]?.title
+/** What was seen over one way, and when; for a peer behind a broker the card proves only that the broker answered */
+function seenWord(st, via, now, b) {
+  const ago = st?.at && agoOf(st.at, now, b)
+  if (st?.kind === 'card' && ago) return via ? b.seen.broker(via, ago) : b.seen.card(ago)
+  if (st?.kind !== 'unreachable') return b.seen.unknown
+  const failed = st.checked_at ? b.seen.failed(via, agoOf(st.checked_at, now, b)) : b.seen.never
   // behind a broker `at` is when the broker answered, never when the peer was there
-  const ago = st.at && agoOf(st.at, now, b)
-  return `${!ago ? b.seen.never : via ? b.seen.brokerLast(via, ago) : b.seen.last(ago)}${why ? ` · ${why}` : ''}`
+  return ago ? `${failed} · ${via ? b.seen.brokerLast(via, ago) : b.seen.last(ago)}` : failed
 }
+
+/** The same for the dot: ok (answered lately), old (a success from long ago), failed, unknown */
+function seenKind(st, now) {
+  if (st?.kind === 'unreachable') return 'failed'
+  if (st?.kind !== 'card' || !st.at) return 'unknown'
+  return now - Date.parse(st.at) <= FRESH_MS ? 'ok' : 'old'
+}
+
+const canAsk = e => !!e.can_ask && !!routeKeyOf(e)
+const isBare = e => e.state?.kind === 'no_address'
+const rankOf = (e, now) => (canAsk(e) ? RANK[seenKind(e.state, now)] : 3)
+const rowMatches = (e, q) => [e.name, e.id, e.owner, e.summary, ...(e.routes ?? []).map(r => r.key)].some(x => x?.toLowerCase().includes(q))
 
 const EnvMark = ({ e, b }) => (isTest(e) ? html`<span class="brg-env">${b.env[e.environment]}</span>` : null)
 
-function Row({ e, on, full, box, c, draft, now, t }) {
+/** What the button of a row opens: the whole summary, the owner and every way with what was seen over it */
+function Details({ e, id, now, t }) {
   const b = t.bridges
-  const key = routeKeyOf(e)
-  const via = e.routes?.[0]?.via
+  const way = roundRoute(e)
+  return html`<div class="brg-details small" id=${id}>${e.summary ? html`<p>${e.summary}</p>` : null}
+    ${e.owner ? html`<p class="muted">${b.owner(e.owner)}</p>` : null}
+    ${e.state?.error && !way ? html`<p class="brg-raw">${e.state.error}</p>` : null}
+    ${way ? html`<ul class="brg-ways">${e.routes.map(r => { const st = r.state ?? (r === way ? e.state : null)
+      const why = t.agentTrouble[a2aTrouble(st?.error)]?.title
+      return html`<li key=${r.key}><span class="brg-name"><code>${r.key}</code><span class="muted">${r.via ? b.way.via(r.via) : b.way.direct}</span>
+          ${r === way && e.routes.length > 1 ? html`<strong>${b.taken}</strong>` : null}</span>
+        <span class="muted">${seenWord(st, r.via, now, b)}${why ? ` · ${why}` : ''}</span>
+        ${st?.error ? html`<span class="brg-raw">${st.error}</span>` : null}</li>` })}</ul>` : null}</div>`
+}
+
+function Row({ e, on, off, box, onFlip, now, t }) {
+  const b = t.bridges
+  const [open, setOpen] = useState(false)
+  const way = roundRoute(e)
+  const ask = canAsk(e)
+  const kind = seenKind(e.state, now)
+  const id = `brg-more-${e.key}`
   const words = html`<span class="brg-who">
-    <span class="brg-name"><strong>${e.name || e.id}</strong><${EnvMark} e=${e} b=${b} />${via ? html`<span class="muted small">${b.way.via(via)}</span>` : null}</span>
-    ${e.summary ? html`<span class="brg-sum small">${e.summary}</span>` : null}
-    <span class="brg-seen muted small" title=${e.state?.error || undefined}>${seenWord(e, now, t)}</span></span>`
-  if (!e.can_ask || !key || !box) return html`<li class=${`brg-row${e.can_ask ? '' : ' is-off'}`}>${words}</li>`
-  const flip = () => c.roundDraft({ to: on ? draft.to.filter(k => k !== key) : [...draft.to, key] })
-  return html`<li class=${`brg-row${on ? ' is-on' : ''}`}><label>
-    <input type="checkbox" value=${key} checked=${on} disabled=${roundHeld(draft) || (full && !on)} onChange=${flip} />${words}</label></li>`
+    <span class="brg-name"><strong>${e.name || e.id}</strong><${EnvMark} e=${e} b=${b} /></span>
+    ${e.summary ? html`<span class="brg-sum small" title=${e.summary}>${e.summary}</span>` : null}
+    ${isBare(e) ? null : html`<span class="brg-state-line small"><span class=${`dot brg-dot is-${kind} tk-${DOT[kind]}`} aria-hidden="true"></span>
+      <span class="brg-seen muted">${ask ? seenWord(e.state, way.via, now, b) : b.seen.noRoute}</span></span>`}</span>`
+  return html`<li class=${`brg-row${ask ? '' : ' is-off'}${on ? ' is-on' : ''}`}><div class="brg-line">
+      ${ask && box ? html`<label><input type="checkbox" value=${routeKeyOf(e)} checked=${on} disabled=${off} onChange=${onFlip} />${words}</label>` : words}
+      <button type="button" class="btn btn-ghost btn-xs brg-more" aria-expanded=${open ? 'true' : 'false'} aria-controls=${open ? id : undefined}
+        aria-label=${b.details(e.name || e.id)} title=${b.details(e.name || e.id)} onClick=${() => setOpen(!open)}><${Icon} name=${open ? 'chevronDown' : 'chevronRight'} /></button></div>
+    ${open ? html`<${Details} e=${e} id=${id} now=${now} t=${t} />` : null}</li>`
 }
 
 /** The agent sessions of this machine: name and state, no box, no button. A round has no key for them */
@@ -71,23 +104,53 @@ function Here({ s, t }) {
     ${list.length > SESSIONS_SHOWN ? html`<p class="muted small">${b.hereMore(list.length - SESSIONS_SHOWN)}</p>` : null}</section>`
 }
 
+/** One group: who answers first, and a button for all of those. It never takes a test system, nor more than fit */
+function Group({ g, rows, hits, picked, pick, held, one, now, t }) {
+  const b = t.bridges
+  const all = hits.filter(e => canAsk(e) && !isTest(e) && seenKind(e.state, now) === 'ok').map(routeKeyOf)
+  const more = all.filter(k => !picked.includes(k)).slice(0, ROUND_MAX - picked.length)
+  const label = more.length ? b.pickAll(all.length) : b.unpickAll
+  return html`<div class="brg-of"><div class="brg-head"><h4 class="brg-group" id=${`brg-${g}`}>${b.group[g]}</h4>
+      ${all.length > 1 && (more.length || all.some(k => picked.includes(k))) ? html`<${Btn} size="xs" variant="ghost" disabled=${held} label=${`${b.group[g]}: ${label}`}
+        onClick=${() => pick(more.length ? [...picked, ...more] : picked.filter(k => !all.includes(k)))}>${label}<//>` : null}</div>
+    <ul class="brg-list" aria-labelledby=${`brg-${g}`}>${rows.map(e => { const key = routeKeyOf(e)
+      const on = picked.includes(key)
+      return html`<${Row} key=${e.key} e=${e} box=${e !== one?.entry} on=${on} off=${held || (picked.length >= ROUND_MAX && !on)}
+        onFlip=${() => pick(on ? picked.filter(k => k !== key) : [...picked, key])} now=${now} t=${t} />` })}</ul></div>`
+}
+
 function Directory({ s, c, dir, one, now, t }) {
   const b = t.bridges
-  const draft = s.roundDraft
   const entries = dir?.entries ?? []
+  // what the draft names and the directory lists: exactly this is counted, ticked and asked
+  const picked = roundParts(dir, s.roundDraft.to).map(p => p.to)
+  const held = roundHeld(s.roundDraft)
+  const pick = to => c.roundDraft({ to })
+  const isOn = e => canAsk(e) && picked.includes(routeKeyOf(e))
   const tests = entries.filter(isTest)
-  // chosen ones stay in sight: what a question goes to never stands hidden
-  const shown = entries.filter(e => !isTest(e) || s.ui.roundTests || draft.to.includes(routeKeyOf(e)))
-  const full = draft.to.length >= ROUND_MAX
+  // chosen ones stay in sight, before a search too: what a question goes to never stands hidden
+  const seen = entries.filter(e => !isTest(e) || s.ui.roundTests || isOn(e))
+  const long = seen.filter(e => !isBare(e)).length >= SEARCH_FROM
+  const q = long ? (s.ui.roundFind ?? '').trim().toLowerCase() : ''
+  const hits = seen.filter(e => !q || rowMatches(e, q))
+  const shown = seen.filter(e => hits.includes(e) || isOn(e)).sort((x, y) => rankOf(x, now) - rankOf(y, now))
+  const bare = shown.filter(isBare)
+  const rest = shown.filter(e => !isBare(e))
   const old = (dir?.sources ?? []).filter(x => !x.ok)
   return html`<section class="panel brg-dir" aria-labelledby="brg-dir">
     <div class="brg-head"><h3 class="sec-title" id="brg-dir">${b.directory}</h3>
       <${Btn} size="xs" variant="ghost" icon="reload" u="rounds-look" title=${b.lookTitle} busy=${!!s.bridges?.data?.asking} onClick=${() => c.loadRounds({ fresh: true })}>${s.bridges?.data?.asking ? b.looking : b.look}<//></div>
-    ${['own', 'others'].map(g => { const rows = shown.filter(e => (e.group === 'own' ? 'own' : 'others') === g)
-      return rows.length ? html`<div key=${g}><h4 class="brg-group" id=${`brg-${g}`}>${b.group[g]}</h4>
-        <ul class="brg-list" aria-labelledby=${`brg-${g}`}>${rows.map(e => html`<${Row} key=${e.key} e=${e} box=${!one || e !== one.entry} on=${draft.to.includes(routeKeyOf(e))} full=${full} c=${c} draft=${draft} now=${now} t=${t} />`)}</ul></div>` : null })}
-    ${full ? html`<p class="small" role="note">${b.most(ROUND_MAX)}</p>` : null}
+    ${long ? html`<input class="input input-sm brg-find" type="search" aria-label=${b.find} placeholder=${b.find} value=${s.ui.roundFind ?? ''} onInput=${e => c.roundFind(e.currentTarget.value)} />` : null}
+    <div class="brg-picks"><span class="brg-picked small" role="status">${picked.length && !one ? b.picked(picked.length) : ''}</span>
+      ${picked.length && !one ? html`<${Btn} size="xs" variant="ghost" disabled=${held} onClick=${() => pick([])}>${b.unpick}<//>` : null}</div>
+    ${['own', 'others'].map(g => { const of = list => list.filter(e => (e.group === 'own' ? 'own' : 'others') === g)
+      return of(rest).length ? html`<${Group} key=${g} g=${g} rows=${of(rest)} hits=${of(hits)} picked=${picked} pick=${pick} held=${held} one=${one} now=${now} t=${t} />` : null })}
+    ${q && !shown.length ? html`<p class="muted small">${b.noMatch}</p>` : null}
+    ${picked.length >= ROUND_MAX ? html`<p class="small" role="note">${b.most(ROUND_MAX)}</p>` : null}
     ${tests.length ? html`<${Btn} size="xs" variant="ghost" pressed=${!!s.ui.roundTests} onClick=${() => c.roundTests(!s.ui.roundTests)}>${s.ui.roundTests ? b.hideTest : b.showTest(tests.length)}<//>` : null}
+    ${bare.length ? html`<details class="brg-bare" open=${rest.length ? undefined : true}><summary class="small muted">${b.bare(bare.length)}</summary>
+      <p class="muted small">${b.bareHow} <code>${'a2a: [<way>/<id>]'}</code> ${b.bareIn} <code>infra/instances/</code>${b.bareWay}</p>
+      <ul class="brg-list">${bare.map(e => html`<${Row} key=${e.key} e=${e} now=${now} t=${t} />`)}</ul></details>` : null}
     ${old.map(x => html`<p class="brg-warn small" key=${x.name} title=${x.error || undefined}>${x.at ? b.sourceOld(x.name, now - Date.parse(x.at)) : b.sourceNone(x.name)}</p>`)}
     ${(dir?.warnings ?? []).map((w, i) => html`<p class="brg-warn small" key=${i}>${w}</p>`)}</section>`
 }
@@ -131,19 +194,21 @@ function Composer({ s, c, parts, one, ready, t }) {
     ${draft.sent ? html`<p class="brg-going" tabindex="-1"><${Spinner} /> ${b.going}</p>` : null}
     ${held ? null : html`<div class="brg-go">
       <span class="muted small">${n ? b.chosen(parts.map(p => p.name).join(', ')) : b.choose}${left < 500 ? ` · ${b.left(left)}` : ''}</span>
-      <${Btn} variant="primary" u="round-review" disabled=${!n || !draft.text.trim() || !ready} onClick=${() => c.roundReview(parts.map(p => p.key))}>${go}<//></div>`}</section>`
+      <${Btn} variant="primary" u="round-review" disabled=${!n || !draft.text.trim() || !ready} onClick=${() => c.roundReview(parts.map(p => p.to))}>${go}<//></div>`}</section>`
 }
 
-/** The one place a question goes out from (ui.confirm kind round): what stands here is what is sent */
-export function RoundDialog({ conf, c, dialogRef }) {
+/** The one place a question goes out from (ui.confirm kind round): what stands here, down to the way, is what is sent */
+export function RoundDialog({ conf, c, now, dialogRef }) {
   const b = T().bridges
   const n = conf.parts.length
   return html`<div class="overlay overlay-center">
     <div class="dialog dialog-wide brg-dialog" role="dialog" aria-modal="true" aria-labelledby="round-title" ref=${dialogRef}>
       <h2 class="sec-title" id="round-title">${b.dialog.title(n)}</h2>
       <h3 class="label-caps">${b.dialog.to}</h3>
-      <ul class="brg-to">${conf.parts.map(p => html`<li key=${p.key}><strong>${p.name}</strong> <span>${p.via ? b.way.via(p.via) : b.way.direct}</span>
-        <span class=${isTest(p) ? 'brg-env' : 'muted'}>${b.env[p.environment] ?? b.env.none}</span></li>`)}</ul>
+      <ul class="brg-to">${conf.parts.map(p => html`<li key=${p.key}><strong>${p.name}</strong> <span>${p.via ? b.way.via(p.via) : b.way.direct}</span> <code class="small">${p.key}</code>
+        <span class=${isTest(p) ? 'brg-env' : 'muted'}>${b.env[p.environment] ?? b.env.none}</span>
+        ${p.state ? html` <span class=${`small ${p.state.kind === 'card' ? 'muted' : 'brg-doubt'}`}>${seenWord(p.state, p.via, now, b)}</span>` : null}
+        ${p.instead ? html` <span class="brg-instead small">${b.dialog.instead(p.instead.via)}</span>` : null}</li>`)}</ul>
       <h3 class="label-caps">${b.dialog.text}</h3>
       <div class="brg-text" tabindex="0">${conf.text}</div>
       ${conf.again ? html`<p>${b.dialog.again}</p>` : null}
@@ -322,13 +387,13 @@ export function roundActions({ get, set, setUi, load, save, act, rounds, refusal
     save(ROUND_DRAFT, JSON.stringify({ text: d.text, to: d.to, id: d.id, sent: d.sent, ...(d.why?.maybe_out ? { why: { code: d.why.code, maybe_out: true, looked: !!d.why.looked } } : {}) }))
   }
   const isNew = id => !!get().bridges.data?.rounds.some(r => r.id === id && r.recipients.some(roundPartNew))
-  const send = async ({ id, to, text }) => {
+  const send = async ({ id, parts, text }) => {
     if (posting === id) return
     posting = id
     mine = id
-    keep({ text, to, id, sent: true, why: null })
+    keep({ text, to: parts.map(p => p.to), id, sent: true, why: null })
     setUi({ roundFocus: 'going', roundSaid: false })
-    const args = { id, to, text }
+    const args = { id, to: parts.map(p => p.key), text }
     let done = null
     try { done = await act('round_ask', args) } finally { posting = null }
     const d = get().roundDraft
@@ -384,14 +449,16 @@ export function roundActions({ get, set, setUi, load, save, act, rounds, refusal
       setUi({ roundFocus: 'ask' })
     },
     roundTests: on => setUi({ roundTests: on }),
+    roundFind: q => setUi({ roundFind: q }),
     roundPane: pane => setUi({ roundPane: pane }),
     roundsEarlier: on => setUi({ roundsEarlier: on }),
     roundsMore() {
       shown += 50
       return acts.loadRounds()
     },
-    /** The dialog: what it shows is frozen in it and is what goes out. The id is made here and kept with the draft,
-     *  so the same question from another tab or after a reload has the same */
+    /** The dialog: what it shows, with the way to each, is frozen in it and is what goes out. The id is made here and
+     *  kept with the draft, so the same question from another tab or after a reload has the same. The draft names the
+     *  Bridges and not the ways: when another way answers meanwhile, it is still the same question */
     roundReview(keys) {
       const kept = roundDraftOf(load(ROUND_DRAFT, null))
       const draft = roundEdit(get().roundDraft, { to: keys })
@@ -400,7 +467,7 @@ export function roundActions({ get, set, setUi, load, save, act, rounds, refusal
       const parts = roundParts(get().bridges.data?.directory, d.to)
       if ((roundHeld(d) && !d.why?.looked) || !parts.length || !d.text.trim()) return keep(d)
       const id = d.id ?? roundId()
-      keep({ ...d, to: parts.map(p => p.key), id })
+      keep({ ...d, to: parts.map(p => p.to), id })
       return setUi({ confirm: { kind: 'round', id, text: d.text.trim(), parts, again: !!d.why?.maybe_out } })
     },
     /** The one place a question leaves from: the button of the dialog */
@@ -408,7 +475,7 @@ export function roundActions({ get, set, setUi, load, save, act, rounds, refusal
       const conf = get().ui.confirm
       if (conf?.kind !== 'round') return undefined
       setUi({ confirm: null, roundPane: 'ask' })       // at once: a second press finds no dialog
-      return send({ id: conf.id, to: conf.parts.map(p => p.key), text: conf.text })
+      return send({ id: conf.id, parts: conf.parts, text: conf.text })
     },
     /** Nobody can tell whether it went out: read what is there, and nothing else */
     roundLook() {
