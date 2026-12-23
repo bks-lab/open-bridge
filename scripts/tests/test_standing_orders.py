@@ -361,9 +361,10 @@ def test_a_non_boolean_fires_unprompted_is_a_violation(tree):
     assert any("duty.md" in v for v in so.check_orders(so.collect_orders(tree)))
 
 
+# board-task-criteria and document-work left this list on 2026-12-23: the part of each
+# that must act unprompted now stands in AGENTS.md (§ Consult before write, § Logging),
+# which every session and sub-agent carries. The orders keep the long form.
 SHIPPED_UNPROMPTED = (
-    "board-task-criteria.md",
-    "document-work.md",
     "inbox.md",
     "security-baseline.md",
 )

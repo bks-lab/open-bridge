@@ -1,7 +1,7 @@
 ---
 summary: "The kernel of a Bridge: every file, command and listing a session reads before its first answer, where each lives and at which tier, when it is read, which file links it and who sees it. Recorded once in kernel/manifest.yaml and held to the tree by scripts/check-kernel.py; docs/ is tiered by folder like rules/."
 type: reference
-last_updated: 2026-11-05
+last_updated: 2026-12-23
 related:
   - ../kernel/manifest.yaml
   - ../scripts/check-kernel.py
@@ -35,9 +35,10 @@ Exactly two kinds of thing:
 
 1. **Everything that reaches a session before its first answer.** The entry
    file (`AGENTS.md`), every file it imports with an `@`-line, the listings the
-   harness injects, and the files and commands Phase 0
-   ([`rules/session-start.md`](../rules/session-start.md)) and Phase 1
-   ([`rules/operations.md`](../rules/operations.md)) read.
+   harness injects, and the files and commands of Phase 0 and Phase 1, which
+   `AGENTS.md` § Session Start Detection lists. `rules/session-start.md` (the
+   special states) and `rules/operations.md` (finishing and landing work) are
+   read when their case comes up, so they are not kernel.
 2. **The files that define that set**: the family model, the context budget,
    their schemas and the manifest itself. Only scripts read these.
 
@@ -154,8 +155,7 @@ list; this page does not copy it, because a copy would drift.
    `kernel/families.yaml`. An `@`-line imports YAML as text, the same as
    Markdown (checked with a fresh session); the file is about 440 bytes larger
    than the Markdown table because every entry repeats its keys, the price of a
-   file readers and tests take as data. `rules/session-start.md` and
-   `rules/operations.md` have caps. `work_system` in `ecosystem.yaml` is
+   file readers and tests take as data. `work_system` in `ecosystem.yaml` is
    retired: nothing read it, the registry card showed it to every session, and
    the template claimed it switched the work system on.
 3. **Next:** the family model (`docs/data-model.yaml`) follows the index into

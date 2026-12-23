@@ -38,6 +38,22 @@ INVARIANTS = {
     "never point ~/.claude/skills at a Bridge repo": [
         "Never point `~/.claude/skills` at a Bridge repo"],
     "promote pointer": ["rules/operations.md", "rules/promote-safety.md"],
+    # The 2026-12 cut of AGENTS.md from 25 to 14 KB: what must survive the next one too.
+    "Phase 0 runs before the first answer": ["run Phase 0 before your first answer"],
+    "the gate arms the push guard": ["git config core.hooksPath scripts/hooks"],
+    "a user branch never reaches a public upstream": ["NEVER push a `user/*` branch or USER content to a PUBLIC upstream"],
+    "the core branch is read live": ["never a hardcoded `main`"],
+    "the Phase 1 commands stand in the entry file": ["worklog.py --recent 3", "standing-orders.py --index"],
+    "read the project config before a tracker call": ["Before ANY GitHub/ADO operation"],
+    "never straight to Done": ["Never set an issue straight to"],
+    "a log row in the turn the work lands": ["in the turn it lands"],
+    "the gate holds when research turns into a write": ["when research turns into one"],
+    "what always asks": ["merge into a shared branch, a deploy"],
+    "never point the user-level skills at a Bridge": ["Never point `~/.claude/skills` at a Bridge repo"],
+    "the task threshold stands in for the deferred order": [
+        "Does it earn a task?", "Finished this session", "someone was promised a date"],
+    "the board is generated": ["board.md is GENERATED"],
+    "no other instance's files": ["never read or change another instance's files"],
 }
 
 
