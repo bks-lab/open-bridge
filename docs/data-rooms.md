@@ -1,5 +1,5 @@
 ---
-summary: "Data rooms: the web addresses where documents are kept for a circle of people, one file each under infra/data-rooms/. The fields, what must never stand in an entry, how a team gets its rooms through an org overlay, the cockpit page that opens them and the list for programs."
+summary: "Data rooms: the web addresses where documents are kept for a circle of people, one file each under infra/data-rooms/. The fields, what must never stand in an entry, how a team gets its rooms through an org overlay, the cockpit page that opens them, the list for programs and the catalog file for a desktop app."
 type: guide
 last_updated: 2026-12-23
 related:
@@ -64,5 +64,38 @@ takes them after its update.
   `{"format": "open-bridge/data-rooms", "version": 1, "rooms": [...], "warnings": [...]}`.
   Exit 1 means an entry was left out, `warnings` names it.
 
-Both only read files of this Bridge. Neither contacts a room, so neither says
+- **A desktop app:** the file `.bridge/desktop/catalog.json`, below.
+
+All of them only read files of this Bridge. None contacts a room, so none says
 whether it answers.
+
+## The catalog for a desktop app
+
+An app that shows the rooms in a menu cannot run a script each time the menu
+opens. It reads one generated file instead, `.bridge/desktop/catalog.json`:
+
+```json
+{
+  "format": "open-bridge/desktop-catalog",
+  "version": 1,
+  "data_rooms": [
+    {"id": "team", "title": "Team pages", "summary": null, "url": "https://pages.example.org"}
+  ]
+}
+```
+
+- **Only what a click may open:** entries with `status: active`, by title.
+  `summary` may be `null`. A planned, retired or faulty entry is not in it.
+- **For the reader:** another `format` or a higher `version` means do not use the
+  file. Ignore keys you do not know, more lists may join `data_rooms`. Check
+  again that an address is https before opening it. No file means no rooms.
+- **Generated:** git-ignored, never edited by hand, replaced in one step and only
+  when the rooms changed. It holds no time, so its age says nothing.
+
+It is brought in line when the cockpit page loads, after an overlay `add`,
+`sync`, `apply` or `remove`, and by the pre-commit hook when a room is committed
+on a `user/*` branch. After an edit without any of these:
+
+```bash
+python3 scripts/data-rooms.py catalog
+```

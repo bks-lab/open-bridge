@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The data rooms this Bridge knows (infra/data-rooms/, docs/data-rooms.md), read for the cockpit and for
-scripts/data-rooms.py.
+scripts/data-rooms.py, and the catalog file a desktop app reads instead of running a script.
 
 Reading opens files of this Bridge and nothing else: no room is contacted. An entry that would lead somewhere
 its schema forbids (no https, a user name or a query in the address) is left out and named in the warnings,
@@ -8,11 +8,17 @@ so a click never opens it.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 FOLDER = Path("infra") / "data-rooms"
+CATALOG = Path(".bridge") / "desktop" / "catalog.json"
+CATALOG_FORMAT = "open-bridge/desktop-catalog"
+CATALOG_VERSION = 1
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 URL_RE = re.compile(r"https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?")
 AUDIENCES = ("team", "customer", "project", "partner", "household", "owner")
@@ -62,3 +68,42 @@ def read(root: Path) -> dict:
             rooms.append(entry)
     rooms.sort(key=lambda r: (r["title"].casefold(), r["id"]))
     return {"rooms": rooms, "warnings": warnings}
+
+
+def write_catalog(root: Path, found: dict | None = None) -> bool:
+    """Bring the catalog file in line with the entries; True when it was written.
+
+    Only rooms a click may open are in it. Without a room no file is created, but one that exists is emptied, so
+    a removed room does not stay on offer. No time stands in the file: the same rooms are the same bytes.
+    """
+    root = Path(root)
+    rooms = [{k: r[k] for k in ("id", "title", "summary", "url")} for r in (found or read(root))["rooms"] if r["status"] == "active"]
+    path = root / CATALOG
+    text = json.dumps({"format": CATALOG_FORMAT, "version": CATALOG_VERSION, "data_rooms": rooms}, ensure_ascii=False, indent=2) + "\n"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except FileNotFoundError:
+        if not rooms:
+            return False
+    except (OSError, UnicodeDecodeError):
+        pass                                                  # unreadable: write it anew
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".catalog.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return True
+
+
+def refresh_catalog(root: Path, found: dict | None = None) -> str | None:
+    """write_catalog for callers whose own work must not fail over it: the reason it failed, or None."""
+    try:
+        write_catalog(root, found)
+    except (OSError, ImportError) as exc:
+        return f"{CATALOG.as_posix()} not written: {exc}"
+    return None

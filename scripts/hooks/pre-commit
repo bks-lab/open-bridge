@@ -291,5 +291,14 @@ if echo "$STAGED" | grep -Eq '^scripts/(web|lib/bridge_cockpit)/|^scripts/catego
     warn "⚠ COCKPIT: docs/cockpit-demo/ drifted from scripts/web: $PY scripts/build-cockpit-demo.py --write"; }
 fi
 
+# ─────────────────────────────────────────────────────────────────────────────
+# (j) DATA ROOMS: bring the generated catalog in line with the entries, so a
+# desktop app shows a room added, changed or removed here. The file is
+# git-ignored and never part of the commit.
+if echo "$STAGED" | grep -Eq '^infra/data-rooms/[^_/]+\.yaml$' && [ -f scripts/data-rooms.py ]; then
+  "$PY" scripts/data-rooms.py catalog >/dev/null 2>&1 ||
+    warn "⚠ DATA ROOMS: an entry was left out or the catalog not written: $PY scripts/data-rooms.py catalog"
+fi
+
 warn "───────────────────────────────────────────────────────────────────"
 exit 0

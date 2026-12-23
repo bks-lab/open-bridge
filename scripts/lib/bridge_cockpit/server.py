@@ -1472,6 +1472,8 @@ class Handler(BaseHTTPRequestHandler):
         one = lambda name: (query.get(name) or [""])[0]  # noqa: E731
         if path == "/api/bootstrap":
             cfg = app.cfg
+            rooms = data_rooms.read(app.root)
+            data_rooms.refresh_catalog(app.root, rooms)       # the file a desktop app reads follows the same entries
             self.send_json(200, {"ok": True, "csrf": app.csrf, "language": cfg.language, "version": VERSION,
                                  "scratch": scratch_of(app.root, app.state_dir),
                                  # what the check of the cockpit: block found; the settings page shows it (#402)
@@ -1487,7 +1489,7 @@ class Handler(BaseHTTPRequestHandler):
                                             # the Bridges page: where there is a peer, a broker or another Bridge
                                             "bridges": app.rounds.on(),
                                             # the Data rooms page: the entries of infra/data-rooms/, read anew with every load
-                                            "data_rooms": data_rooms.read(app.root)}})
+                                            "data_rooms": rooms}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":
