@@ -578,6 +578,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     # classifier the push guard now sources, the script bin/setup and the
     # pre-commit hook call, and the two contracts validate.yml runs.
     "scripts/lib/remote-class.sh",
+    "scripts/lib/push_scope.py",   # the push guard asks this router which pushed files are not CORE
+    "scripts/tests/test_push_scope.py",
     "scripts/user-data.py",
     "scripts/tests/test_user_data.py",
     "scripts/tests/test_push_guard_paths.py",
