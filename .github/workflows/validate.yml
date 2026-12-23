@@ -455,18 +455,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.9"
-
-      - name: Install PyYAML
-        run: pip install pyyaml
+      # uv, not setup-python: that one has no 3.9 build for the current runner image.
+      - name: Install Python 3.9 with PyYAML
+        run: |
+          pipx install uv
+          uv venv --python 3.9 "$RUNNER_TEMP/py39"
+          uv pip install --python "$RUNNER_TEMP/py39/bin/python3" pyyaml
+          echo "$RUNNER_TEMP/py39/bin" >> "$GITHUB_PATH"
 
       - name: Every script parses
         run: git ls-files -z 'scripts/*.py' 'skills/*.py' | xargs -0 python3 -m py_compile
 
       - name: The entry points start
         run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 9), sys.version'
           python3 scripts/bridge-config.py --session
           python3 scripts/worklog.py --recent 3
           python3 scripts/context-index.py --registries
