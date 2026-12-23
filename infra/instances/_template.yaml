@@ -43,5 +43,9 @@ access:
   mode: operate-own-session  # read-only-from-here | operate-own-session
   how: "cd <path> && claude"
 
+# The A2A routes to it, preferred one first: <broker>/<id> or direct/<peer file>.
+# Lets you ASK its agent a question; no licence to read its files.
+# a2a: [direct/my-other-bridge]
+
 status: active               # active | dormant | archived | unknown
 notes: ""

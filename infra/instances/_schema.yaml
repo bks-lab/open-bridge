@@ -157,6 +157,15 @@ properties:
           open a session at location.path (its own branch); its files are not read from here
       how:    {type: string, description: "Concrete how-to (e.g. 'cd ~/work/acme/acme-bridge && claude')"}
 
+  a2a:
+    type: array
+    description: |
+      Optional: the A2A routes to this instance, as `<broker>/<id>` or `direct/<peer file of
+      infra/a2a-peers/>`, the preferred one first. An address lets this Bridge ASK the instance a
+      question that its own agent answers; it is no licence to read or change its files.
+    items: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,63}$"}
+    uniqueItems: true
+
   status:
     enum: [active, dormant, archived, unknown]
     description: "Operational state of this instance."

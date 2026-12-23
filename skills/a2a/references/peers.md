@@ -6,7 +6,9 @@ stay `scope: user`.
 
 A peer that sits behind a broker (a relay every Bridge signs in to) is not a file
 here: the broker is, under `infra/a2a-brokers/`, and its client skill asks through
-it ([docs/a2a-brokers.md](../../../docs/a2a-brokers.md)).
+it ([docs/a2a-brokers.md](../../../docs/a2a-brokers.md)). When a peer can be reached both
+ways, `also: [<broker>/<id>]` in its file says so, and a round asks it once
+([rounds.md](rounds.md)).
 
 ## Adding a peer
 
