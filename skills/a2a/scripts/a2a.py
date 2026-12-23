@@ -62,6 +62,10 @@ INTERRUPTED = {"input_required", "input-required", "auth_required", "auth-requir
 BUSY_RETRIES = 2
 BUSY_DEFAULT_WAIT_S = 5.0
 BUSY_MAX_WAIT_S = 30.0
+# How long one card read and one send may wait; a2a_round.py derives from them and the
+# busy retries how long a client can still be at work.
+CARD_TIMEOUT_S = 20
+SEND_TIMEOUT_S = 200
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _REF = re.compile(r"^(keychain|env|azure-keyvault|1password|keepass|vault|file)://\S+$")
 
@@ -91,17 +95,34 @@ def _yaml():
 
 # -------------------------------------------------------------------------- peers
 
-def load_peers(root: Path) -> dict[str, dict]:
-    """Every ``infra/a2a-peers/<id>.yaml`` except ``_``-prefixed files."""
+def read_peers(root: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """Every ``infra/a2a-peers/<id>.yaml`` except ``_``-prefixed files: (the usable ones, why each other is not).
+
+    A broken file takes out only itself. The reasons quote nothing of a file's content.
+    """
     peers: dict[str, dict] = {}
+    errors: dict[str, str] = {}
     folder = root / "infra" / "a2a-peers"
     for f in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
         if f.name.startswith("_"):
             continue
-        data = _yaml().safe_load(f.read_text("utf-8")) or {}
-        check_peer(data, f.stem)
-        peers[data["name"]] = data
-    return peers
+        try:
+            data = _yaml().safe_load(f.read_text("utf-8")) or {}
+            if not isinstance(data, dict):
+                raise A2AError(f"infra/a2a-peers/{f.name}: must be a mapping")
+            check_peer(data, f.stem)
+        except A2AError as exc:
+            errors[f.stem] = str(exc)
+        except Exception as exc:  # noqa: BLE001, yaml, encoding and OS errors all mean the same here
+            errors[f.stem] = f"infra/a2a-peers/{f.name}: not readable ({exc.__class__.__name__})"
+        else:
+            peers[data["name"]] = data
+    return peers, errors
+
+
+def load_peers(root: Path) -> dict[str, dict]:
+    """The usable peer files, by id."""
+    return read_peers(root)[0]
 
 
 def check_peer(data: dict, stem: str) -> None:
@@ -143,7 +164,9 @@ def resolve_target(target: str, root: Path) -> tuple[str, dict | None]:
         if not url.endswith((CARD_PATH, LEGACY_CARD_PATH)):
             url += CARD_PATH
         return url, None
-    peers = load_peers(root)
+    peers, errors = read_peers(root)
+    if target in errors:
+        raise A2AError(errors[target])
     if target not in peers:
         known = ", ".join(sorted(peers)) or "none declared"
         raise A2AError(f"unknown peer {target!r} (known: {known})")
@@ -156,8 +179,19 @@ ACTION = "https://a2a.bks-lab.com/ext/bridge/action-request/v1"
 
 # --------------------------------------------------------------------------- http
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _open(req, timeout):
-    return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context())
+    """Open a request. A POST carries a question and a token, so it never follows a redirect: the
+    3xx comes back as the answer, instead of the error of another place that the question did not reach."""
+    context = ssl.create_default_context()
+    if req.get_method() == "POST":
+        opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=context))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout, context=context)
 
 
 def http_json(url: str, *, body: dict | None = None, headers: dict | None = None, timeout: float = 30):
@@ -218,7 +252,7 @@ def check_card(card: dict) -> list[tuple[str, bool, str]]:
     return out
 
 
-def fetch_card(card_url: str, timeout: float = 20) -> dict:
+def fetch_card(card_url: str, timeout: float = CARD_TIMEOUT_S) -> dict:
     status, card = http_json(card_url, timeout=timeout)
     if status != 200 or not isinstance(card, dict):
         raise A2AError(f"card at {card_url} answered {status}")
@@ -349,7 +383,7 @@ def error_class(exc: BaseException) -> str:
 
 
 def ask(card: dict, question: str, *, token: str | None, context_id: str | None = None,
-        wait: float = 0, poll_every: float = 5, timeout: float = 200,
+        wait: float = 0, poll_every: float = 5, timeout: float = SEND_TIMEOUT_S,
         metadata: dict | None = None, nonblocking: bool = False,
         busy_retries: int = BUSY_RETRIES, exchange: Exchange | None = None) -> dict:
     """Send one question; poll while the peer holds the task (e.g. awaiting approval).
@@ -662,9 +696,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "peers":
-            for peer_id, data in load_peers(root).items():
+            peers, errors = read_peers(root)
+            for peer_id, data in peers.items():
                 print(f"{peer_id:<20} {data.get('auth', 'none'):<7} {data['card_url']}  {data.get('summary', '')}")
-            return 0
+            for reason in errors.values():
+                print(f"a2a: {reason}", file=sys.stderr)
+            return 1 if errors else 0
         if args.cmd == "card":
             url, _ = resolve_target(args.target, root)
             return _print_findings([("card url", True, url), *check_card(fetch_card(url))])
