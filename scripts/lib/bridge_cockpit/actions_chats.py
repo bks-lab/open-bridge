@@ -12,6 +12,7 @@ from . import model as m
 from .history import item as history_item
 from .quick import CONV_RE, ORIGINS as QUICK_ORIGINS
 from .relay import KINDS as ASK_KINDS
+from .rounds import RoundsError
 from .actions_base import (CONTEXT_MAX, CONTROL_RE, HANDOFF_MAX, HANDOFF_ORDER_MAX, INBOX_ID_RE, QUICK_PLACES, SHORT_TIMEOUT,
                            SLUG_RE, WORKER_DETAIL_MAX, WORKER_REF_RE, ActionError, Ctx, bad_arg, check_key, check_text)
 
@@ -173,6 +174,33 @@ class ChatVerbs:
         except RuntimeError as exc:
             raise ActionError(409, "not_applicable", str(exc), "conv")
         ctx.extra["conv"] = conv
+
+    def round_call(self, call: Any) -> Any:
+        """A call of the rounds client; what it refuses is a refusal of the verb"""
+        try:
+            return call()
+        except RoundsError as exc:
+            if exc.code in ("not_found", "gone"):
+                raise ActionError(409, "stale_row", "the round is gone", "id")
+            raise ActionError(409, "not_applicable", exc.message or exc.code, "id")
+
+    def v_round_ask(self, ctx: Ctx, id: str, to: list[str], text: str) -> None:
+        """One question to the chosen Bridges, only ever on the click in the dialog that shows them all with the full
+        text. The answer comes as the `rounds` event; the same id again sends nothing (rounds.py)."""
+        self.round_call(lambda: self.app.rounds.ask(id, to, text))
+        ctx.extra["round"] = id
+        self.audit_line("round_ask", id, to=len(to))        # something left this Bridge: the id and how many, no text
+
+    def v_round_poll(self, ctx: Ctx, id: str | None = None) -> None:
+        """Check now: every open recipient of one round, or of all"""
+        ctx.extra["started"] = self.round_call(lambda: self.app.rounds.poll_now(id))
+
+    def v_round_read(self, ctx: Ctx, id: str, to: str | None = None) -> None:
+        """What came back was looked at: of one recipient or of the round"""
+        self.round_call(lambda: self.app.rounds.read(id, to))
+
+    def v_round_close(self, ctx: Ctx, ids: list[str]) -> None:
+        self.round_call(lambda: self.app.rounds.close(ids))
 
     def v_quick_forget(self, ctx: Ctx, conv: str) -> None:
         """Take a chat with the Bridge off the list; it is kept in the archive (chats/ in the state dir)."""

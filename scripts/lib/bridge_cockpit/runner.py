@@ -3,7 +3,7 @@
 
 Every script call of the server goes through `Runner.run`. Before a process starts,
 `check` refuses any argv that is not one of the Bridge scripts of SCRIPT_PATHS (run
-with this interpreter) or one of the exact shapes below it lets through: an A2A ask, a quick
+with this interpreter) or one of the exact shapes below it lets through: an A2A ask, a round of the Bridges page, a quick
 question, codex read-only, the Haiku judge, organize, describe, the themes of Work through, the summary of
 a point's activity and the instruction line, Prio's read-in with Haiku, the files tab's question to its records, the two git logs the activity reads, and ps for one
 pid. No call adds to the
@@ -33,6 +33,7 @@ from . import instruct
 from . import issue_check
 from . import prio
 from . import organize
+from . import rounds
 from . import themes
 from ..model_route import haiku_argv_ok
 from ..work_find import HISTORY_ANSWER_SCHEMA, HISTORY_TERMS_SCHEMA, history_argv_ok
@@ -134,6 +135,9 @@ class Runner:
         # peers and card (agents.py)
         if agents.argv_ok(argv, self.python, self.script(agents.SCRIPT), self.a2a_sources):
             return
+        # the Bridges page: a2a_round.py in exactly its shapes (rounds.py)
+        if rounds.argv_ok(argv, self.python, self.script(rounds.SCRIPT)):
+            return
         if self.claude and argv[0] == self.claude:
             chat_model = select(self.root, "briefing-chat", provider="claude").model
             if argv_ok(argv, self.claude, {*CLAUDE_MODELS.values(), chat_model}):
@@ -200,10 +204,11 @@ class Runner:
         return self._spawn(list(argv), timeout_s)
 
     def _track(self, proc: subprocess.Popen, argv: list[str]) -> None:
-        # an agent tab a launch opened is meant to outlive the cockpit; everything else is its own work
-        launch = len(argv) > 2 and argv[1] == self.script("scripts/workplace.py") and argv[2] == "launch"
+        # meant to outlive the cockpit: an agent tab a launch opened, and a question on its way (it goes to four at a
+        # time, so ended half way the others would never get it); everything else is its own work
+        stays = len(argv) > 2 and (argv[1], argv[2]) in ((self.script("scripts/workplace.py"), "launch"), (self.script(rounds.SCRIPT), "ask"))
         with self._live_lock:
-            self._live[proc.pid] = (proc, not launch)
+            self._live[proc.pid] = (proc, not stays)
 
     def _untrack(self, proc: subprocess.Popen) -> None:
         with self._live_lock:
@@ -216,7 +221,7 @@ class Runner:
     def terminate_all(self, grace_s: float = 2) -> None:
         """End what the cockpit started and still waits for (a quick answer, a triage, a review) when it
         stops: SIGTERM to each process group, SIGKILL to what still runs after `grace_s`. A launch is left
-        alone, the tab it opens is the point of it."""
+        alone, the tab it opens is the point of it, and so is a round's `ask` (rounds.py): it sends to the end."""
         with self._live_lock:
             ours = [proc for proc, ends in self._live.values() if ends]
         for proc in ours:
