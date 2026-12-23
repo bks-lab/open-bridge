@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: MIT */
+/* The Bridges page (views/bridges.js) and its dialog. Every rule under .brg, every colour a cockpit token or a
+ * color-mix() of tokens. Wide: who is there on the left, the question and the rounds on the right. Narrow (a tab beside
+ * a terminal): one of the two, by the switch, and the question stays at the lower edge. */
+.brg-grid { display: grid; gap: 16px; grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr; align-items: start; }
+.brg-left { display: grid; gap: 16px; grid-row: 1 / span 2; min-width: 0; }
+.brg .panel { padding: 14px 16px; min-width: 0; }
+.brg-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.brg .sec-title { margin: 0; }
+.brg-switch { display: none; }
+.brg-needs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 4px; }
+.brg-needs [role="status"]:empty { display: none; }
+.brg-needs [role="status"] strong + strong { margin-left: 8px; }
+.brg-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.brg-group { margin: 12px 0 0; font-size: var(--text-label); font-weight: 600; color: var(--on-surface-muted); }
+.brg-row { min-width: 0; border-radius: var(--radius-md); }
+.brg-row label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; cursor: pointer; border-radius: var(--radius-md); }
+.brg-row label:hover { background: var(--surface-muted); }
+.brg-row input { flex: 0 0 auto; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--secondary); }
+.brg-row.is-on label { background: var(--accent-subtle); }
+.brg-row > .brg-who { padding: 7px 8px; }
+.brg-who { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.brg-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
+.brg-sum { overflow-wrap: anywhere; }
+.brg-row.is-off .brg-name strong { color: var(--on-surface-muted); }
+.brg-env { padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); font-size: 12px; background: color-mix(in srgb, var(--warning) 14%, var(--surface-raised)); }
+.brg-here .brg-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 8px; }
+.brg-here p { margin: 4px 0 0; }
+.brg-ses { min-width: 0; overflow-wrap: anywhere; }
+.brg-warn { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--warning); background: var(--surface-muted); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.brg-empty ul { margin: 10px 0; padding-left: 18px; }
+
+.brg-ask { display: grid; gap: 10px; }
+.brg-ask .textarea { max-height: 40vh; }
+.brg-go { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.brg-go .muted { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.brg-going { margin: 0; }
+.brg-said { margin: 0; padding: 0 4px; font-weight: 600; }
+.brg-said:empty { display: none; }
+.brg-why { padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius-md); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.brg-why.is-maybe { border-color: var(--warning); }
+.brg-why p { margin: 0; }
+.brg-why .btn-row { flex-wrap: wrap; }
+
+.brg-round { border: 1px solid var(--border); border-radius: var(--radius-lg); min-width: 0; }
+.brg-rounds .brg-list { gap: 8px; }
+.brg-round.is-new { border-left: 3px solid var(--secondary); }
+.brg-round-head { display: grid; gap: 4px; width: 100%; padding: 10px 12px; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-lg); }
+.brg-round-head:hover { background: var(--surface-muted); }
+.brg-q { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brg-round.is-open .brg-q { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.brg-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.brg-new { font-weight: 600; font-size: var(--text-sm); color: var(--secondary); }
+.brg-body { padding: 0 12px 12px; display: grid; gap: 10px; }
+.brg-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; background: var(--surface-muted); border-radius: var(--radius-md); max-height: 38vh; overflow-y: auto; }
+.brg-parts { list-style: none; margin: 0; padding: 0; display: grid; }
+.brg-part { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; }
+.brg-part p { margin: 0; }
+.brg-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.brg-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-left: auto; }
+.brg-state .state-line, .brg-here .state-line { font-size: var(--text-sm); }
+.brg-raw { font-family: var(--font-mono); font-size: 12px; color: var(--on-surface-muted); overflow-wrap: anywhere; }
+.brg-note { overflow-wrap: anywhere; }
+.brg-back { display: grid; gap: 4px; justify-items: start; border-left: 3px solid var(--border-strong); padding-left: 10px; min-width: 0; }
+.brg-answer { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.brg-answer.is-cut { max-height: 240px; overflow: hidden; }
+
+.brg-dialog > p { margin: 10px 0 0; }
+.brg-dialog h3 { margin: 14px 0 6px; }
+.brg-to { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.brg-to li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; }
+
+@media (max-width: 899px) {
+  .brg-switch { display: block; }
+  .brg-switch .seg { display: flex; width: 100%; }
+  .brg-switch .seg-btn { flex: 1 1 0; }
+  .brg-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .brg-left { grid-row: auto; }
+  .brg[data-pane="ask"] .brg-rounds { display: none; }
+  .brg[data-pane="rounds"] .brg-left, .brg[data-pane="rounds"] .brg-ask { display: none; }
+  .brg-ask { position: sticky; bottom: 0; z-index: 2; box-shadow: var(--shadow-hover); }
+  .brg-ask .textarea { max-height: 24vh; }
+  /* a refusal makes it taller than a small window can spare */
+  .brg-ask.is-tall { position: static; }
+  /* what gets the keyboard focus scrolls clear of the box, and of the bars above */
+  .brg-left input, .brg-left button { scroll-margin: 200px 0 calc(24vh + 180px); }
+  .brg-state { margin-left: 0; }
+}

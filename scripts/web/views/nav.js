@@ -19,6 +19,8 @@ export const CHAT_PAGE = '@chat'
 export const AGENTS_PAGE = '@agents'
 // the A2A traffic tab (views/a2a.js): what went in and out over A2A, from this Bridge's journal
 export const A2A_TRAFFIC_PAGE = '@a2a-traffic'
+// the Bridges page (views/bridges.js): who can be asked, one question to several, what came back
+export const BRIDGES_PAGE = '@bridges'
 export const START_PAGE = '@start'     // the start screen: greeting, projects, cards that lead into the work
 export const SETTINGS_PAGE = '@settings'   // the cockpit's own settings, always there, always behind More
 // the id the Work through page had before it became a view of the work tab (flow.js); app.js leads it there
@@ -32,6 +34,12 @@ export const a2aTrafficOn = s => !!s?.boot?.config?.a2a_traffic
 
 /** The count on the A2A traffic tab: what waits on me in the journal (a2a_journal.py kpis), once the tab was read */
 export const a2aTabCount = s => s?.a2a?.data?.kpis?.me?.n ?? 0
+
+/** Whether the Bridges page stands behind More: the server knows a peer, a broker or another Bridge (rounds.py available) */
+export const bridgesOn = s => !!s?.boot?.config?.bridges
+
+/** The count on its tab: answers nobody looked at yet, the same in every browser tab (state.rounds) */
+export const bridgesTabCount = s => s?.rounds?.unread ?? 0
 
 /** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces): the agents then live in it, not on a page */
 export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
@@ -272,6 +280,7 @@ function pageList(s) {
   return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []),
+    ...(bridgesOn(s) ? [{ id: BRIDGES_PAGE, more: true }] : []),
     ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
     ...(s.jev?.enabled && !workPageOf(s.model?.pages)?.jev ? [{ id: JEV_PAGE, more: true }] : []),
     ...pages.filter(p => !isBlock(p))

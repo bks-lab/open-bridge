@@ -6,7 +6,9 @@
 // the caller can treat 202 and 409 (relay offline) as answers. A network failure gives
 // status 0 and error code "network".
 
-const EVENTS = ['hello', 'state', 'view', 'view_pages', 'tabs', 'loading', 'note', 'relay', 'relay_state', 'alert', 'sessions', 'quick', 'quick_live', 'person_ask', 'agents', 'triage', 'home', 'launch', 'ticker', 'guide', 'workspaces', 'views', 'tour', 'describe', 'acks', 'seen', 'features', 'terminal', 'a2a']
+const EVENTS = ['hello', 'state', 'view', 'view_pages', 'tabs', 'loading', 'note', 'relay', 'relay_state', 'alert', 'sessions', 'quick', 'quick_live', 'person_ask', 'agents', 'triage', 'home', 'launch', 'ticker', 'guide', 'workspaces', 'views', 'tour', 'describe', 'acks', 'seen', 'features', 'terminal', 'a2a', 'rounds']
+// the pages the server wants to know on screen: what a broker marks as seen is read only while Bridges is (rounds.py)
+const TOLD_PAGES = new Set(['@bridges'])
 
 function failure(status, code, message) {
   return { status, ok: false, data: null, error: { code, message, field: null } }
@@ -118,6 +120,9 @@ export function createApi(line = httpTransport()) {
   // answers as a route an older server does not have, which every loader takes for "nothing here"
   let routes = null
   let verbs = null
+  let page = null          // the page of the cockpit on screen
+  let told = false         // whether the server takes this page for one of TOLD_PAGES
+  let sayPage = () => {}
   const notHere = () => Promise.resolve({ status: 404, ok: false, data: null, error: { code: 'not_here', message: '', field: null } })
   const open = path => !routes || routes.has(String(path).split('?')[0])
   const transport = { ...line,
@@ -166,6 +171,15 @@ export function createApi(line = httpTransport()) {
       ids ? `ids=${ids.join(',')}` : '', rev ? `rev=${encodeURIComponent(rev)}` : ''].filter(Boolean).join('&')}`),
     // the records of the files tab's start: every task, stream and closed task with its state, area and last change
     records: () => transport.get('/api/records'),
+    // the Bridges page: who can be asked and the rounds (rounds.py). fresh: ask every source again; n: how many finished
+    // ones; round: one that comes along whatever its age
+    rounds: ({ fresh, n, round } = {}) => transport.get(`/api/rounds?${new URLSearchParams({ ...(fresh ? { fresh: '1' } : {}), ...(n ? { n: String(n) } : {}), ...(round ? { round } : {}) })}`),
+    /** Which page of the cockpit is on screen now */
+    showing(id) {
+      if (id === page) return
+      page = id
+      if (told || TOLD_PAGES.has(id)) sayPage()
+    },
     github: (ref, fresh) => transport.get(`/api/github?ref=${encodeURIComponent(ref)}${fresh ? '&fresh=1' : ''}`),
     // the boards of one issue and what Set to review and Done would set there (issue_transition.py plan)
     issue: ref => transport.get(`/api/issue?ref=${encodeURIComponent(ref)}`),
@@ -190,11 +204,20 @@ export function createApi(line = httpTransport()) {
       let client = null
       const doc = globalThis.document
       const hidden = () => doc?.visibilityState === 'hidden'
-      const tell = visible => { if (client) transport.post('/api/presence', { client, visible }, csrf) }
+      // a shown page names the page of the cockpit it is on where the server asks for that, and once more on leaving it
+      const tell = visible => {
+        if (!client) return
+        const named = visible && (told || TOLD_PAGES.has(page))
+        if (named) told = TOLD_PAGES.has(page)
+        transport.post('/api/presence', { client, visible, ...(named ? { page } : {}) }, csrf)
+      }
+      sayPage = () => { if (!hidden()) tell(true) }
       doc?.addEventListener?.('visibilitychange', () => tell(!hidden()))
       const hello = p => {
         client = p?.client ?? null      // a new id on every reconnect
+        told = false
         if (hidden()) tell(false)
+        else if (TOLD_PAGES.has(page)) tell(true)
         if (handlers.hello) handlers.hello(p)
       }
       return transport.events({ ...handlers, hello }, onConn)

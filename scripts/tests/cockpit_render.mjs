@@ -24,7 +24,7 @@ import util from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const WEB = path.resolve(here, '..', 'web')
+export const WEB = path.resolve(here, '..', 'web')
 
 // ---------------------------------------------------------------- the DOM
 
@@ -367,7 +367,7 @@ export async function loadCockpit() {
   const vendor = await load('vendor/htm-preact-3.1.1.module.js')
   if (typeof vendor.options?.__e !== 'function') throw new Error('cockpit_render: `n` is no longer Preact\'s options object')
   const views = {}
-  for (const name of ['home', 'detail', 'workspaces', 'sessions', 'header', 'tabs', 'day', 'github', 'rooms', 'reply', 'organize', 'chat', 'agents', 'a2a', 'pages', 'costs', 'guide', 'tour', 'hints', 'overlays', 'list', 'focus', 'stage', 'dossier', 'check', 'parts', 'nav', 'card', 'flow', 'verbbar', 'flowside', 'flowtabs', 'flowinstruct', 'flowlist', 'flowleft', 'flowrun', 'flowprio', 'flowpoint', 'flowsimple', 'flowbuckets', 'settings', 'timeline', 'logpage', 'logrange']) views[name] = await load(`views/${name}.js`)
+  for (const name of ['home', 'detail', 'workspaces', 'sessions', 'header', 'tabs', 'day', 'github', 'rooms', 'reply', 'organize', 'chat', 'agents', 'a2a', 'bridges', 'pages', 'costs', 'guide', 'tour', 'hints', 'overlays', 'list', 'focus', 'stage', 'dossier', 'check', 'parts', 'nav', 'card', 'flow', 'verbbar', 'flowside', 'flowtabs', 'flowinstruct', 'flowlist', 'flowleft', 'flowrun', 'flowprio', 'flowpoint', 'flowsimple', 'flowbuckets', 'settings', 'timeline', 'logpage', 'logrange']) views[name] = await load(`views/${name}.js`)
   await installGuard(vendor.options)
   loaded = { ...vendor, views, text: await load('text.js'), logic: await load('logic.js'), mock: await load('mock.js'),
     jev: await load('jev/page.js'), components: await load('components.js'), triage: await load('triage.js') }
@@ -384,6 +384,11 @@ export function mount(vnode) {
   roots.add(new WeakRef(root))
   loaded.render(vnode, root)
   return root
+}
+
+/** Draws `vnode` into the root of an earlier mount(): the same components with new properties */
+export function redraw(root, vnode) {
+  loaded.render(vnode, root)
 }
 
 /** The whole page state as the store holds it, from the invented data of mock.js; `over` replaces keys,
