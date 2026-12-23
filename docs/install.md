@@ -1,7 +1,7 @@
 ---
 summary: "Setting up your own private Bridge: the short prompt that hands your agent SETUP.md, the template-button caveat, what the first session does, and which agent tools are tested."
 type: guide
-last_updated: 2026-10-24
+last_updated: 2026-12-23
 related:
   - ../SETUP.md
   - ../README.md
@@ -106,7 +106,9 @@ native Windows). It arms the same guard and repairs the discovery symlinks.
   API); `bin/setup` warns below that.
 - **Codex and Copilot CLI** work through `AGENTS.md` plus the skill symlinks
   `.agents/skills` and `.github/skills`, both pointing at the one `skills/`
-  tree.
+  tree. On Codex, run `codex features disable omit_skill_descriptions` once, or
+  it sees skill names without their trigger words
+  ([Codex notes](tool-mapping.md#codex-notes)).
 - **Cursor** (agent mode) was tested by a contributor on Windows: it reads
   `AGENTS.md`, runs the first-session check on its own, finds skills when asked
   for them by name, and runs `/bridge-onboard` through to the private-home step.
