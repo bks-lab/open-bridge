@@ -567,7 +567,8 @@ is on, and run on its own by `/bridge-onboard --add cockpit`.
 your briefing, tasks and agent tabs at a glance, and buttons that act. Switch it on?
 It opens with a short tour of the page, which you can skip. `[y]` `[later]`"
 
-**On `[y]`:** write `cockpit: {enabled: true}` to `bridge-config.yaml`, leave
+**On `[y]`:** `python3 scripts/bridge-cockpit.py enable` (it writes `cockpit.enabled: true`
+to `bridge-config.yaml` and nothing else), leave
 `cockpit.tour` out (the first visit offers the tour), then open it: run from D1e, at
 Phase F step 8 after the first briefing; run by `--add cockpit`, at once. Opening is
 `python3 scripts/bridge-cockpit.py open --json`; report where it opened and the address,

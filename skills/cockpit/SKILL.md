@@ -27,7 +27,7 @@ their link carries a login code, and a login code does not belong in the convers
 `--via auto|terminal|cmux|system|none` picks where it opens, `status` and `stop` run that command instead of
 `open`. `/cockpit url` is never run here: tell the user to type `python3 scripts/bridge-cockpit.py
 url` in their own terminal, which prints a login link to open by hand.
-`--json` applies only to `open`, `start` and `status`; never append it to `stop`, which refuses it
+`--json` applies only to `enable`, `disable`, `open`, `start` and `status`; never append it to `stop`, which refuses it
 with a usage text (exit 2).
 
 After opening, run `python3 scripts/bridge-cockpit.py status --json` once. When `can_launch` is
@@ -50,7 +50,10 @@ from working well and what can be switched on, and the first visit's welcome off
 |---|---|---|
 | 1 | not running (from `status` or `stop`), not an error | that the cockpit is not running and that `/cockpit` (or `python3 scripts/bridge-cockpit.py start`) starts it |
 | 2 | with a usage text on stderr: a wrong call (an unknown subcommand or flag) | nothing to the user about the config: fix the arguments and run it again |
-| 2 | without a usage text: `cockpit.enabled` is not `true` (or the config is invalid) | how to switch it on: `cockpit: {enabled: true}` in `bridge-config.yaml` |
+| 2 | without a usage text: `cockpit.enabled` is not `true` (or the config is invalid) | the reason on stderr; when it is off, offer to switch it on: `python3 scripts/bridge-cockpit.py enable` (it sets `cockpit.enabled` in `bridge-config.yaml`, nothing else), run only on a yes, then `open` again |
 | 3 | the port is taken | which port (`cockpit.port`) and that another program holds it |
 | 4 | the server did not come up | the last lines of `.bridge/cockpit/stdout.log`, then `server.log` |
 | 5 | the page could not be opened | that `python3 scripts/bridge-cockpit.py url` in a terminal prints a login link to open by hand (once, within a minute) |
+
+`enable` that answers "bridge-config.yaml not changed: ..." (exit 2) left the file as it was: say the reason, and that the
+user corrects that place or sets `cockpit.enabled` by hand.

@@ -199,7 +199,7 @@ work:
 # ─── Cockpit: the local web page that watches and steers the Bridge ───
 # scripts/bridge-cockpit.py, docs/bridge-cockpit.md; binds 127.0.0.1 only.
 # cockpit:
-#   enabled: false         # bridge-cockpit.py refuses to start until this is true
+#   enabled: false         # bridge-cockpit.py refuses to start until this is true; `bridge-cockpit.py enable` sets it
 #   port: 8797             # http://127.0.0.1:<port>/ (8790 to 8799 are partly taken by other Bridge services, see the doc)
 #   local_name: my-bridge  # optional: also http://my-bridge.localhost:<port>/ (one DNS label)
 #   open_in: auto          # auto = a browser tab through the terminal driver, else cmux inside cmux, else the default browser | terminal | cmux | system | none (print the link)

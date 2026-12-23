@@ -58,11 +58,29 @@ You need an onboarded Bridge (`bridge-config.yaml` in the repo root, written by
 `/bridge-onboard`) and `python3` with PyYAML (`python3 -c 'import yaml'` prints
 nothing).
 
-In `bridge-config.yaml`, add a top-level `cockpit:` block:
+```bash
+python3 scripts/bridge-cockpit.py enable     # `disable` switches it off again
+```
+
+It sets one switch in `bridge-config.yaml` and nothing else; you can as well write it yourself:
 
 ```yaml
 cockpit:
   enabled: true
+```
+
+`enable` starts nothing (`open` does, section 2). It adds the key, or the block at the end of the
+file, where it is missing, and every comment, quote, order and line ending of the file stays. It
+refuses, with one line on stderr and exit 2, and leaves the file alone when the file is missing,
+read-only, not valid YAML, a link to a place outside the Bridge, written in a shape it cannot edit
+without a doubt (the block stands twice, or is an alias), or when the cockpit would refuse the
+result (a bad `port`). A second run changes nothing. `disable` leaves a running server and a login
+item as they are (`stop`, `autostart off`).
+
+For a program, `enable --json` prints one line and exits 0; `changed` says whether the file was written:
+
+```json
+{"ok": true, "enabled": true, "changed": true, "file": "bridge-config.yaml"}
 ```
 
 Every other key is optional; `bridge-config.yaml.template` lists them with
@@ -70,7 +88,7 @@ their defaults:
 
 | Key | Default | What it does |
 |---|---|---|
-| `enabled` | `false` | `bridge-cockpit.py` refuses to start until this is `true` |
+| `enabled` | `false` | `bridge-cockpit.py` refuses to start until this is `true`; its `enable` sets it |
 | `port` | `8797` | the page answers on `http://127.0.0.1:<port>/` |
 | `local_name` | none | one DNS label (a-z, 0-9, `-`): the page also answers on `http://<local_name>.localhost:<port>/`, and `open`, `url` and `status` use that address (below, A name of its own) |
 | `open_in` | `auto` | `auto`: a browser tab of the terminal where its driver serves one (`terminal`, the driver's `browser` verb), else a cmux browser tab inside cmux, else your default browser; `terminal`, `cmux`, `system`, or `none` (print a login link, good once within a minute; with `--json` only the port) |
@@ -197,6 +215,7 @@ tabs cannot start" for as long as that holds.
 From any terminal in the Bridge root:
 
 ```bash
+python3 scripts/bridge-cockpit.py enable    # once: cockpit.enabled in bridge-config.yaml (section 1)
 python3 scripts/bridge-cockpit.py open      # start if needed, then open the page
 python3 scripts/bridge-cockpit.py url       # print a login link (works once, for a minute)
 python3 scripts/bridge-cockpit.py status    # running? port, open pages, relay
@@ -5467,7 +5486,8 @@ to copy.
 | the page says to open it with the link from `bridge-cockpit.py url` | first visit in this browser, the cookie is gone or was not used for 30 days (the page then says the sign-in has expired), or `new-token` made a new key: run `python3 scripts/bridge-cockpit.py url` and open that link within a minute, or `/cockpit` |
 | the bare address does not answer | the server is not running: `python3 scripts/bridge-cockpit.py start`, or `autostart on` so it runs from login |
 | `/cockpit` is an unknown command | the session does not run in the Bridge root, or `skills/cockpit` is missing in this Bridge; `python3 scripts/bridge-cockpit.py open` works from any terminal |
-| `/cockpit` or `open` says the cockpit is off | `cockpit.enabled` is not `true` or the `cockpit:` block has an invalid value |
+| `/cockpit` or `open` says the cockpit is off | `cockpit.enabled` is not `true`: run `python3 scripts/bridge-cockpit.py enable`, then `open` |
+| `enable` says "bridge-config.yaml not changed" | the line names the reason (section 1): correct that place, or set `cockpit.enabled: true` by hand |
 | `status` prints `warning:` lines, or the settings page shows a box "The config has keys the cockpit does not use as written" | the `cockpit:` block has a key the cockpit does not know (a typo such as `tab_seconds`) or a value it cannot use (`open_in: browser`); the cockpit runs with the fallback each line names. Fix the key in `bridge-config.yaml` and restart (`stop`, then `open`). Only a bad `port` stops the start |
 | the port is taken | another program uses it: set `cockpit.port`, then open again |
 | the server did not come up | read `.bridge/cockpit/stdout.log`, then `server.log` |

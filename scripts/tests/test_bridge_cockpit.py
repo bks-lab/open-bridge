@@ -7058,7 +7058,7 @@ def test_exit_1_is_not_running_and_exit_2_tells_a_wrong_call_from_a_disabled_con
 
 def test_the_skill_names_exactly_the_subcommands_that_take_json(capsys):
     cli = _cockpit_cli()
-    commands = ["serve", "start", "open", "url", "status", "stop", "new-token"]
+    commands = ["enable", "disable", "serve", "start", "open", "url", "status", "stop", "new-token"]
     takes_json = set()
     for command in commands:
         with pytest.raises(SystemExit):
