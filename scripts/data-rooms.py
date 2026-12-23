@@ -4,6 +4,7 @@
 
   python3 scripts/data-rooms.py list          # one line per room
   python3 scripts/data-rooms.py list --json   # for a program: format, version, rooms, warnings
+  python3 scripts/data-rooms.py catalog       # write .bridge/desktop/catalog.json, which a desktop app reads
 
 Reads files of this Bridge only and contacts no room. Exit 1 when an entry was left out (named on stderr).
 """
@@ -24,15 +25,23 @@ VERSION = 1
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the Bridge to read")
-    listing = ap.add_subparsers(dest="verb", required=True).add_parser("list", help="the rooms, by title")
+    verbs = ap.add_subparsers(dest="verb", required=True)
+    listing = verbs.add_parser("list", help="the rooms, by title")
     listing.add_argument("--json", action="store_true")
+    verbs.add_parser("catalog", help="bring the file for a desktop app in line with the entries")
     args = ap.parse_args(argv)
     try:
         found = data_rooms.read(args.root)
+        wrote = args.verb == "catalog" and data_rooms.write_catalog(args.root, found)
     except ImportError:
         print("data-rooms: PyYAML is missing (pip install pyyaml)", file=sys.stderr)
         return 2
-    if args.json:
+    except OSError as exc:
+        print(f"data-rooms: {data_rooms.CATALOG.as_posix()} not written: {exc}", file=sys.stderr)
+        return 2
+    if args.verb == "catalog":
+        print(f"{data_rooms.CATALOG.as_posix()}: {'written' if wrote else 'nothing to change'}")
+    elif args.json:
         print(json.dumps({"format": FORMAT, "version": VERSION, **found}, ensure_ascii=False))
     else:
         for r in found["rooms"]:

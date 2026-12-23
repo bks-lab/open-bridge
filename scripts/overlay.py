@@ -2745,6 +2745,22 @@ def cmd_apply(consumer: Consumer, args) -> int:
     return rc | accept_unmatched(accept, seen, False)
 
 
+def refresh_desktop_catalog(consumer: Consumer) -> None:
+    """Data rooms an overlay brought or took away reach the desktop app's file at once (docs/data-rooms.md).
+    A generated, git-ignored file: a failure is said, it never fails the run."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    try:
+        from lib import data_rooms
+    except ImportError as exc:
+        why = f"data rooms not read: {exc}"
+    else:
+        why = data_rooms.refresh_catalog(consumer.root)
+    if why:
+        sys.stderr.write(f"overlay: {why}\n")
+
+
 def status_data(consumer: Consumer, name: str, lock: dict) -> dict:
     """One overlay's state as data: what `status` prints, and what a briefing reads."""
     entry = (lock.get("overlays") or {}).get(name)
@@ -3163,7 +3179,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     consumer = Consumer(root)
     try:
-        return args.func(consumer, args)
+        rc = args.func(consumer, args)
+        if args.func in (cmd_add, cmd_sync, cmd_apply, cmd_remove) and not getattr(args, "dry_run", False):
+            refresh_desktop_catalog(consumer)
+        return rc
     except OverlayError as exc:
         sys.stderr.write(f"overlay: {exc}\n")
         return 1

@@ -3832,7 +3832,7 @@ The tab Data rooms (`@data-rooms`, behind More) shows the rooms of `infra/data-r
 opens the room in a new tab, where it asks for its own sign-in ([data-rooms.md](data-rooms.md)). The tab
 stands as soon as there is one entry, without a switch, so a team gets it with the rooms its org overlay
 ships. An entry with an error is left out and named on the page. The list is read when the page loads:
-reload after a change. The people of a served cockpit (`served.access`) do not get the page or the list. `?page=data-rooms` opens it.
+reload after a change. The same load refreshes the [catalog file](data-rooms.md#the-catalog-for-a-desktop-app) of a desktop app. The people of a served cockpit (`served.access`) do not get the page or the list. `?page=data-rooms` opens it.
 
 ### Bridges
 
