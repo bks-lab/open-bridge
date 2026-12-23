@@ -81,7 +81,10 @@ const WORDS = {
       'Der Anbieter hat die Frage vom 02.10 noch nicht beantwortet (example/repo#9 offen).',
     // the Bridges page (bridgesDirectory, bridgesRounds)
     'Images, films and their sources': 'Bilder, Filme und ihre Quellen', 'Closed projects': 'Abgeschlossene Projekte', 'Archive': 'Archiv',
-    'Knows the release process': 'Kennt den Release-Ablauf', 'Runs the test machines': 'Betreibt die Testrechner',
+    'Runs the test machines': 'Betreibt die Testrechner', Garden: 'Garten', Workshop: 'Werkstatt',
+    'Plans and dates for the garden': 'Pläne und Termine für den Garten', 'The second machine: builds, prints and long jobs': 'Der zweite Rechner: Builds, Drucke und lange Läufe',
+    'Knows the release process, the archive of old versions and who signed off which one. Answers after its owner has looked at the question, on workdays.':
+      'Kennt den Release-Ablauf, das Archiv alter Fassungen und wer welche freigegeben hat. Antwortet an Werktagen, wenn jemand die Frage gesehen hat.',
     'Which version of the release script do you run, and did the last release need a step by hand?': 'Welche Version des Release-Skripts läuft bei euch, und brauchte das letzte Release einen Schritt von Hand?',
     'We run **version 3**.\n\n- The last release went through without a step by hand.\n- The notes are on https://example.org/notes':
       'Bei uns läuft **Version 3**.\n\n- Das letzte Release ging ohne einen Schritt von Hand durch.\n- Die Notizen stehen auf https://example.org/notes',
@@ -1742,22 +1745,27 @@ function usageView(now, n = 7) {
 const BRIDGE_UNREAD = ['needs_you', 'answered', 'declined', 'canceled', 'failed', 'unclear']
 function bridgesDirectory(now) {
   const at = min => new Date(now - min * MIN).toISOString()
-  const entry = (group, id, name, via, state, over = {}) => ({ key: `${via ?? 'direct'}/${id}`, id, group, name, owner: null, summary: '', environment: 'prod', can_ask: true,
-    routes: [{ key: `${via ?? 'direct'}/${id}`, via, kind: via ? 'broker' : 'peer', environment: 'prod' }],
-    state: { kind: 'card', at: null, checked_at: at(3), error: null, ...state }, ...over })
-  return { v: 1, at: at(3), warnings: [],
+  const seen = (kind, min, over = {}) => ({ kind, at: kind === 'card' ? at(min) : null, checked_at: kind === 'card' || kind === 'unreachable' ? at(min) : null, error: null, ...over })
+  const route = (key, state, environment = 'prod') => ({ key, via: key.startsWith('direct/') ? null : key.split('/')[0], kind: key.startsWith('direct/') ? 'peer' : 'broker', environment, state })
+  const entry = (group, id, name, routes, over = {}) => { const way = routes.find(r => r.state.kind === 'card') ?? routes[0]
+    return { key: routes[0]?.key ?? `instance/${id}`, id, group, name, owner: null, summary: '', environment: routes[0]?.environment ?? null, can_ask: !!routes.length,
+      route: way?.key ?? null, routes, state: way?.state ?? seen('no_address'), ...over } }
+  return { v: 1, at: at(3), next_due_at: at(-2), warnings: [],
     sources: [{ name: 'direct', ok: true, at: at(3), error: null }, { name: 'team', ok: true, at: at(3), error: null }, { name: 'instances', ok: true, at: at(3), error: null }],
     entries: [
-      entry('own', 'studio', 'Studio', null, { kind: 'unreachable', at: at(65), error: 'timed out' }, { summary: 'Images, films and their sources' }),
-      entry('own', 'archive', 'Archive', null, { kind: 'no_address', checked_at: null }, { key: 'instance/archive', can_ask: false, routes: [], environment: null, summary: 'Closed projects' }),
-      entry('others', 'peer-a', 'Peer A', null, { at: at(3) }, { summary: 'Knows the release process' }),
-      entry('others', 'peer-b', 'Peer B', 'team', { at: at(3) }, { summary: 'Runs the test machines' }),
-      entry('others', 'peer-c', 'Peer C', 'team', { at: at(3) }),
-      entry('others', 'peer-d', 'Peer D', 'team', { kind: 'unknown', checked_at: null }, { environment: null, routes: [{ key: 'team/peer-d', via: 'team', kind: 'broker', environment: null }] }),
-      entry('others', 'peer-test', 'Peer Test', 'team', { at: at(3) }, { environment: 'test', routes: [{ key: 'team/peer-test', via: 'team', kind: 'broker', environment: 'test' }] }),
+      entry('own', 'studio', 'Studio', [route('direct/studio', seen('unreachable', 2, { at: at(65), error: 'timed out' }))], { summary: 'Images, films and their sources' }),
+      entry('own', 'archive', 'Archive', [], { summary: 'Closed projects' }),
+      entry('own', 'garden', 'Garden', [], { summary: 'Plans and dates for the garden' }),
+      entry('own', 'workshop', 'Workshop', [route('direct/workshop', seen('card', 3))], { summary: 'The second machine: builds, prints and long jobs' }),
+      entry('others', 'peer-a', 'Peer A', [route('direct/peer-a', seen('unreachable', 2, { at: at(190), error: 'timeout' })), route('team/peer-a', seen('card', 3))], { owner: 'Alex',
+        summary: 'Knows the release process, the archive of old versions and who signed off which one. Answers after its owner has looked at the question, on workdays.' }),
+      entry('others', 'peer-b', 'Peer B', [route('team/peer-b', seen('card', 3))], { summary: 'Runs the test machines' }),
+      entry('others', 'peer-c', 'Peer C', [route('team/peer-c', seen('card', 3))]),
+      entry('others', 'peer-d', 'Peer D', [route('team/peer-d', seen('unknown'), null)]),
+      entry('others', 'peer-test', 'Peer Test', [route('team/peer-test', seen('card', 3), 'test')]),
     ] }
 }
-const bridgesPart = (e, over) => ({ key: e.routes[0].key, name: e.name, via: e.routes[0].via, environment: e.routes[0].environment, status: 'queued', state: null, task_id: null,
+const bridgesPart = (e, over, r = e.routes.find(x => x.key === e.route)) => ({ key: r.key, name: e.name, via: r.via, environment: r.environment, status: 'queued', state: null, task_id: null,
   context_id: null, sent_at: null, in_progress_at: null, ended_at: null, read_at: null, answer: null, note: null, error: null, polls: 0, polled_at: null, next_poll_at: null, ...over })
 function bridgesRounds(now) {
   const at = min => new Date(now - min * MIN).toISOString()
@@ -2262,7 +2270,7 @@ export function createMockTransport(opts = {}) {
   const bridgesVerb = (verb, args) => {
     const edit = (id, fn) => { bridgeRounds = bridgeRounds.map(r => (r.id === id ? fn(r) : r)) }
     if (verb === 'round_ask' && !bridgeRounds.some(r => r.id === args.id)) {
-      const parts = args.to.map(k => bridgesDirectory(now()).entries.find(e => e.routes[0]?.key === k)).filter(Boolean)
+      const parts = args.to.map(k => { const e = bridgesDirectory(now()).entries.find(x => x.routes.some(r => r.key === k)); return e && { ...e, route: k } }).filter(Boolean)
       const iso = () => new Date(now()).toISOString()
       bridgeRounds = [{ v: 1, id: args.id, created_at: iso(), closed_at: null, context_id: 'ctx-demo', text: args.text,
         recipients: parts.map(e => bridgesPart(e, { status: 'sending', sent_at: iso() })) }, ...bridgeRounds]

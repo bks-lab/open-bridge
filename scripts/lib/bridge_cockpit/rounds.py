@@ -12,6 +12,8 @@ the event carries counts and ids, the wording is read with GET /api/rounds.
 - **Reading** is one loop for all pages (`step`): ``poll --due`` at the time the client names. A broker may
   mark an answer as seen when it is read, so what goes through one is read only while a page shows Bridges;
   a round that is open with direct peers alone is read while any page is visible, and nothing without one.
+- **Who is there** is looked at when a page opens Bridges and, while one shows it, whenever the client has
+  something due (`next_due_at`): what failed after a minute, then less and less often, the rest every 5 minutes.
 - Asking takes minutes, so it and every read run on a thread of their own, never under the write lock. An
   ``ask`` on its way outlives a stop of the cockpit and sends to the end (runner.py `terminate_all`); a read is
   ended with it. The next ``list`` shows what became of either.
@@ -44,7 +46,8 @@ LIST_FRESH_S = 2            # several pages that hear of one change read the lis
 LIST_EVERY_S = 60           # with Bridges shown: a round asked in a terminal turns up
 LIST_EVERY_AWAY_S = 300     # with another page shown: the count on the tab
 SENDING_EVERY_S = 3         # while a question goes out, who has it already
-DIRECTORY_EVERY_S = 60      # the client keeps its own ages (5 minutes); this only spares starting it
+DIRECTORY_EVERY_S = 60      # the client keeps its own ages; this only spares starting it
+DIRECTORY_SLOW_S = 300      # the longest wait after looks that keep failing
 POLL_GAP_S = 15             # never two reads closer than this
 POLL_RETRY_S = 120          # after a read that gave no answer
 WAITING = ("queued", "sending", "sent", "in_progress", "needs_you")
@@ -109,6 +112,13 @@ def is_over(round_: dict) -> bool:
                    for x in round_.get("recipients") or [])
 
 
+def has_failed(directory: dict) -> bool:
+    """Whether anybody in it could not be reached, or a source did not answer."""
+    entries = [e for e in directory.get("entries") or [] if isinstance(e, dict)]
+    states = [x.get("state") or {} for e in entries for x in (e, *(e.get("routes") or []))]
+    return any(st.get("kind") == "unreachable" for st in states) or any(not x.get("ok") for x in directory.get("sources") or [])
+
+
 def ms_of(value: Any) -> float | None:
     try:
         at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -140,6 +150,8 @@ class Rounds:
         self.directory: dict | None = None
         self.directory_ms: float | None = None
         self.asking = False                     # a directory read runs
+        self.misses = 0                         # directory reads in a row in which something failed
+        self.shown = False                      # whether a visible page showed Bridges at the last turn of the loop
         self.sending: list[str] = []
         self.refused: dict[str, dict] = {}
         self.polling = False
@@ -228,25 +240,36 @@ class Rounds:
                 return (self.listed, self.error) != before
 
     def ask_directory(self, fresh: bool) -> None:
+        """Start the client for the directory, never twice at once; with `fresh` for all of it, else for what is due."""
         now = self.app.clock()
         with self.lock:
-            old = self.directory_ms is None or not 0 <= now - self.directory_ms < DIRECTORY_EVERY_S * 1000
+            wait = min(DIRECTORY_EVERY_S * 2 ** max(0, min(self.misses, 9) - 1), DIRECTORY_SLOW_S)
+            old = self.directory_ms is None or not 0 <= now - self.directory_ms < wait * 1000
             if self.asking or not (fresh or old) or not self.ready():
                 return
-            self.asking, self.directory_ms = True, now
+            self.asking = True
 
         def run() -> None:
+            failed = True
             try:
                 found = self.call("directory", *(["--refresh"] if fresh else []), timeout=DIRECTORY_TIMEOUT)
                 with self.lock:
                     self.directory = found
-            except Exception as exc:  # noqa: BLE001 - the last directory stays, its sources say their age
+                failed = has_failed(found)
+            except Exception as exc:  # noqa: BLE001 - the last directory stays, its rows and sources say their age
                 self.app.log_error(f"rounds: the directory: {exc!r}")
             finally:
                 with self.lock:
-                    self.asking = False
+                    self.asking, self.directory_ms = False, self.app.clock()        # the wait counts from the end
+                    self.misses = self.misses + 1 if failed else 0
                 self.tell()
         self.start_thread(run)
+
+    def look_again(self) -> None:
+        """While a page shows Bridges: the client once more when it has something to look at again, or never answered."""
+        due = ms_of(self.directory.get("next_due_at")) if self.directory else 0
+        if due is not None and due <= self.app.clock():
+            self.ask_directory(False)
 
     # ------------------------------------------------------------ the verbs
 
@@ -360,11 +383,16 @@ class Rounds:
     def step(self) -> float:
         """One turn of the loop; returns the seconds until the next one."""
         app = self.app
-        if not app.client_count() or not self.on() or not self.ready():
-            return 2.0
         shown = app.hub.shows(PAGE)
         with self.lock:
+            if shown and not self.shown:
+                self.misses = 0             # somebody came to look: a failure does not stand until a long wait is over
+            self.shown = shown
             busy = bool(self.sending)
+        if not app.client_count() or not self.on() or not self.ready():
+            return 2.0
+        if shown:
+            self.look_again()
         if self.refresh(SENDING_EVERY_S if busy else LIST_EVERY_S if shown else LIST_EVERY_AWAY_S):
             self.tell()
         if app.clock() >= self.not_before:

@@ -116,6 +116,7 @@ lines=$(grep -E '^unattended [^ ]+: ' "$LOG" 2>/dev/null)
 held=$(printf '%s\n' "$lines" | grep -c ': held' ) || held=0
 failed=$(printf '%s\n' "$lines" | grep -c ': failed') || failed=0
 pending=$(printf '%s\n' "$lines" | grep -c 'pending: ') || pending=0
+left=$(printf '%s\n' "$lines" | grep -c 'left by an earlier sync: ') || left=0
 
 if [ -z "$lines" ]; then
   report "- 🔴 overlay sync produced no result (exit $rc), see \`$LOG\`"
@@ -129,12 +130,14 @@ next=""
 [ "$held" -gt 0 ] && next="- held: review with \`/overlay diff\`, then run \`/overlay sync\` interactively"
 [ "$pending" -gt 0 ] && next="${next:+$next
 }- pending: new behavioural files wait for an explicit \`[y]\` in \`/overlay sync\` (or set \`materialize.unattended_accept\`, docs/org-overlays.md)"
+[ "$left" -gt 0 ] && next="${next:+$next
+}- left by an earlier sync: files an overlay may not place; read them, then delete them yourself"
 report "$bullets" ${next:+"" "$next"} "" '```' "$status" '```'
 
 summary=$(printf '%s\n' "$lines" | grep -v ': not-due' | sed 's/^unattended //')
 if [ "$failed" -gt 0 ]; then
   notify_on_change "🔴 overlay auto-sync FAILED: $summary"
-elif [ "$held" -gt 0 ] || [ "$pending" -gt 0 ]; then
+elif [ "$held" -gt 0 ] || [ "$pending" -gt 0 ] || [ "$left" -gt 0 ]; then
   notify_on_change "⚠ overlay auto-sync needs you: $summary"
 elif [ -n "$summary" ]; then
   notify_on_change "✅ overlay auto-sync: $summary"

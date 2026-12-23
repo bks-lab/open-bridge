@@ -31,7 +31,18 @@ routes it `core`, **or** it is:
 
 - a `_`-prefixed file (`_template.yaml` / `_schema.yaml`),
 - a cluster-wrapper `README.md`,
-- a path that escapes the repo tree (`../`, absolute).
+- a path that escapes the repo tree (`../`, absolute, or through a symlink).
+
+**Everything not on the allowlist is refused too.** `ALLOWED_DESTS` in
+`scripts/overlay.py` names the paths an overlay may write
+([`docs/org-overlays.md`](../docs/org-overlays.md) § Where an overlay may write).
+Harness settings, hooks, scripts, the consumer's private areas and any path
+nobody has a rule for never land, in `add`, `sync`, `apply` and
+`sync --unattended` alike. A symlink in the overlay is refused, never followed.
+A file at a refused path that an earlier sync wrote is reported on every run and
+neither updated nor deleted by it: that is a person's call. A refused update
+leaves the installed copy in place. An overlay cannot take the name of another
+subscription or upstream, and a cache of another URL is never used.
 
 An overlay ships only org-tier **instance** files; it can never replace a CORE
 mechanism. It is also refused a `dest` already owned by **another** overlay
@@ -117,9 +128,12 @@ common path.
 ## Gate 8 — behavioural files need an explicit `[y]`
 
 A `kind` of `skill`, `agent`, or `standing-order` is behavioural: it requires an
-explicit **per-file `[y]`** at first materialize (shown in the preview).
-`config` and `rule` files batch-confirm. `--yes` is valid non-interactively
-**only** for non-behavioural files.
+explicit **`[y]`** at first materialize (shown in the preview), one per skill
+folder and one per other file. `identity/agent/IDENTITY.md` and `SOUL.md` count
+as `agent`. The path decides: a manifest `kind` can make a file behavioural,
+never the other way round. `config` and `rule` files are written without a
+question. `--yes` never answers the `[y]`. A later change to an accepted unit
+arrives without a new question.
 
 ## Gate 9 — copies, never symlinks
 

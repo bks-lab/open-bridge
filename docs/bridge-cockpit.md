@@ -3839,8 +3839,21 @@ so a round started in a terminal stands here too. The tab stands where `infra/a2
 - **Who is there**: your own Bridges and others, each with the way to it (direct, or through
   which broker) and what was last seen of it and when. A card that was read is not a promise
   that somebody is there now, so the page never says "online"; for a peer behind a broker the
-  time is that of the broker's answer. Test systems are hidden behind "Show n test systems" and
-  never chosen beforehand. A Bridge without an A2A address is listed and cannot be chosen.
+  time is that of the broker's answer. A failed look says when it was ("not reached, checked 2 min
+  ago") and, beside it, when the card was last read. The dot says the same in short: filled for an
+  answer within 15 minutes, a ring for an older one or none yet, a square for not reached.
+- **In which order**: who can be asked and answers stands first. The button at the right of a row
+  opens the whole summary, the owner and every way with what was seen over it. "Select all that
+  answer" takes those of one group, never a test system and at most ten in all. From eleven rows on there is
+  a search; what is chosen stays in sight whatever it finds. Test systems are hidden behind "Show n
+  test systems" and never chosen beforehand. Bridges without an A2A address stand folded at the end,
+  with the line that gives them one: `a2a: [<way>/<id>]` in their file in `infra/instances/`.
+  A peer that is yours stands with your Bridges when its file says `own: true`.
+- **Looking again**: on opening the page, by the button, and by itself while the page is on screen: every 5
+  minutes, after a failure in 1 minute, then in 2, 4 and 5. Nobody on the page, no look.
+- **More than one way**: a question takes the first way that answered at the last look, never from
+  a real system to a test one. The dialog names the way, and says so when it is not the first one;
+  what is sent takes exactly that way, also when the directory finds another one meanwhile.
 - **This machine**: the agent sessions here with their state, only to look at. A question goes to
   Bridges, never to a session.
 - **The question**: up to 4000 characters to at most ten recipients. With one that can be asked

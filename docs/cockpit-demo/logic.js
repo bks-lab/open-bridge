@@ -5434,13 +5434,21 @@ export function roundAfter(d, data) {
 /** Nobody can tell whether it went out */
 export const roundLost = d => ({ ...d, sent: false, why: { code: 'lost', message: '', maybe_out: true } })
 
+/** The way a question to this one takes now: the one the directory names, else the first */
+export const roundRoute = e => e.routes?.find(r => r.key === e.route) ?? e.routes?.[0] ?? null
+
 /** The recipients behind the chosen keys, from the directory alone: what it does not list or cannot ask is left out,
- *  so an agent session of this machine can never be one */
+ *  so an agent session of this machine can never be one, and one Bridge is one recipient. `to` is what the draft keeps,
+ *  the key of the Bridge (its first route), so that a question stays the same question when another way answers;
+ *  `key` is the way itself, which the dialog shows and the question takes; `instead` the first way where it is not that */
 export function roundParts(directory, keys) {
-  const by = new Map((directory?.entries ?? []).filter(e => e.can_ask && e.routes?.length).map(e => [e.routes[0].key, e]))
-  return (keys ?? []).filter(k => by.has(k)).map(k => {
-    const e = by.get(k)
-    return { key: k, name: e.name || e.id, via: e.routes[0].via ?? null, environment: e.routes[0].environment ?? e.environment ?? null }
+  const by = new Map()
+  for (const e of directory?.entries ?? []) if (e.can_ask) for (const r of e.routes ?? []) by.set(r.key, e)
+  return [...new Set((keys ?? []).map(k => by.get(k)).filter(Boolean))].map(e => {
+    const [first] = e.routes
+    const way = roundRoute(e)
+    return { key: way.key, to: first.key, name: e.name || e.id, via: way.via ?? null, environment: way.environment ?? e.environment ?? null,
+      state: way.state ?? e.state ?? null, instead: way === first ? null : { key: first.key, via: first.via ?? null } }
   })
 }
 

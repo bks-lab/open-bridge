@@ -567,6 +567,98 @@ def test_a_failed_read_waits_longer(world):
     assert len(world.cli.of("poll")) == 1
 
 
+def seen_as(world: World, kind: str) -> None:
+    """The directory of a client that found one peer like this; what failed is due in a minute, the rest in five."""
+    def answer(argv):
+        entry = {**DIRECTORY["entries"][0], "state": {"kind": kind}, "routes": [{"key": "direct/peer-a", "state": {"kind": kind}}]}
+        return ok({**DIRECTORY, "entries": [entry], "next_due_at": world.cli.in_s(60 if kind == "unreachable" else 300)})
+    world.runner.handlers["a2a_round.directory"] = answer
+
+
+def looks(world: World) -> int:
+    return sum(1 for c in world.cli.of("directory") if c != ["directory", "--cached"])
+
+
+def test_a_failed_look_is_repeated_while_the_page_is_shown_less_and_less_often(world):
+    seen_as(world, "unreachable")
+    shown(world)
+    steps(world, 1)
+    get(world)
+    assert looks(world) == 1
+    at = []
+    for second in range(1, 1200):
+        before = looks(world)
+        steps(world, 1)
+        if looks(world) > before:
+            at.append(second)
+    assert [b - a for a, b in zip([0, *at], at)][:5] == [60, 120, 240, 300, 300]
+    assert ("rounds" in [n for n, _ in world.events])
+    seen_as(world, "card")
+    before = looks(world)
+    steps(world, 600)
+    assert looks(world) == before + 2, "it answers: every five minutes"
+
+
+def test_a_page_nobody_sees_looks_at_nothing_and_looks_at_once_when_it_comes_back(world):
+    seen_as(world, "unreachable")
+    client = shown(world)
+    get(world)
+    steps(world, 200)
+    count = looks(world)
+    world.post("/api/presence", {"client": client.id, "visible": False})
+    steps(world, 90)
+    assert looks(world) == count
+    world.post("/api/presence", {"client": client.id, "visible": True, "page": "@bridges"})
+    steps(world, 2)
+    assert looks(world) == count + 1, "a failure is not left standing until the long wait is over"
+
+
+def test_a_page_closed_and_opened_again_looks_again(world):
+    seen_as(world, "unreachable")
+    client = shown(world)
+    get(world)
+    steps(world, 200)
+    count = looks(world)
+    world.app.hub.remove(client)
+    steps(world, 70)
+    shown(world)
+    steps(world, 2)
+    assert looks(world) == count + 1
+
+
+def test_nothing_due_starts_no_client(world):
+    world.runner.handlers["a2a_round.directory"] = lambda argv: ok({**DIRECTORY, "next_due_at": None})
+    shown(world)
+    get(world)
+    steps(world, 700)
+    assert looks(world) == 1
+
+
+def test_a_first_look_that_breaks_is_repeated_too(world):
+    world.runner.handlers["a2a_round.directory"] = lambda argv: RunResult(False, -1, "", "timeout", 1)
+    shown(world)
+    steps(world, 1)
+    get(world)
+    count = looks(world)
+    assert count == 1 and get(world)[1]["directory"] is None
+    seen_as(world, "card")
+    steps(world, 62)
+    assert looks(world) == count + 1 and get(world)[1]["directory"]["entries"]
+
+
+def test_a_look_that_breaks_is_repeated_and_leaves_the_last_directory(world):
+    seen_as(world, "card")
+    shown(world)
+    get(world)
+    world.runner.handlers["a2a_round.directory"] = lambda argv: RunResult(False, -1, "", "timeout", 1)
+    steps(world, 301)
+    count = looks(world)
+    steps(world, 57)
+    assert looks(world) == count
+    steps(world, 2)
+    assert looks(world) == count + 1 and get(world)[1]["directory"]["entries"][0]["state"]["kind"] == "card"
+
+
 def test_a_round_asked_in_a_terminal_shows_up(world):
     shown(world)
     steps(world, 2)
