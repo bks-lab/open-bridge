@@ -1067,6 +1067,11 @@ until the Monday after `later_days` (or the day named), `mine` and `bridge` only
 a small model reads it as one of these steps (AI service `daily-block`), and what it cannot place
 goes to the Bridge as an order. Every booking can be taken back for 14 days.
 
+An inbox item that waits for a yes or a no (its sender offers `approve` and `reject` and no `close`, such as an
+answer another Bridge waits for) has only these two. It comes to the front the day before it expires, nothing is
+suggested or picked beforehand, and there is no taking back, because the answer may already be on its way.
+Answered on the phone, it leaves the block; expired, it is an ordinary point again.
+
 **Turn it on.** In the profile the cockpit uses:
 
 ```yaml

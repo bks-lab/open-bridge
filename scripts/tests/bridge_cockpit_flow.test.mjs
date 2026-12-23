@@ -3564,7 +3564,7 @@ test('R6B 1a: a view not on offer falls back to Work through where it is on, and
   assert.equal(views.nav.reviewHomeOf({ ...off, work: { flow: { enabled: false } } })?.page, 'work')
   // every way of the controller that names a view goes through workViewGo, so none stores a view switched off
   for (const head of ['setPage(id) {', 'setWorkView:', 'openReview() {']) assert.match(method(head), /workViewGo\(/, head)
-  assert.match(method('openReview() {'), /reviewHome\(.*workViewsIn\(s\)\)/)
+  assert.match(method('openReview() {'), /reviewHome\(.*workViewsIn\(s\), s\.work\?\.tab !== false\)/)
   // a way to Jev's view lands in Work through with Prio on the left where Jev orders the work page
   assert.match(method('setPage(id) {'), /prioOn\(/)
 })

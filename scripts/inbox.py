@@ -86,7 +86,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from lib.bridge_cockpit.card_fields import validate_brief  # noqa: E402  (the one shape of a brief)
-from lib.inbox_verbs import ARTS, TERMINAL, art_of_kind  # noqa: E402  (shared with the cockpit and the briefing)
+from lib.inbox_verbs import ARTS, TERMINAL, art_of_kind, verdict_only  # noqa: E402  (shared with the cockpit and the briefing)
 from lib import bridge_language as bl  # noqa: E402
 
 SCHEMA_VERSION = 1
@@ -1529,7 +1529,12 @@ def main(argv=None) -> int:
         elif args.cmd in ("reject", "close"):
             if not args.id:
                 raise ValueError(f"{args.cmd} needs an id" + (" or --key" if args.cmd == "close" else ""))
-            box.event(box.resolve(args.id), args.cmd, text=args.note)
+            item_id = box.resolve(args.id)
+            if args.cmd == "close":
+                item = box.get(item_id)
+                if item.state in ("open", "waiting", "deferred") and verdict_only(item.data):
+                    raise ValueError(f"{item_id} waits for a yes or no: approve or reject it (drop takes it away unanswered)")
+            box.event(item_id, args.cmd, text=args.note)
         elif args.cmd == "mute":
             rules = box.mutes()
             if args.json:

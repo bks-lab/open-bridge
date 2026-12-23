@@ -16,6 +16,7 @@ docs/briefings.md § The daily block) and is kept in .bridge/daily-block.json, o
     daily-block.py next                    build the next block now; open points stay in front
 
 Steps: done, outdated, later, waiting (only where the record names someone else), bridge, mine, text (own words).
+An inbox item that waits for a yes or a no has approve and reject instead, never suggested and never taken back.
 Settings and further sources (a job tracker, a CRM): bridge-config.yaml `briefing.daily_block`.
 """
 from __future__ import annotations
@@ -39,9 +40,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from lib import ai_services as ai  # noqa: E402
 from lib import bridge_language  # noqa: E402
+from lib.inbox_verbs import verdict_only  # noqa: E402
 
 SERVICE = "daily-block"
 STEPS = ("done", "outdated", "later", "waiting", "bridge", "mine")
+VERDICT = ("approve", "reject")  # the only steps of an inbox item that waits for a yes or a no
 DEFAULTS = {"size": 8,           # points in the stale part
             "due": 5,            # due points that may come on top
             "grace_days": 3,     # days after a date before it counts as passed
@@ -61,6 +64,8 @@ TEXT = {
         "date": "{d.day} {m}", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
         "done": "Done", "outdated": "Outdated", "later": "Later", "waiting": "With {who}", "bridge": "You do it",
         "mine": "Stays with me", "text": "Something else …", "next": "Get the next block", "none": "none",
+        "approve": "Approve", "reject": "Reject", "did_approve": "approved", "did_reject": "rejected",
+        "ends_today": "expires today", "ends_tomorrow": "expires tomorrow",
         "did_done": "done", "did_outdated": "checked off as outdated", "did_bridge": "handed to the Bridge",
         "did_mine": "stays with you", "did_later": "later, from {day}", "did_waiting": "with {who}, from {day}",
         "did_restore": "taken back", "did_next": "next block",
@@ -85,6 +90,8 @@ TEXT = {
         "date": "{d:%d.%m.}", "months": "",
         "done": "Erledigt", "outdated": "Veraltet", "later": "Später", "waiting": "Liegt bei {who}", "bridge": "Mach du",
         "mine": "Bleibt bei mir", "text": "Anders …", "next": "Nächsten Block holen", "none": "keiner",
+        "approve": "Freigeben", "reject": "Ablehnen", "did_approve": "freigegeben", "did_reject": "abgelehnt",
+        "ends_today": "läuft heute ab", "ends_tomorrow": "läuft morgen ab",
         "did_done": "erledigt", "did_outdated": "als veraltet abgehakt", "did_bridge": "an die Bridge gegeben",
         "did_mine": "bleibt bei dir", "did_later": "später, ab {day}", "did_waiting": "liegt bei {who}, ab {day}",
         "did_restore": "zurückgenommen", "did_next": "nächster Block",
@@ -221,7 +228,7 @@ class Block:
         """Closed elsewhere, a point leaves the block without a new run."""
         kind, _, name = p["id"].partition(":")
         if kind == "inbox":
-            return self.inbox_open(self.root / "work/inbox" / name)
+            return self.inbox_open(self.root / "work/inbox" / name) and self.verdict(p["id"]) != "given"
         if kind == "task":
             return self.record(p["id"]) is not None
         path = as_map(p.get("row")).get("path")      # a source may name the file that exists while the point is open
@@ -237,6 +244,18 @@ class Block:
         for verb in (p.stem.rsplit("-", 1)[-1] for p in sorted((folder / "events").glob("*.yaml"))):
             shut = verb != "reopen" if verb in inbox.TERMINAL or verb == "reopen" else shut
         return not shut
+
+    def verdict(self, pid: str) -> str | None:
+        """An inbox item that waits for a yes or a no (inbox_verbs.verdict_only): "open", or "given" once somebody
+        said yes, here or on the phone; None for every other point."""
+        import inbox
+        if not pid.startswith("inbox:"):
+            return None
+        try:
+            item = inbox.Inbox(self.root / "work/inbox", actor="daily-block").get(pid.partition(":")[2])
+        except (KeyError, OSError, ValueError, yaml.YAMLError):
+            return None
+        return None if not verdict_only(item.data) else "given" if item.state == "approved" else "open"
 
     def facts(self, p: dict) -> tuple[str, list]:
         kind, _, name = p["id"].partition(":")
@@ -326,7 +345,7 @@ class Block:
             if self.inbox_open(folder):
                 try:
                     item = box.get(folder.name)
-                    if item.state in ("open", "approved"):
+                    if item.state == "open" or (item.state == "approved" and not verdict_only(item.data)):
                         out.append(item.as_dict())
                 except (OSError, ValueError, yaml.YAMLError):
                     continue
@@ -441,7 +460,11 @@ class Block:
             back, d = day(it.get("deferred_until")), day(it.get("due"))
             if it.get("kind") == "idea" or it.get("gate") == "free" or (back and back > self.today):
                 continue
-            if near(d) or it.get("urgency") == "now":
+            ends = day(it.get("expires_at")) if verdict_only(it) else None
+            if ends and self.today <= ends <= tomorrow:       # after that nobody waits for the answer any more
+                out.append((ends, f"inbox:{it['id']}", self.t("ends_today" if ends == self.today else "ends_tomorrow")))
+                tasks.add(it.get("task"))
+            elif near(d) or it.get("urgency") == "now":
                 out.append((d or self.today, f"inbox:{it['id']}", words(d) if near(d) else self.t("urgent")))
                 tasks.add(it.get("task"))
         for path in sorted((self.root / "work/tasks").glob("*/STATUS.md")):
@@ -501,6 +524,8 @@ class Block:
         return [p for p in st["points"] if self.still_open(p)]
 
     def steps(self, p: dict, who: str | None) -> list:
+        if self.verdict(p["id"]):
+            return [{"id": s, "label": self.t(s)} for s in VERDICT]
         labels = as_map(as_map(p.get("row")).get("labels"))       # a source may word a step its own way
         ids = [s for s in STEPS if s != "waiting" or who]
         return [*({"id": s, "label": clip(labels.get(s), 40) or self.t(s, **({"who": who} if s == "waiting" else {}))} for s in ids),
@@ -513,9 +538,10 @@ class Block:
             often = p.get("left", 0) >= OFTEN
             why = p["why"][:1].upper() + p["why"][1:]
             record = p["id"] if p["id"].partition(":")[0] in ("task", "inbox") else as_map(p.get("row")).get("record")
+            steps = self.steps(p, self.held_by(p["id"]))
+            suggest = p.get("suggest") if not often and p.get("suggest") in {a["id"] for a in steps} else None
             out.append({"id": p["id"], "title": title, "why": why + (f". {self.t('often', n=p['left'])}" if often else ""),
-                        "suggest": None if often else p.get("suggest"), "facts": facts,
-                        "actions": self.steps(p, self.held_by(p["id"])), **({"record": record} if record else {})})
+                        "suggest": suggest, "facts": facts, "actions": steps, **({"record": record} if record else {})})
         if not out and st["rest"] > 0:
             out.append({"id": "next", "title": self.t("empty_title", n=st["rest"]), "why": self.t("empty_why"),
                         "actions": [{"id": "next", "label": self.t("next")}]})
@@ -595,6 +621,10 @@ class Block:
                 return {"how": "task-wait", "text": before, "after": digest(path)}
             self.shut(pid, "scripts/task.py", "close", name, "--reason", note, *(["--declined"] if step == "outdated" else []))
             return {"how": "task", "text": before, "after": digest(self.closed_task(name))}
+        if kind == "inbox" and step in VERDICT:
+            # the yes may be on its way to the other side at once: no way back is offered
+            self.run("scripts/inbox.py", step, name)
+            return {"how": "final"}
         if kind == "inbox":
             if step in ("done", "outdated"):
                 self.shut(pid, "scripts/inbox.py", *(["close", name] if step == "done" else ["drop", name, "--reason", "outdated"]), "--note", note)
@@ -673,7 +703,7 @@ class Block:
         quiet = when if step in ("later", "waiting") else until or self.today + dt.timedelta(days=self.set["rest_days"])
         st["resting"][pid] = quiet.isoformat()
         out = {"ok": True, "did": self.t(f"did_{step}", who=who, day=self.date(when))}
-        if u["how"] != "source" or u["token"]:
+        if u["how"] != "final" and (u["how"] != "source" or u["token"]):
             token = secrets.token_hex(8)
             st["undo"][token] = {**u, "point": point, "at": at, "day": self.today.isoformat()}
             out["undo"] = f"restore:{token}"

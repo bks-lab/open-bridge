@@ -391,7 +391,7 @@ class Actions(LaunchSteps, WorkVerbs, TabVerbs, ChatVerbs, PageVerbs):
             # a put-off item ("runs on", later) still answers: done, unimportant, a task, open again
             if state not in ("open", "approved", "waiting", "deferred"):
                 return None
-            from .details import inbox_detail
+            from .details import inbox_detail, inbox_facts
             d = inbox_detail(root, iid, None)
             if not d:
                 return None
@@ -401,7 +401,7 @@ class Actions(LaunchSteps, WorkVerbs, TabVerbs, ChatVerbs, PageVerbs):
                               inbox_key=it.get("key"), sources=["inbox"],
                               origin_raw=it.get("from") or None, inbox_kind=it.get("kind") or None)
             row["key"] = key
-            return {"row": row, "out": {"settle": list(m.SETTLE_OUTCOMES), "closable": False}, "hidden": False}
+            return {"row": row, "out": {"settle": m.settle_outcomes(inbox_facts(root, iid)), "closable": False}, "hidden": False}
         if key.startswith("item:"):
             return self.page_item_entry(key)
         if key.startswith("task:"):

@@ -201,6 +201,49 @@ def test_inbox_steps_reach_the_inbox(tmp_path, calls):
     assert calls[-1][:3] == ("scripts/inbox.py", "reopen", "1c")
 
 
+def held(root, i, until="2099-01-01T00:00:00+01:00", *events, **k):
+    return item(root, i, *events, kind="draft", actions=["approve", "reject"], expires_at=until, **k)
+
+
+def test_an_answer_that_waits_for_a_yes_or_no_offers_only_those(tmp_path, calls):
+    ids = [held(tmp_path, i, "2099-01-01T00:00:00+01:00", ("defer", {"until": "2026-12-01"})) for i in ("1a", "1b")]
+    lay(block(tmp_path), [found(i) for i in ids])
+    row = block(tmp_path).rows()[0]
+    # nothing is picked beforehand: "book all" must never send an answer nobody looked at
+    assert [a["id"] for a in row["actions"]] == ["approve", "reject"] and row["suggest"] is None
+    assert [a["label"] for a in block(tmp_path, lang="de").rows()[0]["actions"]] == ["Freigeben", "Ablehnen"]
+    for step in ("done", "later", "text"):
+        with pytest.raises(m.BlockError):
+            block(tmp_path).act(ids[0], step, "it is done")
+    assert calls == []
+    got = block(tmp_path).act(ids[0], "approve")
+    assert calls[-1][:3] == ("scripts/inbox.py", "approve", "1a")
+    assert got["did"] == "approved" and "undo" not in got        # the answer may be on its way: no way back
+    got = block(tmp_path).act(ids[1], "reject")
+    assert calls[-1][:3] == ("scripts/inbox.py", "reject", "1b") and "undo" not in got
+    assert block(tmp_path).load()["points"] == []
+
+
+def test_an_answer_is_due_before_it_expires_and_an_expired_one_is_an_ordinary_point(tmp_path):
+    soon = held(tmp_path, "1a", "2099-12-23T09:00:00+01:00")
+    held(tmp_path, "1b", "2099-12-30T09:00:00+01:00")
+    assert block(tmp_path, dt.date(2099, 12, 22)).due() == [(soon, "expires tomorrow")]
+    old = held(tmp_path, "1c", "2020-01-01T00:00:00+01:00")
+    lay(block(tmp_path), [found(old)])
+    row = next(r for r in block(tmp_path).rows() if r["id"] == old)
+    assert "done" in [a["id"] for a in row["actions"]]
+
+
+def test_an_answer_given_on_the_phone_leaves_the_block(tmp_path):
+    pid = held(tmp_path, "1a", urgency="now")
+    lay(block(tmp_path), [found(pid)])
+    assert [r["id"] for r in block(tmp_path).rows()] == [pid]
+    (tmp_path / "work/inbox/1a/events/20261222T100000Z-00-ada-approve.yaml").write_text(
+        json.dumps({"verb": "approve", "by": "ada", "at": "2026-12-22T10:00:00"}), encoding="utf-8")
+    assert pid not in [r["id"] for r in block(tmp_path).rows()]
+    assert block(tmp_path).due() == []
+
+
 def test_when_the_source_fails_the_point_stays(tmp_path, monkeypatch):
     a = task(tmp_path, "a")
     lay(block(tmp_path), [found(a)])

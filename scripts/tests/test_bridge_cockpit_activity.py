@@ -423,6 +423,8 @@ def test_an_inbox_rows_feed_its_events_and_the_documents_of_the_task_it_names(wo
     assert [r["change"] for r in of(data, "status")] == [{"field": "status", "old": "deferred", "new": "open"},
                                                         {"field": "status", "old": "open", "new": "deferred"}]
     assert of(data, "status")[0]["by"] == {"kind": "bridge", "name": "runner"}
+    (events / "20261009T074000Z-03-ada-close.yaml").write_text("verb: close\nby: ada\nvia: signal\n", encoding="utf-8")
+    assert of(feed(world, key=ONLY, fresh="1"), "status")[0]["by"] == {"kind": "you", "name": None}
     [created] = of(data, "created")
     assert created["at"] == "2026-10-09T09:00" and created["change"]["new"] == "open"
     assert sorted(r["doc"]["path"] for r in of(data, "doc")) == [
