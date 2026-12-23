@@ -427,7 +427,11 @@ def test_a_dead_broker_is_left_alone_after_the_second_try_and_the_others_come_fi
     client.calls.clear()
     clock.skip(seconds=ad.FAIL_TTL_S)
     assert {e["state"]["kind"] for e in d.build()["entries"]} == {"card"}
-    assert client.looked()[-ad.PER_WAY:] and set(client.looked()[-ad.PER_WAY:]) >= {names[0]}
+    # PER_WAY run at once, so only the batches have an order, not the looks within one
+    looked, n = client.looked(), ad.PER_WAY
+    expected = names[n:] + names[:n]
+    assert [set(looked[i:i + n]) for i in range(0, len(looked), n)] == \
+        [set(expected[i:i + n]) for i in range(0, len(expected), n)], "who had no turn comes first"
 
 
 def test_one_dead_peer_behind_a_living_broker_stops_nobody(root, clock):
