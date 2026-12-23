@@ -1071,6 +1071,42 @@ def test_the_cli_runs_the_optional_verbs(repo, tmp_path, capsys):
     assert wp.main(["--root", str(repo), "focus", "%3"]) == 0 and wp.main(["--root", str(repo), "close", "%3"]) == 0
 
 
+STATE_DRIVER = """\
+import json, sys
+req = json.load(sys.stdin)
+print(json.dumps({"%1": {"state": "not-started"}, "%2": {"state": "melted"}, "%3": {"text": "", "state": "not-started"}}.get(
+    req.get("tab"), {"text": "hello"})))
+"""
+
+
+def test_a_driver_names_a_tab_its_terminal_has_not_started_yet(tmp_path):
+    script = tmp_path / "driver.py"
+    script.write_text(STATE_DRIVER)
+    drv = wp.CommandDriver([sys.executable, str(script)])
+    assert drv.screen("%1", 40) is None and drv.screen_state == "not-started"
+    assert "has not started" in drv.error and "failed" not in drv.error
+    # the tab runs: the state goes with the next read
+    assert drv.screen("%9", 40) == "hello" and drv.screen_state is None
+    # a word the contract does not know is no state, only an answer without a text
+    assert drv.screen("%2", 40) is None and drv.screen_state is None and "no screen text" in drv.error
+    # a text beside the state is a text: the tab shows something
+    assert drv.screen("%3", 40) == "" and drv.screen_state is None
+    assert wp.NoneDriver().screen_state is None
+
+
+def test_the_cli_passes_the_state_of_a_tab_not_started_on(repo, tmp_path, capsys):
+    script = tmp_path / "driver.py"
+    script.write_text(STATE_DRIVER)
+    (repo / "bridge-config.yaml").write_text(f"workplace:\n  driver: {{command: ['{sys.executable}', '{script}']}}\n")
+    assert wp.main(["--root", str(repo), "screen", "%1", "--json"]) == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out) == {"text": None, "state": "not-started"} and out.err == ""
+    assert wp.main(["--root", str(repo), "screen", "%1"]) == 1          # nothing to print for a person
+    out = capsys.readouterr()
+    assert out.out == "" and "has not started" in out.err
+    assert wp.main(["--root", str(repo), "screen", "%2", "--json"]) == 1
+
+
 @pytest.mark.parametrize("asked, read", [(5, 5), (3000, 3000), (5000, 5000), (99999, 5000), (0, 1)])
 def test_screen_asks_the_driver_for_at_most_five_thousand_lines(repo, tmp_path, capsys, asked, read):
     script = tmp_path / "driver.py"

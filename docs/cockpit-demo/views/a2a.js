@@ -676,7 +676,7 @@ export function A2ATrafficPage({ s, c }) {
       <div class="chip-pick" role="group" aria-label=${a.filters.hoursLabel}>${A2HOURS.map(h => html`<button type="button" key=${h} data-hours=${String(h)}
         class=${`fchip${st.hours === h ? ' is-on' : ''}`} aria-pressed=${String(st.hours === h)} onClick=${() => c.loadA2A({ hours: h, peer: st.peer })}>${a.filters.hours(h)}</button>`)}</div>
       <label class="a2a-peer"><span class="label-caps">${a.filters.peer}</span>
-        <select value=${st.peer} onChange=${e => c.loadA2A({ hours: st.hours, peer: e.currentTarget.value })}>
+        <select class="input input-sm" value=${st.peer} onChange=${e => c.loadA2A({ hours: st.hours, peer: e.currentTarget.value })}>
           <option value="">${a.filters.allPeers}</option>${peers.map(p => html`<option key=${p} value=${p}>${p}</option>`)}</select></label>
       ${view === 'overview' ? html`<button type="button" class=${`toggle${onlyMe ? ' is-on' : ''}`} aria-pressed=${String(onlyMe)} onClick=${() => setOnlyMe(!onlyMe)}>
         <span class="bx">${onlyMe ? html`<${A2Icon} name="check" size=${10} sw=${3} />` : null}</span>${a.filters.onlyMe}</button>` : null}

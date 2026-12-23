@@ -13,13 +13,17 @@ import { TAB_MSG_MAX } from './nav.js'
 import { Btn } from './parts.js'
 
 /** The question of a tab in at most three lines; the tab's last line when none was read, and a word
- *  saying so when there is neither and the tab waits (one that runs for an hour asks nothing) */
+ *  saying so when there is neither and the tab waits (one that runs for an hour asks nothing), or that its
+ *  terminal has not started it yet */
 export function AskLine({ tab }) {
   const t = T()
   const text = tab?.ask?.text || previewText(tab?.last)
   if (!text && tab?.state !== 'needs-you' && tab?.state !== 'waiting') return null
-  return html`<p class=${`reply-ask clamp3${text ? '' : ' muted'}`} title=${text || undefined}>${text || t.reply.unreadable}</p>`
+  return html`<p class=${`reply-ask clamp3${text ? '' : ' muted'}`} title=${text || undefined}>${text || waitsUnread(tab, t)}</p>`
 }
+
+/** Why nothing is known of what a waiting tab asks */
+export const waitsUnread = (tab, t) => (tab?.unstarted ? t.tabUnstarted : t.reply.unreadable)
 
 /** The answers the page offers `tab` (logic.js replyOptions). `compact` (the sidebar) keeps the text field
  *  behind a button; `bare` (the tab's own view, which has its message box and its way to the tab) leaves

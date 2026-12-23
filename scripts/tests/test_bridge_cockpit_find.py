@@ -641,3 +641,37 @@ def test_the_command_answers_the_rows_and_the_other_history_of_a_range(past):
     run = subprocess.run([sys.executable, str(script), "--root", str(root), "--rows", "--since", "2026-13-01"],
                          capture_output=True, text=True, check=False)
     assert run.returncode == 2
+
+
+def test_records_parse_each_front_matter_once_and_an_unchanged_one_not_again(bridge, monkeypatch):
+    """The front matter gives the fields, the title and the area of a stream: one parse of it serves them all, also the
+    next request's. A folder of some hundred records took seconds before."""
+    for i in range(3):
+        put(bridge, f"work/streams/care/2026-12/note-{i}/STATUS.md", status(f"Note {i} of the parse count"))
+    put(bridge, "work/streams/care/STATUS.md", "---\nstatus: doing\nheadline: Care of the parse count\narea: Home\n---\n")
+    parsed = []
+    load = wf.yaml.load
+    monkeypatch.setattr(wf.yaml, "load", lambda text, Loader: parsed.append(text) or load(text, Loader=Loader))
+    first = wf.records(bridge)
+    assert [r["area"] for r in first["records"] if r["slug"].startswith("note-")] == ["Home"] * 3
+    assert len(parsed) == len(set(parsed)), "no front matter is parsed twice"
+    parsed.clear()
+    assert wf.records(bridge) == first
+    assert parsed == []
+    put(bridge, "work/streams/care/STATUS.md", "---\nstatus: done\nheadline: Care, changed\narea: Garden\n---\n")
+    care = next(r for r in wf.records(bridge)["records"] if r["path"] == "work/streams/care")
+    assert (care["title"], care["status"], care["area"]) == ("Care, changed", "done", "Garden")
+    assert len(parsed) == 1
+
+
+def test_a_front_matter_handed_out_is_the_callers_own():
+    text = "---\nstatus: doing\nrelated: [a, b]\n---\n"
+    wf.front_from(text)["related"].append("c")
+    assert wf.front_from(text) == {"status": "doing", "related": ["a", "b"]}
+
+
+@pytest.mark.parametrize("block", ["a: [1", "a: 2026-02-31", "- a\n- b", ""])
+def test_a_front_matter_that_is_none_leaves_the_record_its_slug(block):
+    text = f"---\n{block}\n---\n"
+    assert wf.front_from(text) == {}
+    assert wf.title_from(text, "the-slug") == "the-slug"

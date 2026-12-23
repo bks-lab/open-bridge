@@ -70,6 +70,28 @@ export function useTabScreen(c, ref) {
   return { screen, err, poke: () => poke.current() }
 }
 
+/** The state of the reading in the head of a tab, one word (what went wrong stands in the screen's place and on its
+ *  title): live, reading, not readable, or not started by its terminal yet */
+export function LiveWord({ screen, err }) {
+  const t = T()
+  const live = !!screen && !err && !screen.unstarted
+  return html`<span class=${`tabview-live muted small${live ? ' is-live' : ''}`} aria-live="off" title=${err ? t.tabViewFailed(err) : undefined}>${err
+    ? html`<${StateLine} token="danger" word=${t.tabViewFailedWord} />` : screen?.unstarted ? t.tabUnstartedWord : live ? t.tabViewLive : t.loading}</span>`
+}
+
+/** What stands where the lines of a screen would, while there are none: a tab its terminal has not started yet with the
+ *  way to it (it goes on by itself once it runs), why a read failed, or that the first read is under way */
+export function ScreenNote({ tabRef, screen, err, s, c, poke }) {
+  const t = T()
+  if (screen?.unstarted) {
+    return html`<span class="screen-note is-unstarted" role="status"><span>${t.tabUnstarted}</span>
+      ${canTab(s, 'focus') ? html`<${Btn} size="sm" variant="primary" icon="external" busy=${!!s.ui.busy[tabRef]}
+        onClick=${async () => { await c.act('tab_jump', { tab_ref: tabRef }); poke?.() }}>${t.reply.openTab}<//>` : null}</span>`
+  }
+  if (screen) return t.tabViewEmpty
+  return err ? html`<span class="screen-note">${t.tabViewFailed(err)}</span>` : t.loading
+}
+
 /** What went before the screen of an agent tab, from its session file: { held, fresh, older }. Read when the tab opens,
  *  so the bar shows there is more; `fresh(ms)` reads the end again unless that happened within `ms`, `older` the turns
  *  before those held. One read at a time, and nothing that comes back for a tab the field has left */
@@ -241,6 +263,7 @@ export function TabView({ s, c }) {
   const relay = s.relay ?? {}
   const fb = s.ui.askFallback
   const { screen, err, poke } = useTabScreen(c, ref)
+  const off = !!screen?.unstarted       // nothing typed here would arrive: the note in the screen's place has the way to it
   const [text, setText] = useState('')
   const dialog = useFocusOnOpen(true)
   const busy = !!s.ui.busy[ref]
@@ -259,8 +282,7 @@ export function TabView({ s, c }) {
         ${state ? html`<${StateLine} token=${stateToken(state)} strong=${state === 'needs-you'} word=${t.state[state] ?? state} />` : null}
         <h2 class="sec-title tabview-title" id="tabview-title">${isControl ? t.controlSession : tab?.name ?? screen?.name ?? ref}</h2>
         <span class="muted small">${tab?.workspace ?? screen?.workspace ?? ''}</span>
-        <span class=${`tabview-live muted small${screen && !err ? ' is-live' : ''}`} aria-live="off">${err ? html`<${StateLine} token="danger" word=${t.tabViewFailed(err)} />`
-          : screen ? t.tabViewLive : t.loading}</span>
+        <${LiveWord} screen=${screen} err=${err} />
         ${ref && canTab(s, 'focus') ? html`<${Btn} size="xs" variant="ghost" busy=${busy} onClick=${() => c.act('tab_jump', { tab_ref: ref })}>${t.btnToTab}<//>` : null}
         <${Btn} variant="ghost" size="xs" icon="close" label=${t.close} onClick=${c.closeTabView} />
       </header>
@@ -278,15 +300,15 @@ export function TabView({ s, c }) {
           <${Btn} size="xs" variant="ghost" icon="close" label=${t.close} onClick=${() => c.setAskFallback(null)} />
         </div>
       </div>` : null}
-      ${!claude || ref ? html`<${TermScreen} tabRef=${ref} screen=${screen} live=${!!screen && !err} empty=${screen ? t.tabViewEmpty : t.loading}
-        canType=${canTab(s, 'keys')} c=${c} poke=${poke} past=${tab?.state !== 'shell'} />` : html`<div></div>`}
-      <footer class="tabview-foot">
+      ${!claude || ref ? html`<${TermScreen} tabRef=${ref} screen=${screen} live=${!!screen && !err && !off}
+        empty=${html`<${ScreenNote} tabRef=${ref} screen=${screen} err=${err} s=${s} c=${c} poke=${poke} />`} canType=${canTab(s, 'keys') && !off} c=${c} poke=${poke} past=${tab?.state !== 'shell'} />` : html`<div></div>`}
+      ${off ? null : html`<footer class="tabview-foot">
         ${tab ? html`<${TabReply} tab=${tab} s=${s} c=${c} bare />` : null}
         ${tabNoSend(tab, isControl)
           ? html`<p class="tabview-nosend muted small">${tabNoSend(tab, isControl) === 'dialog' ? t.tabNoSendDialog : t.tabNoSendDraft}</p>`
           : html`<${SendBox} id="tabview-input" label=${t.msgPlaceholder} value=${text} setValue=${setText} onSend=${send} busy=${busy}
           max=${isControl ? ASK_MAX : TAB_MSG_MAX} placeholder=${isControl ? t.askPlaceholder : t.tabViewPlaceholder} />`}
-      </footer>
+      </footer>`}
     </div>
   </div>`
 }

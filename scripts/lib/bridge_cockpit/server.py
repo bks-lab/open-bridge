@@ -94,7 +94,7 @@ try:                       # Jev is an optional integration: without its file it
 except ImportError:
     jev = None
 JEV_OFF = {"enabled": False, "ready": False, "reason": "off"}
-from .tabs import TabPoller
+from .tabs import Screen, TabPoller, screen_answer
 from .text import T
 from .watch import Watcher
 
@@ -600,29 +600,31 @@ class App:
             return list(self._caps[1])
 
     def tab_screen(self, ref: str, fresh: bool = False) -> tuple[str | None, str, str]:
-        """The last lines of a tab's terminal as (text, hash, error), read through the terminal driver.
+        """(text, hash, error) of a tab's terminal, for a caller that needs no more than that (tab_read)"""
+        read = self.tab_read(ref, fresh)
+        return read.text, read.hash, read.error
+
+    def tab_read(self, ref: str, fresh: bool = False) -> Screen:
+        """The last lines of a tab's terminal (tabs.Screen), read through the terminal driver.
         A read is kept for a second per tab, and a second page asking meanwhile waits for the read under
-        way instead of starting its own; a read that failed is not kept. `fresh` reads past the kept one
+        way instead of starting its own; a read without a text is not kept. `fresh` reads past the kept one
         (the guard of a reply compares with the screen as it is now)."""
         with self._screen_lock:
             lock = self._screen_locks.setdefault(ref, threading.Lock())
         with lock:
             hit = self._screens.get(ref)
             if hit and not fresh and 0 <= self.clock() - hit[0] < SCREEN_CACHE_MS:
-                return hit[1], hit[2], ""
+                return Screen(hit[1], hit[2], "")
             run = self.run(self.workplace("screen", ref, "--lines", str(SCREEN_LINES), "--json"), SCREEN_TIMEOUT)
-            try:
-                raw = json.loads(run.out).get("text") if run.ok else None
-            except (ValueError, AttributeError):
-                raw = None
-            if not isinstance(raw, str):
+            raw, unstarted = screen_answer(run)
+            if raw is None:
                 self._screens.pop(ref, None)
-                return None, "", (run.err or run.out or "the tab could not be read").strip()
+                return Screen(None, "", "" if unstarted else (run.err or run.out or "the tab could not be read").strip(), unstarted)
             # the key filtered before the hash, so a reply's guard compares the same text the page saw
             text = self.scrub("\n".join(line.rstrip() for line in raw.splitlines()).strip("\n")[-SCREEN_MAX:])
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
             self._screens[ref] = (self.clock(), text, digest)
-            return text, digest, ""
+            return Screen(text, digest, "")
 
     def terminal_state(self, fresh: bool = False) -> dict:
         """The terminal drivers this Bridge has, the configured one, this machine's choice and the one in effect
@@ -1612,13 +1614,17 @@ class Handler(BaseHTTPRequestHandler):
             # through the terminal driver like everything else done to a tab. A page that names the hash
             # it holds (since) gets unchanged and no text while the screen stays the same
             # fast: right after a key, past the second a read is kept for
-            text, digest, err = app.tab_screen(ref, fresh=one("fast") == "1")
-            if text is None:
-                self.send_error_json("unreadable", app.scrub(err)[:200])
+            read = app.tab_read(ref, fresh=one("fast") == "1")
+            if read.text is None and not read.unstarted:
+                self.send_error_json("unreadable", app.scrub(read.error)[:200])
                 return
             head = {"ok": True, "ref": ref, "name": tab.get("name"), "state": tab.get("state"),
-                    "workspace": tab.get("workspace"), "hash": digest, "at_ms": int(app.clock())}
-            self.send_json(200, {**head, "unchanged": True} if since == digest else {**head, "text": text})
+                    "workspace": tab.get("workspace"), "at_ms": int(app.clock())}
+            if read.unstarted:       # the tab is there and has no screen yet: a state of its own, never an error
+                self.send_json(200, {**head, "unstarted": True})
+                return
+            head["hash"] = read.hash
+            self.send_json(200, {**head, "unchanged": True} if since == read.hash else {**head, "text": read.text})
         elif path == "/api/tab-history":
             # read only: the whole conversation of a tab, searchable (tab_history.py): from the transcript of the
             # session the tab runs, else from the terminal's scrollback through the driver. q is a plain

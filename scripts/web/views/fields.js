@@ -15,7 +15,7 @@ import { OpenFile } from './dossier.js'
 import { GuideTree } from './guide.js'
 import { TAB_MSG_MAX } from './nav.js'
 import { Btn, Dot, Icon, StateLine } from './parts.js'
-import { TabReply } from './reply.js'
+import { TabReply, waitsUnread } from './reply.js'
 import { Pop, usePop } from './termtools.js'
 
 const LAYOUTS = [['1', 1, 1], ['2h', 2, 1], ['2v', 1, 2], ['3', 3, 1], ['m2', 2, 2], ['4', 2, 2]]
@@ -166,7 +166,7 @@ export function AnswerBar({ tab, s, c, onOwn, onTopic }) {
   const [note, setNote] = useState(null)
   const choices = status === 'fresh' ? guideChoices(tab, entry, s) : []
   const busy = !!s.ui?.busy?.[tab.ref]
-  const question = (status === 'fresh' && entry.waits_for) || tab.ask?.text || tabWords(tab) || t.reply.unreadable
+  const question = (status === 'fresh' && entry.waits_for) || tab.ask?.text || tabWords(tab) || waitsUnread(tab, t)
   const go = async (ch, words) => {
     setNote(null)
     const { verb, args } = ch.n == null ? replySend(tab, words) : ch
