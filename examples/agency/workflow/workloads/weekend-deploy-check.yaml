@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../../../../workflow/workloads/_schema.yaml
+---
+# A timed message as a workload: skills/workload/references/timed-message.md
+schema_version: 1
+scope: user
+
+id: weekend-deploy-check
+title: Weekend deploy check
+purpose: "Tells Alice on Saturday and Sunday morning whether a deployment since Friday needs attention."
+
+placement:
+  host: prod-server
+  kind: recurring
+  runtime: systemd
+  owner: bridge
+  provisioned_at: null
+
+schedule:
+  rrule: "FREQ=WEEKLY;BYDAY=SA,SU"
+  delivery_at: "10:00"
+  duration_estimate_min: 5
+  timezone: Europe/Berlin
+
+execution:
+  command:
+    - /srv/bridge/infra/channels/scheduled/weekend-check/send.sh
+    - /srv/bridge/bin/send-mail
+    - --to-person
+    - alice_chen
+  timeout_sec: 300
+  isolation: process-group
+  single_flight: true
+  on_timeout: report
+
+response:
+  evidence: exit-code
+  recipients:
+    - mandant: team
+      person: alice_chen
+  notify_on: [failure, timeout, missing]
+  notify_via: email

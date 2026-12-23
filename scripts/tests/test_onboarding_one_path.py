@@ -190,7 +190,7 @@ def test_moved_guardrails_still_exist():
         "docs/bridge-deck.md": ["never install it unasked"],
         "infra/backups/README.md": ["executor"],
         "docs/workloads.md": ["status:"],
-        "docs/channels.md": ["/schedule"],
+        "docs/channels.md": ["/workload"],
         "docs/cloud-accounts.md": ["before any cloud operation"],
     }
     for rel, words in needles.items():

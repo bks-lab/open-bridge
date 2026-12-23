@@ -86,6 +86,7 @@ examples/agency/
 
 ## Workflow (`workflow/`)
 - [calendars/entries.yaml](workflow/calendars/entries.yaml) — Scheduled entries (digest, standup, retro)
+- [workloads/weekend-deploy-check.yaml](workflow/workloads/weekend-deploy-check.yaml): a message on a timer
 - [contexts/webapp/](workflow/contexts/webapp/) — Per-domain context for the webapp engagement
 
 ## Infra (`infra/`)
@@ -93,7 +94,6 @@ examples/agency/
 - [remotes/prod-server.yaml](infra/remotes/prod-server.yaml) — Production remote config
 - [channels/email.yaml](infra/channels/email.yaml) — Email channel
 - [channels/slack-bot.yaml](infra/channels/slack-bot.yaml) — Slack integration
-- [channels/_scheduled.yaml](infra/channels/_scheduled.yaml) — Scheduled messages
 - [channels/scheduled/weekend-check/context.md](infra/channels/scheduled/weekend-check/context.md) — Example scheduled job: weekend deploy health check
 
 ## Work (`work/`)

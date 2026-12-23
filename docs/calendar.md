@@ -15,7 +15,7 @@ and origin. It's the **what gets sent, to whom, when, and why** layer.
 
 > **Nothing in open-bridge sends these entries.** The sender ships with the Bridge Deck,
 > which is not public yet. Until then an entry is a plan you can read and list. For a
-> message that must go out, use `/schedule` ([below](#relationship-to-schedule)).
+> message that must go out, use `/workload` ([below](#when-the-message-has-to-go-out)).
 
 ## Quick start
 
@@ -159,12 +159,9 @@ system-prompt and examples.
 - `/calendar confirm {id}` — activate a draft
 - `/calendar status` — summary counts + next 3 upcoming
 
-## Relationship to `/schedule`
+## When the message has to go out
 
-`/schedule` manages the legacy `infra/channels/_scheduled.yaml` format (one cron
-line per message, single recipient). `/calendar` manages the new
-`workflow/calendars/entries.yaml` format (multi-recipient, duration-aware,
-fire-history tracking, bridge-deck visualization). Both coexist.
-Pick by what has to happen: a message that must go out today goes through `/schedule`,
-which writes and deploys its own send job. Use `/calendar` to plan, or once a sender
-for its entries runs on one of your machines.
+An entry is a plan: several recipients, a duration, a history. A message that must leave
+on a timer is a workload, which installs its own send job on a machine
+([`timed-message.md`](../skills/workload/references/timed-message.md)). Use `/calendar`
+to plan, or once a sender for its entries runs on one of your machines.

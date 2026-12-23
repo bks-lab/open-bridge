@@ -57,7 +57,7 @@ Calendar Entries (6)
    - `status: queued` (immediate, not draft)
    - `origin: { source: manual, snippet: "<user's description>", parsed_at: now }`
 8. Append to `workflow/calendars/entries.yaml` (atomic write via temp file + rename)
-9. Confirm: "Entry added for {delivery_at}." Unless a sender is known to run, add: "Nothing sends it by itself; use /schedule if it must go out." (If Bridge-Deck is running, the entry appears within one poll tick, ~10 s.)
+9. Confirm: "Entry added for {delivery_at}." Unless a sender is known to run, add: "Nothing sends it by itself; use /workload if it must go out." (If Bridge-Deck is running, the entry appears within one poll tick, ~10 s.)
 
 ## Workflow: Show
 
@@ -97,11 +97,7 @@ Calendar Status
     Fri 10.04 08:00  Compliment for Mom (1 recipient)
 ```
 
-## Relationship to /schedule
+## When the message has to go out
 
-`/schedule` manages the legacy `infra/channels/_scheduled.yaml` cron entries.
-`/calendar` manages the new `workflow/calendars/entries.yaml` multi-recipient entries.
-Both can coexist. Over time, entries should migrate from `/schedule` to
-`/calendar` because the calendar format supports multi-recipient, duration-
-aware scheduling, and — if you run the optional Bridge-Deck companion —
-visualization.
+An entry is a plan. A message that must leave on a timer is a workload:
+`skills/workload/references/timed-message.md`.

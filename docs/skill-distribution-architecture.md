@@ -40,7 +40,7 @@ needs:
 ### Bridge-context-bound skills
 
 `briefing`, `archive`, `bridge-status`, `calendar`, `channel`, `dashboard`,
-`mandants`, `remote`, `schedule`, `debrief`, `doc-system`, and similar:
+`mandants`, `remote`, `workload`, `debrief`, `doc-system`, and similar:
 
 - Read Bridge state: `work/log.md`, `work/board.md`, `infra/*.yaml`,
   `workflow/*.yaml`, `identity/*.yaml`

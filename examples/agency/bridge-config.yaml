@@ -41,7 +41,7 @@ integrations:
 
 # ─── Channels / Calendar / Mandants ───────────────────────────────────
 # Backed by the instance files in this example:
-#   infra/channels/email.yaml + slack-bot.yaml + _scheduled.yaml
+#   infra/channels/email.yaml + slack-bot.yaml
 #   workflow/calendars/entries.yaml
 #   identity/mandants/team.yaml
 channels:

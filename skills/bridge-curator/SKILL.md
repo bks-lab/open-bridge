@@ -40,7 +40,7 @@ the full design rationale.
 ## When to run
 
 - **Manual:** user says `/bridge-curator`, "bridge curator", "curator", etc.
-- **Scheduled:** weekly via cron or `/schedule`, if configured in
+- **Scheduled:** weekly via cron or `/workload`, if configured in
   `bridge-config.yaml.learning.curator.schedule`.
 - **Surface in `/briefing`:** on the configured `auto_surface_in_briefing`
   day (default Sunday), `/briefing` Stream D adds a "curator due / overdue"

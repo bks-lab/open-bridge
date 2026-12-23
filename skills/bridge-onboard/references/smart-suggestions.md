@@ -474,7 +474,7 @@ What this enables (CORE — skills/channel):
   • /channel status | health — see what's deployed and running
   • Declare a transport in infra/channels/<name>.yaml (iMessage, email, Telegram, …)
   • /channel deploy — generate + install the service unit on a chosen remote
-  • Pairs with /schedule for timed sends (see S14)
+  • Pairs with /workload for timed sends (see S14)
 
 What stays manual:
   • Credentials never live in YAML — KeyVault / 1Password / Keychain URIs only
@@ -510,10 +510,10 @@ timer units detected.
 A dedicated machine can run things on a timer — a morning briefing, a nightly sync, a
 weekly digest — as a native launchd / systemd / cron unit, without you being there.
 
-What this enables (CORE — skills/schedule):
-  • /schedule list | create — define a job (command + cadence + output)
+What this enables (CORE — skills/workload):
+  • workload declare — define a job (command + cadence + machine)
   • Generates the platform-native unit (launchd plist / systemd timer / crontab line)
-  • /schedule deploy — install it on a chosen remote (needs an infra/remotes/<host>.yaml)
+  • workload provision — install it on a chosen remote (needs an infra/remotes/<host>.yaml)
 
 What stays manual:
   • You choose the command + cadence; the wizard scaffolds the definition
@@ -525,10 +525,9 @@ What stays manual:
 ```
 
 **On accept:**
-- Add a job entry to the schedule registry `infra/channels/_scheduled.yaml` (created on
-  first use by `skills/schedule`), leaving `command` / `cadence` for the user with `# fill
-  me` comments.
-- Mention `/schedule deploy` targets a remote — pair with S2 (remotes) if none exists yet.
+- Copy `workflow/workloads/_template.yaml` to `workflow/workloads/<id>.yaml`, leaving
+  `execution.command` and `schedule` for the user with `# fill me` comments.
+- Mention that `workload provision` targets a remote — pair with S2 (remotes) if none exists yet.
 
 ---
 

@@ -171,7 +171,7 @@ families:
     references: ["runtime.remote → infra/remotes/"]
     writer: "/channel"
     read: named
-    route: "an outbound transport: mail, chat, bot, digest; scheduled sends go to /schedule"
+    route: "an outbound transport: mail, chat, bot, digest; scheduled sends go to /workload"
     skill: channel
     guide: ["docs/channels.md"]
 
