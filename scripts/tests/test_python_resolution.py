@@ -18,6 +18,7 @@ Run: python3 -m pytest scripts/tests/test_python_resolution.py -q
 """
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
@@ -206,3 +207,47 @@ def test_setup_finds_python_past_the_store_alias(bin_dir, tmp_path):
                          text=True, timeout=60)
     assert "OK  PyYAML importable" in out.stdout, out.stdout + out.stderr
     assert ALIAS_MARK not in out.stdout + out.stderr
+
+
+# ------------------------------------------------------------------ the Python 3.9 floor
+# macOS ships 3.9 as `python3`, and docs/install.md points there. A `X | None`
+# annotation is evaluated when the module loads, so without `from __future__ import
+# annotations` one such line stops the whole script. CI also starts the entry points
+# under a real 3.9 (job `python-floor`).
+
+def _sources() -> list[str]:
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "scripts/*.py", "skills/*.py"],
+                         check=True, capture_output=True, text=True).stdout.split("\n")
+    return [p for p in out if p and "/tests/" not in p and (ROOT / p).is_file()]
+
+
+def _evaluated_unions(source: str) -> list[int]:
+    tree = ast.parse(source)
+    if any(isinstance(n, ast.ImportFrom) and n.module == "__future__"
+           and any(a.name == "annotations" for a in n.names) for n in tree.body):
+        return []
+    lines = []
+    for node in ast.walk(tree):
+        found = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = node.args
+            args = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+            found = [x.annotation for x in args if x is not None and x.annotation] + [node.returns]
+        elif isinstance(node, ast.AnnAssign):
+            found = [node.annotation]
+        for annotation in filter(None, found):
+            if any(isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr) for n in ast.walk(annotation)):
+                lines.append(annotation.lineno)
+    return lines
+
+
+def test_no_union_annotation_is_evaluated_at_load():
+    bad = {p: lines for p in _sources()
+           if (lines := _evaluated_unions((ROOT / p).read_text(encoding="utf-8")))}
+    assert bad == {}, f"add `from __future__ import annotations`: {bad}"
+
+
+def test_the_check_sees_a_union_and_accepts_the_import():
+    line = "def f(x: int | None): ...\n"
+    assert _evaluated_unions(line) == [1]
+    assert _evaluated_unions("from __future__ import annotations\n" + line) == []

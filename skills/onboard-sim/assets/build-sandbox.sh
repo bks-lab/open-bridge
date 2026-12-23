@@ -51,7 +51,10 @@ fi
 ( cd "$CORE_SRC" && git -c core.quotepath=false ls-files -co --exclude-standard ) > "$SANDBOX/.filelist.all"
 { grep -E  "$CORE_EXEMPT" "$SANDBOX/.filelist.all" || true
   grep -Ev "$USER_PATHS"  "$SANDBOX/.filelist.all" || true
-} | sort -u > "$SANDBOX/.filelist"
+} | sort -u > "$SANDBOX/.filelist.net"
+# The guard's second net is the scope router, so what it calls not CORE stays out too.
+( cd "$CORE_SRC" && python3 scripts/lib/push_scope.py --tree < "$SANDBOX/.filelist.net" ) > "$SANDBOX/.filelist.private"
+grep -vxF -f "$SANDBOX/.filelist.private" "$SANDBOX/.filelist.net" > "$SANDBOX/.filelist"
 rsync -a --files-from="$SANDBOX/.filelist" "$CORE_SRC"/ "$NEWCOMER"/
 cd "$NEWCOMER"
 git init -q -b main

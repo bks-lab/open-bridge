@@ -20,7 +20,7 @@ live), the one prompt that gets you there, and what happens in the first session
 Just want to see it run? The demo workspace needs no setup at all: see the
 README's [*Not ready to set anything up? Look at a running one first*](../README.md#not-ready-to-set-anything-up-look-at-a-running-one-first).
 
-**What you need:** `git`, and Python 3 with PyYAML (`python3 -c "import yaml"`
+**What you need:** `git`, and Python 3.9 or newer with PyYAML (`python3 -c "import yaml"`
 must succeed). The Bridge's own scripts read YAML from the first session on;
 the system Python on macOS ships without PyYAML. SETUP.md lists the install
 commands, and `bin/setup` checks for it and prints them.

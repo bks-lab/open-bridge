@@ -39,8 +39,8 @@ Architecture: see docs/org-overlays.md (tier model).
   `gh repo fork` creates (or reuses) your personal fork of the upstream,
   the contribution branch is pushed there, and the PR is opened
   cross-fork via `gh pr create --repo bks-lab/open-bridge`. Your org
-  overlay (if configured) is typically reachable directly as the
-  `upstream` remote.
+  overlay (if configured) is addressed by its `name` in `upstreams[]`,
+  never as `upstream`: that remote is open-bridge.
 - **Content-safety roster**: before your first contribution, put your
   own sensitive identifiers (customer names, client codenames,
   third-party person names) into `scripts/leak-patterns-internal.txt`
@@ -289,7 +289,9 @@ EOF
 **PR to your org overlay** (no DCO required, customer refs OK):
 
 ```bash
-git checkout -b contrib-org-$(date +%Y%m%d) upstream/development
+# {name}, {repo}, {branch}: the overlay's entry in bridge-config.yaml.upstreams[]
+git fetch git@github.com:{repo}.git {branch}:refs/remotes/{name}/{branch}
+git checkout -b contrib-org-$(date +%Y%m%d) {name}/{branch}
 git cherry-pick {hashes-with-scope-org}
 git push origin contrib-org-$(date +%Y%m%d)
 

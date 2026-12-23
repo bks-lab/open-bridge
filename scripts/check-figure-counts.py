@@ -592,10 +592,12 @@ def main() -> int:
         )
         return 1
 
+    lists = re.findall(r"\b(?:ex|cex|uex)\s*:\s*\[([^\]]*)\]", src)
+    n_examples = sum(len(re.findall(r'"[^"]+"', body)) for body in lists)
     print(
         f"docs/explore.html matches the tree: CORE {core_total} in "
         f"{len(drawn_core)} folders, USER {user_total} in {len(drawn_user)}, "
-        f"{len(re.findall(chr(34), src))//2 and sum(len(re.findall(chr(34)+'([^'+chr(34)+']+)'+chr(34), m.group(1))) for m in re.finditer(r'\b(?:ex|cex|uex)\s*:\s*\[([^\]]*)\]', src))} example paths all present."
+        f"{n_examples} example paths all present."
     )
     n_ring = sum(sum(v["kids"].values()) for v in ring.values())
     l_ring = sum(v["lines"] for v in ring.values())
