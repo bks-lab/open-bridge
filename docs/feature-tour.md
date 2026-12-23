@@ -627,8 +627,8 @@ Full doc: [`docs/workspaces.md`](workspaces.md).
 - **`themes/`**: vocabulary themes (`professional`, `professional-de`, `professional-fr`, `professional-es`, `professional-zh-cn`).
   Set via `bridge-config.yaml` `theme:`. Themes change user-facing wording
   only, never tools, delegation, or protocol logic.
-- **The cockpit** (optional, early version): `cockpit.enabled: true` in `bridge-config.yaml`,
-  then `/cockpit`. A local web page over much of this tour: inbox, tasks,
+- **The cockpit** (optional, early version): `python3 scripts/bridge-cockpit.py enable`
+  (`cockpit.enabled: true` in `bridge-config.yaml`), then `/cockpit`. A local web page over much of this tour: inbox, tasks,
   briefing, agent tabs, machines, in the colours of your `DESIGN.md`. It is
   an alpha and still being extended. See [`bridge-cockpit.md`](bridge-cockpit.md).
 - **`DESIGN.md`**: the default design (palette, typography, spacing) and the

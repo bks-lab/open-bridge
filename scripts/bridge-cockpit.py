@@ -3,6 +3,8 @@
 """The Bridge cockpit: a local web page that watches and steers the Bridge (the briefing, the work, agent
 tabs and sessions, workers, machines, tokens).
 
+    python3 scripts/bridge-cockpit.py enable [--json]                        # cockpit.enabled: true in bridge-config.yaml
+    python3 scripts/bridge-cockpit.py disable [--json]                       # and false again
     python3 scripts/bridge-cockpit.py serve [--port N] [--ignore-disabled]   # foreground
     python3 scripts/bridge-cockpit.py start [--port N] [--json]              # in the background, reused
     python3 scripts/bridge-cockpit.py open [--via auto|terminal|cmux|system|none] [--json]   # start, then open the page
@@ -17,9 +19,9 @@ Global flags before the command: --root R (the Bridge, default this repo) and
 so a cockpit from a branch can be pointed at the live Bridge with --root. The server binds 127.0.0.1 only, keeps one
 key per Bridge (R/.bridge/cockpit/token, 0600) that no command prints (links carry a one-time
 login code made from it) and refuses to start until cockpit.enabled is true in
-bridge-config.yaml. It runs the Bridge scripts (inbox.py, task.py, workplace.py) and collects with
+bridge-config.yaml: `enable` sets that one switch, starts nothing and refuses a file it cannot edit safely. It runs the Bridge scripts (inbox.py, task.py, workplace.py) and collects with
 --no-save. Exit codes: 0 ok, 1 not running, 2 disabled or invalid config (or a wrong call: argparse
-prints a usage text on stderr), 3 port in use, 4 did not come up, 5 open failed. User doc: docs/bridge-cockpit.md.
+prints a usage text on stderr, or enable and disable left the file alone), 3 port in use, 4 did not come up, 5 open failed. User doc: docs/bridge-cockpit.md.
 """
 from __future__ import annotations
 
@@ -157,7 +159,7 @@ def start_line(port: int) -> str:
     return f"{time.strftime('%Y-%m-%dT%H:%M:%S')} bridge-cockpit {VERSION} on {plain(port)}"
 
 
-ENABLE_HINT = "Set cockpit.enabled: true in bridge-config.yaml (docs/bridge-cockpit.md)."
+ENABLE_HINT = "Set cockpit.enabled with: python3 scripts/bridge-cockpit.py enable (docs/bridge-cockpit.md)."
 
 
 def check_config(root: Path, ignore_disabled: bool, state_dir: Path | None = None) -> tuple[object | None, int]:
@@ -176,6 +178,25 @@ def check_config(root: Path, ignore_disabled: bool, state_dir: Path | None = Non
 
 
 # ---------------------------------------------------------------- commands
+
+def cmd_enable(args, root: Path, state_dir: Path) -> int:  # noqa: ARG001
+    """enable and disable: cockpit.enabled in bridge-config.yaml, nothing else and nothing started or stopped.
+    The --json line and the exit codes are what k2a Desktop reads"""
+    from lib.bridge_cockpit.enable import CONFIG, EnableError, switch
+    on = args.command == "enable"
+    try:
+        changed = switch(root, on)
+    except EnableError as error:
+        print(f"bridge-cockpit: {CONFIG} not changed: {error}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({"ok": True, "enabled": on, "changed": changed, "file": CONFIG}))
+    else:
+        then = ("open it with: python3 scripts/bridge-cockpit.py open" if on
+                else "a running server stays until `stop`, a login item until `autostart off`")
+        print(f"cockpit {'on' if on else 'off'} in {CONFIG}{'' if changed else ' already'}; {then}")
+    return 0
+
 
 def cmd_serve(args, root: Path, state_dir: Path) -> int:
     cfg, code = check_config(root, args.ignore_disabled, state_dir)
@@ -580,6 +601,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", default=str(DEFAULT_ROOT), help="the Bridge root (default: this repo)")
     parser.add_argument("--state-dir", default=None, help="runtime files (default: <root>/.bridge/cockpit)")
     sub = parser.add_subparsers(dest="command", required=True)
+    for name, word in (("enable", "true"), ("disable", "false")):
+        p = sub.add_parser(name, help=f"set cockpit.enabled: {word} in bridge-config.yaml, nothing else")
+        p.add_argument("--json", action="store_true")
     p = sub.add_parser("serve", help="run the server in the foreground")
     p.add_argument("--port", type=int, default=None, help="port (0 = any free one; default cockpit.port)")
     p.add_argument("--ignore-disabled", action="store_true", help="start even when cockpit.enabled is not true")
@@ -603,8 +627,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
     state_dir = Path(args.state_dir).resolve() if args.state_dir else default_state_dir(root)
-    commands = {"serve": cmd_serve, "start": cmd_start, "open": cmd_open, "url": cmd_url, "status": cmd_status,
-                "stop": cmd_stop, "autostart": cmd_autostart, "new-token": cmd_new_token}
+    commands = {"enable": cmd_enable, "disable": cmd_enable, "serve": cmd_serve, "start": cmd_start, "open": cmd_open,
+                "url": cmd_url, "status": cmd_status, "stop": cmd_stop, "autostart": cmd_autostart, "new-token": cmd_new_token}
     try:
         return commands[args.command](args, root, state_dir)
     except NoKey:
