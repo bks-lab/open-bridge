@@ -2663,9 +2663,9 @@ export function createMockTransport(opts = {}) {
             // the A2A traffic tab behind More, with the invented journal of a2aTraffic
             a2a_traffic: true, bridges: true,
             data_rooms: { warnings: [], rooms: opts.empty ? [] : [
-              { id: 'customers', title: 'Customer room', summary: 'Contracts and results, one area per customer', url: 'https://data.example.org/', host: 'data.example.org', audience: 'customer', sign_in: ['sso', 'mail-code'], status: 'active', scope: 'org', skill: null },
-              { id: 'home', title: 'Home', summary: 'Family and school', url: 'https://home.example.net/', host: 'home.example.net', audience: 'household', sign_in: ['mail-code'], status: 'active', scope: 'user', skill: null },
-              { id: 'team', title: 'Team pages', summary: 'Internal pages and analyses', url: 'https://pages.example.org/', host: 'pages.example.org', audience: 'team', sign_in: ['sso'], status: 'active', scope: 'org', skill: null }] } } })
+              { id: 'customers', title: 'Customer room', summary: 'Contracts and results, one area per customer', url: 'https://example.org/customers/', host: 'example.org', audience: 'customer', sign_in: ['sso', 'mail-code'], status: 'active', scope: 'org', skill: null },
+              { id: 'home', title: 'Home', summary: 'Family and school', url: 'https://example.org/home/', host: 'example.org', audience: 'household', sign_in: ['mail-code'], status: 'active', scope: 'user', skill: null },
+              { id: 'team', title: 'Team pages', summary: 'Internal pages and analyses', url: 'https://example.org/team/', host: 'example.org', audience: 'team', sign_in: ['sso'], status: 'active', scope: 'org', skill: null }] } } })
       }
       if (url.pathname === '/api/state') return ok(state)
       if (url.pathname === '/api/inbox') return ok(inboxDetail(url.searchParams.get('id'), state))
