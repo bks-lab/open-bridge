@@ -137,6 +137,8 @@ def synth_repo(tmp_path, monkeypatch):
     # infra/a2a-brokers/: the same split for the relays peers are reached through.
     write("infra/a2a-brokers/team-prod.yaml", "name: team-prod\nscope: org\n")
     write("infra/a2a-brokers/my-test.yaml", "name: my-test\nscope: user\n")
+    write("infra/data-rooms/team.yaml", "name: team\nscope: org\n")
+    write("infra/data-rooms/home.yaml", "name: home\nscope: user\n")
 
     # workflow/briefings/ — an org overlay ships a team briefing profile, while a
     # person's own morning profile stays theirs.
@@ -820,6 +822,10 @@ def test_a2a_brokers_route_by_their_declaration(synth_repo):
     assert tier("infra/a2a-brokers/undeclared.yaml") == "user"
     assert tier("infra/a2a-brokers/_template.yaml") == "core"
     assert tier("infra/a2a-brokers/_schema.yaml") == "core"
+    assert tier("infra/data-rooms/team.yaml") == "org"
+    assert tier("infra/data-rooms/home.yaml") == "user"
+    assert tier("infra/data-rooms/undeclared.yaml") == "user"
+    assert tier("infra/data-rooms/_template.yaml") == "core"
     assert tier("infra/a2a-peers/_template.yaml") == "core"
 
 

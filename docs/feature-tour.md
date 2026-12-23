@@ -50,6 +50,7 @@ self-contained. Skim the index, jump to what you need, ignore the rest.
 | infra | [object-stores](#infraobject-stores) | where content that is not configuration lives: recordings, documents, exports |
 | infra | [a2a-peers](#infraa2a-peers) | an A2A agent this Bridge may ask: card, auth, token reference |
 | infra | [a2a-brokers](#infraa2a-brokers) | a broker this Bridge asks peers through: address, client, own name there, identity references |
+| infra | [data-rooms](#infradata-rooms) | a web address where documents are kept for a circle of people, behind its own sign-in |
 | infra | [utilities](#infrautilities) | a supply contract at a location: power, gas, water, heat |
 | workflow | [briefings](#workflowbriefings) | what a briefing shows, from which trackers |
 | workflow | [mail-profiles](#workflowmail-profiles) | one occasion for writing mail: footer, theme, greeting |
@@ -379,6 +380,22 @@ source of peers by itself, and the client skill the file names
 (`<client> --broker <name> peers|card|ask|get`).
 
 Full doc: [`docs/a2a-brokers.md`](a2a-brokers.md).
+
+## infra/data-rooms/
+
+A web address where documents are kept for a circle of people, behind its own
+sign-in: the team's pages, a customer room, the family's. One file per room. An
+org overlay can ship a team's rooms to every member.
+
+**Create:** `cp infra/data-rooms/_template.yaml infra/data-rooms/<name>.yaml`
+(the `name:` field must equal the filename).
+
+**Schema:** `infra/data-rooms/_schema.yaml`.
+
+**Used by:** the cockpit's page Data rooms, one tile per room, and
+`python3 scripts/data-rooms.py list [--json]`.
+
+Full doc: [`docs/data-rooms.md`](data-rooms.md).
 
 ## infra/a2a-peers/
 

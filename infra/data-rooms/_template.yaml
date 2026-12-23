@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./_schema.yaml
+# Data room: a web address where documents are kept for a circle of people, behind
+# its own sign-in (docs/data-rooms.md). Copy to infra/data-rooms/<name>.yaml.
+#
+# Never here: members, their mail addresses, credentials, a share link. In an entry an
+# overlay ships, everyone in the team reads the title and the address.
+name: example-room               # slug, must equal the filename
+scope: user                      # user for your own; org when an overlay ships the file
+title: Example room              # the name on the tile
+summary: "<one line: what is in it>"
+url: "https://data.example.org"  # https, no query and no fragment
+audience: team                   # team | customer | project | partner | household | owner
+sign_in: [sso, mail-code]        # sso | mail-code | password | passkey
+status: active                   # active | planned | retired
+# skill: example-artifacts       # the skill that writes into it
+# account_ref: example-cloud     # a slug of identity/accounts/
+# repo: example-org/example-data # the repository that deploys it

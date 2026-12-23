@@ -1,0 +1,66 @@
+# Data Room Schema, JSON Schema Draft 2020-12 in YAML
+#
+# One web address where documents and pages are kept for a circle of people, behind
+# its own sign-in (docs/data-rooms.md). Discovery is the glob infra/data-rooms/*.yaml
+# minus `_`-prefixed files. Validated by scripts/validate-bridge.py; the reader
+# (scripts/lib/data_rooms.py) enforces the same refusals at run time.
+
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "urn:open-bridge:schema:data-room"
+title: DataRoom
+description: |
+  Where a data room is and who it is for. An entry gives nobody access: the room checks
+  its own sign-in. Members, their addresses and credentials never stand here.
+
+type: object
+required: [name, scope, title, url, audience]
+additionalProperties: false
+
+properties:
+  name:
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]{0,39}$"
+    description: "Slug, matching the filename."
+  scope:
+    enum: [org, user, private]
+    description: |
+      Promote-routing scope. A room names a real address, so it is never core: `user`
+      for your own, `org` when an org overlay ships it to a team.
+  title:
+    type: string
+    minLength: 1
+    maxLength: 60
+    description: "The name on the tile."
+  summary:
+    type: string
+    maxLength: 200
+    description: "One line: what is in it."
+  url:
+    type: string
+    maxLength: 300
+    pattern: "^https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
+    description: "The address a click opens. https only, no user name, query or fragment: a share link is a secret."
+  audience:
+    enum: [team, customer, project, partner, household, owner]
+    description: "Whom the room is for, a kind of circle and never a list of people."
+  sign_in:
+    type: array
+    uniqueItems: true
+    items: {enum: [sso, mail-code, password, passkey]}
+    description: "How a person signs in, shown on the tile."
+  status:
+    enum: [active, planned, retired]
+    default: active
+    description: "planned: shown without a link. retired: not shown; an overlay retires a room this way instead of deleting its file."
+  skill:
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
+    description: "The skill that writes into the room, if there is one."
+  account_ref:
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+    description: "The cloud account it runs in, a slug of identity/accounts/."
+  repo:
+    type: string
+    pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    description: "The repository that deploys it, as <owner>/<repo>. Members and roles are kept there."

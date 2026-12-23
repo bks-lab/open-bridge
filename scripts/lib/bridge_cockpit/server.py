@@ -46,7 +46,7 @@ from . import rounds as rds
 from . import activity as act
 from . import card as cd
 from . import details
-from .. import work_find
+from .. import data_rooms, work_find
 from . import model as m
 from . import person_ask as pa
 from . import signin as si
@@ -112,7 +112,7 @@ VIEW_VALUE_RE = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
 A2A_LINK_RES = {"view": re.compile(r"^(?:overview|log|health)\Z"),
                 "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z"),
                 # the Bridges page (views/bridges.js): ?page=bridges, with &round= one round open
-                "page": re.compile(r"^bridges\Z"), "round": re.compile(r"^r-[0-9a-f]{16}\Z")}
+                "page": re.compile(r"^(?:bridges|data-rooms)\Z"), "round": re.compile(r"^r-[0-9a-f]{16}\Z")}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".ico": "image/x-icon"}
@@ -1483,7 +1483,9 @@ class Handler(BaseHTTPRequestHandler):
                                             # the A2A traffic tab stands behind More where there is traffic to show
                                             "a2a_traffic": a2a_traffic.available(app.root, cfg.a2a_sources),
                                             # the Bridges page: where there is a peer, a broker or another Bridge
-                                            "bridges": app.rounds.on()}})
+                                            "bridges": app.rounds.on(),
+                                            # the Data rooms page: the entries of infra/data-rooms/, read anew with every load
+                                            "data_rooms": data_rooms.read(app.root)}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":
