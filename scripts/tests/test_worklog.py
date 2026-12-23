@@ -498,3 +498,85 @@ def test_open_today_leaves_an_existing_block_alone(tree, capsys):
 def test_open_today_creates_the_log_when_it_is_missing(tmp_path):
     assert wl.main(["--repo-root", str(tmp_path), "--open-today", "--today", "2026-08-29"]) == 0
     assert "29.08" in (tmp_path / "work" / "log.md").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------- the bounded slice --
+# A busy instance writes 200 rows a day. Claude Code shows at most 30,000
+# characters of a command inline and only the first 2,000 of anything longer,
+# so an unbounded slice of 141 KB reached a session as its five oldest rows.
+
+def _busy_log(days=3, per_day=200, contexts=40) -> str:
+    out = ["# Work Log", "", "**Focus:** ship it", ""]
+    for d in range(days):
+        out += [f"## Mon {21 + d}.12", "", "| time | g | context | what |", "|---|---|---|---|"]
+        for i in range(per_day):
+            ctx = f"ctx{i % contexts}" if d else f"old{i % 5}"
+            out.append(f"| 2026-12-{21 + d} {i // 60:02d}:{i % 60:02d} | x | {ctx} | "
+                       f"row {d}-{i} " + "detail " * 45 + "|")
+        out.append("")
+    return "\n".join(out)
+
+
+def _run(tmp_path, capsys, text, *argv):
+    (tmp_path / "work").mkdir(exist_ok=True)
+    (tmp_path / "work" / "log.md").write_text(text, encoding="utf-8")
+    code = wl.main(["--repo-root", str(tmp_path), "--today", "2026-12-23", *argv])
+    return code, capsys.readouterr().out
+
+
+def test_a_busy_log_stays_under_the_budget(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3")
+    assert len(out.encode("utf-8")) <= wl.DEFAULT_MAX_BYTES + 400   # plus the rollover notice
+
+
+def test_the_digest_leads_with_the_newest_rows(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3")
+    assert "row 2-199" in out[:3000]
+
+
+def test_the_digest_names_every_context_once_it_fits(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3")
+    for tag in [f"ctx{i}" for i in range(40)] + [f"old{i}" for i in range(5)]:
+        assert f"| {tag} " in out, tag
+
+
+def test_the_digest_says_what_it_left_out_and_how_to_get_it(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3")
+    assert "of 600 rows" in out and "--context" in out and "--full" in out
+
+
+def test_the_digest_keeps_the_header(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3")
+    assert "**Focus:** ship it" in out
+
+
+def test_a_small_log_is_printed_unchanged(tmp_path, capsys):
+    text = _busy_log(days=2, per_day=5)
+    _, out = _run(tmp_path, capsys, text, "--recent", "3")
+    header, blocks = wl.parse_blocks(text)
+    assert out == wl.render(header, wl.recent_blocks(blocks, 3))
+
+
+def test_full_prints_the_raw_blocks(tmp_path, capsys):
+    text = _busy_log()
+    _, out = _run(tmp_path, capsys, text, "--recent", "3", "--full")
+    header, blocks = wl.parse_blocks(text)
+    assert out.endswith(wl.render(header, wl.recent_blocks(blocks, 3)))
+
+
+def test_context_fetches_the_uncut_rows_of_one_thread(tmp_path, capsys):
+    _, out = _run(tmp_path, capsys, _busy_log(), "--recent", "3", "--context", "ctx7")
+    rows = [ln for ln in out.split("\n") if ln.startswith("| 2026")]
+    assert len(rows) == 10 and all("| ctx7 |" in r and r.endswith("|") for r in rows)
+
+
+def test_a_pinned_section_survives_the_digest(tmp_path, capsys):
+    text = _busy_log().replace("## Mon 21.12", "## Pinned\n\nkeep me\n\n## Mon 21.12", 1)
+    _, out = _run(tmp_path, capsys, text, "--recent", "3")
+    assert "keep me" in out
+
+
+def test_a_long_log_without_dated_rows_is_not_digested_to_nothing(tmp_path, capsys):
+    text = "# Work Log\n\n## Mon 21.12\n\n" + "prose without a table\n" * 900
+    _, out = _run(tmp_path, capsys, text, "--recent", "3")
+    assert out.count("prose without a table") == 900

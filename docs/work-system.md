@@ -1,7 +1,7 @@
 ---
 summary: "Task Management concept: log/board/tasks lifecycle, status enum, KIND-as-folder — the human-readable companion to AGENTS.md § Task Management."
 type: guide
-last_updated: 2026-10-24
+last_updated: 2026-12-23
 related:
   - AGENTS.md
   - docs/structure.md
@@ -259,6 +259,15 @@ full, so the cadence sets how much history each of those runs loads. A rough
 guide: at ~13 rows on an active day and ~250 bytes a row, a month of daily work
 is ~16k tokens per full read, a year ~190k. Pick the longest cadence whose
 loaded size you are willing to pay for on every briefing.
+
+### The slice is bounded
+
+`worklog.py --recent 3` prints the last three day blocks as they are, up to 12 KB. Above
+that it prints a digest: the header, the 12 newest rows, then the last row of every other
+context, one line each. The closing line says how many rows are missing. Fetch one thread
+uncut with `--recent 3 --context TAG`, everything with `--recent 3 --full`. The limit exists
+because Claude Code shows at most 30,000 characters of a command and only the first 2,000 of
+anything longer, which on a busy log were the oldest rows.
 
 ### Rollover detection
 
