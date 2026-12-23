@@ -22,7 +22,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import asks as ak
 from . import model as m
@@ -39,6 +39,27 @@ ASK_BUDGET_S = 3
 SEEN_FILE = "tabs-seen.json"   # since when each tab is in its state, kept across restarts
 
 
+class Screen(NamedTuple):
+    """One read of a tab's terminal. `unstarted`: the terminal has not started the tab yet (docs/workplace.md, the
+    `screen` verb): a state of its own, with no text and nothing that failed"""
+    text: str | None
+    hash: str
+    error: str
+    unstarted: bool = False
+
+
+def screen_answer(run: Any) -> tuple[str | None, bool]:
+    """(text, unstarted) of a `workplace.py screen --json` run; (None, False) when it could not be read"""
+    try:
+        data = json.loads(run.out) if run.ok else None
+    except ValueError:
+        return None, False
+    if not isinstance(data, dict):
+        return None, False
+    text = data.get("text")
+    return (text, False) if isinstance(text, str) else (None, data.get("state") == "not-started")
+
+
 class TabPoller:
     def __init__(self, app: Any):
         self.app = app
@@ -50,6 +71,7 @@ class TabPoller:
         self.workspaces_ms = 0.0
         self.seen: dict[str, dict] = self._load_seen()
         self.asks: dict[str, tuple] = {}   # ref -> ((state, last, since_ms), ask or None, read at ms)
+        self.unstarted: frozenset = frozenset()   # of those read, the tabs the terminal has not started yet
         self.error: dict | None = None
         self.at_ms = 0
         self.polled_once = False
@@ -153,8 +175,12 @@ class TabPoller:
     def _ask_of(self, t: dict) -> dict | None:
         """The question read off a tab's screen, only while the tab still is in the state it was read in;
         called with self.lock held"""
+        return self.asks[t["ref"]][1] if self._asked(t) else None
+
+    def _asked(self, t: dict) -> bool:
+        """Whether what was read off a tab's screen still counts: the tab waits in the state it was read in"""
         held = self.asks.get(t["ref"])
-        return held[1] if held and held[0][0] == t["state"] and t["state"] in m.ATTENTION else None
+        return bool(held) and held[0][0] == t["state"] and t["state"] in m.ATTENTION
 
     def asks_now(self) -> dict:
         """{ref: question} of the tabs that ask one now (the return channel tells a question from a still tab)"""
@@ -188,6 +214,7 @@ class TabPoller:
                     "behind": None if is_control else ret.tab_behind(self.app.root, t, tasks.get(t["ref"])),
                     "since_ms": int(seen.get("since_ms", 0)), "long": None if is_control else m.long_state(t, self.seen, now),
                     "ask": None if is_control or ask is None else dict(ask, options=[dict(o) for o in ask["options"]]),
+                    "unstarted": t["ref"] in self.unstarted and self._asked(t),
                 })
             control = {"name": self.app.cfg.control, "ref": self.control} if self.app.cfg.control and self.control else None
             return {"at_ms": self.at_ms, "tabs": tabs, "error": dict(self.error) if self.error else None, "control": control,
@@ -292,6 +319,7 @@ class TabPoller:
             seen = {k: dict(v) for k, v in self.seen.items()}
             control = self.control
             held = dict(self.asks)
+            was_unstarted = self.unstarted
         # an idle tab is read too: a question that comes later brings it back
         candidates = [t for t in tabs if t["ref"] != control and m.waits(t, view)]
         if not candidates or "screen" not in app.driver_caps():
@@ -301,6 +329,7 @@ class TabPoller:
         keyed = [(t, (t["state"], t["last"], int(seen.get(t["ref"], {}).get("since_ms", 0)))) for t in candidates]
         keyed.sort(key=lambda x: (0 if x[0]["state"] == "needs-you" else 1, x[1][2]))
         kept: dict[str, tuple] = {}
+        unstarted: set[str] = set()
         reads = 0
         started = self.monotonic()
         for t, key in keyed:
@@ -314,10 +343,14 @@ class TabPoller:
                     kept[ref] = old          # an old question of the same state waits for the next poll
                 continue
             reads += 1
-            text, _digest, _err = app.tab_screen(ref)
-            ask = ak.question_of(text, t["state"], app.scrub) if text is not None else None
+            read = app.tab_read(ref)
+            if read.unstarted:
+                unstarted.add(ref)
+            ask = ak.question_of(read.text, t["state"], app.scrub) if read.text is not None else None
             kept[ref] = (key, ask, now)
         with self.lock:
+            # a tab whose last read is kept keeps what that read said
+            self.unstarted = frozenset(unstarted | {r for r in was_unstarted if r in kept and kept[r] is held.get(r)})
             self.asks = kept
 
     def _mark_idle(self, now: float) -> None:

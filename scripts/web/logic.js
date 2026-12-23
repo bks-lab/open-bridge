@@ -1303,6 +1303,7 @@ export function gaugeSection(items) {
  *  while it stays the same */
 export const SCREEN_POLL_MS = 1500
 export const SCREEN_POLL_MAX_MS = 5000
+export const SCREEN_UNSTARTED_MS = 10_000   // a tab the terminal has not started yet: nothing moves until it is opened there
 export const SCREEN_FAST_MS = 200       // the read while you type, for SCREEN_FAST_FOR_MS after the last key
 export const SCREEN_FAST_FOR_MS = 2500
 
@@ -1310,6 +1311,7 @@ export const SCREEN_FAST_FOR_MS = 2500
  *  screen (unchanged, or the same hash in full) keeps the held object, so the view does not render again,
  *  and waits half as long again before the next read; a change is taken and the pace is fast again */
 export function screenPoll(prev, data, delay = SCREEN_POLL_MS) {
+  if (data?.unstarted) return { screen: prev?.unstarted ? prev : data, delay: SCREEN_UNSTARTED_MS }
   const same = !!prev && (!!data?.unchanged || (!!prev.hash && data?.hash === prev.hash))
   if (!same) return { screen: data, delay: SCREEN_POLL_MS }
   return { screen: prev, delay: Math.min(SCREEN_POLL_MAX_MS, Math.round(delay * 1.5)) }
@@ -3007,6 +3009,11 @@ export function replyOptions(tab, s, t = TABLES.en) {
   const key = canTab(s, 'key')
   const send = canTab(s, 'send')
   const buttons = []
+  // a tab its terminal has not started yet takes no key and no words: the way to it is what helps
+  if (tab.unstarted && !tab.is_control) {
+    if (canTab(s, 'focus')) buttons.push({ id: 'open', verb: 'tab_jump', label: r.openTab, args: { tab_ref: tab.ref } })
+    return { buttons, textBox: false }
+  }
   const ask = tab.ask ?? null
   if (tab.state === 'needs-you') {
     const options = ask?.options ?? []

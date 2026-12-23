@@ -230,7 +230,7 @@ test('below level content the wording says it was not recorded', async () => {
   root.$$('.ev')[0].click()
   await settle()
   assert.ok(root.$('.ct-none').text().includes(a.events.notRecorded('steps').slice(0, 30)))
-  assert.ok(de.a2a.events.notRecorded('steps').startsWith('Wortlaut nicht aufgezeichnet (Level steps)'))
+  assert.ok(de.a2a.events.notRecorded('steps').startsWith('Wortlaut nicht aufgezeichnet (Stufe steps)'))
 })
 
 test('Raw JSON shows the journal lines and the content lines', async () => {

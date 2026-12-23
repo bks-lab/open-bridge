@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .sessions import NOISE_RE, claude_dir, event_ms, transcript_path
+from .tabs import screen_answer
 
 HISTORY_LINES = 5000        # what the terminal is asked for; workplace.py and the drivers let this many through
 HISTORY_TIMEOUT = 20
@@ -278,26 +279,24 @@ class TabHistory:
                 self.cache.popitem(last=False)
             return list(turns), dropped
 
-    def terminal_turns(self, ref: str) -> tuple[list[dict] | None, str]:
-        """(blocks, error) of a tab's scrollback through the terminal driver, kept for TERMINAL_CACHE_MS"""
+    def terminal_turns(self, ref: str) -> tuple[list[dict] | None, str, bool]:
+        """(blocks, error, unstarted) of a tab's scrollback through the terminal driver, kept for TERMINAL_CACHE_MS;
+        a tab the terminal has not started yet has no scrollback and nothing that failed (tabs.Screen)"""
         with self.screen_lock:
             now = self.app.clock()
             hit = self.screens.get(ref)
             if hit and 0 <= now - hit[0] < TERMINAL_CACHE_MS:
-                return hit[1], ""
+                return hit[1], "", False
             run = self.app.run(self.app.workplace("screen", ref, "--lines", str(HISTORY_LINES), "--json"), HISTORY_TIMEOUT)
-            try:
-                raw = json.loads(run.out).get("text") if run.ok else None
-            except (ValueError, AttributeError):
-                raw = None
-            if not isinstance(raw, str):
+            raw, unstarted = screen_answer(run)
+            if raw is None:
                 self.screens.pop(ref, None)
-                return None, (run.err or run.out or "the tab could not be read").strip()
+                return None, "" if unstarted else (run.err or run.out or "the tab could not be read").strip(), unstarted
             text = self.app.scrub("\n".join(line.rstrip() for line in raw.splitlines()).strip("\n")[-TERMINAL_MAX:])
             blocks = blocks_of(text)
             self.screens = {k: v for k, v in self.screens.items() if 0 <= now - v[0] < TERMINAL_CACHE_MS}
             self.screens[ref] = (now, blocks)
-            return blocks, ""
+            return blocks, "", False
 
     def read(self, ref: str, q: str = "", limit: int = ANSWER_TURNS, before: int | None = None) -> tuple[dict | None, str]:
         """(answer, error) for a tab: {source, sid, turns, total, matched, truncated}, from the transcript of its session,
@@ -306,7 +305,9 @@ class TabHistory:
         got = self.session_turns(path) if path else None
         if got:
             return {"source": "session", "sid": path.stem, **window(got[0], got[1], q, limit, before)}, ""
-        blocks, err = self.terminal_turns(ref)
+        blocks, err, unstarted = self.terminal_turns(ref)
+        if unstarted:
+            return {"source": "terminal", "unstarted": True, **window([], 0, q, limit, before)}, ""
         if blocks is None:
             return None, err
         return {"source": "terminal", **window(blocks, 0, q, limit, before)}, ""

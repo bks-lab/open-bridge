@@ -339,6 +339,30 @@ def test_waiting_tabs_carry_their_question_read_once_per_state(world):
     assert ask_of(world, "surface:13") is None and "surface:13" not in world.app.tabs.asks
 
 
+def test_a_waiting_tab_the_terminal_has_not_started_says_so_until_it_runs(world):
+    started = []
+
+    def answer(argv):
+        ref = argv[argv.index("screen") + 1]
+        return ok({"text": None, "state": "not-started"}) if ref == "surface:13" and not started else ok({"text": WAITING})
+    world.runner.handlers["workplace.screen"] = answer
+    world.app.asks_enabled = True
+    world.app.tabs.poll()
+
+    def tab(ref):
+        return next(t for t in world.app.tabs_state()["tabs"] if t["ref"] == ref)
+    assert tab("surface:13")["unstarted"] is True and tab("surface:13")["ask"] is None
+    assert [t["ref"] for t in world.app.tabs_state()["tabs"] if t["unstarted"]] == ["surface:13"]
+    # kept with the question: a poll in the same minute reads nothing and forgets nothing
+    world.clock.advance(2)
+    world.app.tabs.poll()
+    assert tab("surface:13")["unstarted"] is True
+    started.append(True)
+    world.clock.advance(61)
+    world.app.tabs.poll()
+    assert tab("surface:13")["unstarted"] is False and tab("surface:13")["ask"]["text"].endswith("changelog?")
+
+
 def test_question_reads_are_capped_per_poll_needs_you_first_and_skip_working_filed_and_control_tabs(world):
     status = [t for t in STATUS if t["ref"] in ("surface:3", "surface:8", "surface:11")]
     status += [{"name": f"w{i}", "workspace": "Ops", "ref": f"surface:{20 + i}", "ws_ref": "workspace:3",

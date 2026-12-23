@@ -50,6 +50,9 @@
 }
 .term .tabview-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: var(--text-sm); color: var(--ink); }
 .term .tabview-title::before { content: '❯_'; margin-right: 2px; color: var(--accent); text-shadow: var(--term-glow); }
+/* what stands in the place of a screen that is not there */
+.screen-note { white-space: normal; }
+.screen-note.is-unstarted { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .tabview-live.is-live { display: inline-flex; align-items: center; gap: 6px; }
 .tabview-live.is-live::before {
   content: ''; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--success); color: var(--success);
@@ -160,17 +163,23 @@
 .field.is-over { outline: 2px dashed var(--accent); outline-offset: -3px; }
 .field > .rooms-main { flex: 1; min-width: 0; height: auto; display: flex; flex-direction: column; }
 .field > .rooms-main > .tabview-body { flex: 1; min-height: 0; }
-.field .tabview-head { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-.field .tabview-title { flex: 0 1 auto; min-width: 40px; }
-.field .room-task, .field .room-from-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.field .room-head-acts { flex: none; margin-left: auto; }
+/* the head: the state keeps its width, the title and the links give way with an ellipsis, and where a field is too
+   narrow for its buttons they take a line of their own instead of running out of it */
+.field > .rooms-main > .tabview-head { flex-wrap: wrap; white-space: nowrap; }
+.field > .rooms-main > .tabview-head > .state-line { flex: none; }
+.field > .rooms-main .tabview-title { flex: 1 1 8em; max-width: max-content; min-width: 0; }
+.field .tabview-head > .room-task, .field .tabview-head > .room-from-link, .field > .rooms-main > .tabview-head > .tabview-live {
+  flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.field > .rooms-main > .tabview-head > .tabview-live { margin-left: 0; }
+.field > .rooms-main > .tabview-head > .room-head-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 @container (max-width: 760px) { .field .room-task, .field .room-from-link, .field .tabview-live, .field-wsname { display: none; } }
 .field-grip { flex: none; color: var(--on-surface-faint); cursor: grab; letter-spacing: -2px; }
 .field-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
 
-.field-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.field-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
 .field-ws { flex: none; padding: 3px 10px 3px 6px; margin-right: 4px; border-right: 1px solid var(--border); font-weight: 600; color: var(--ink); }
-.field-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow: hidden; }
+.field-tabs { flex: 1 1 120px; min-width: 0; display: flex; gap: 2px; overflow: hidden; }
 .field-tab { flex: 0 1 auto; min-width: 60px; max-width: 230px; display: flex; align-items: center; gap: 7px; padding: 5px 9px; border: 0; border-radius: var(--radius-md); background: none; color: var(--on-surface-muted); font: inherit; cursor: pointer; }
 .field-tab > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field-tab:hover { background: var(--surface-muted); }

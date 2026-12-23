@@ -427,6 +427,16 @@ def test_the_terminal_is_read_again_only_after_a_moment(world):
     assert get(world, "ref=surface:11")[1]["total"] == 2 and len(world.runner.of("workplace.screen")) == 2
 
 
+def test_a_tab_the_terminal_has_not_started_has_an_empty_history_and_no_error(world):
+    world.runner.handlers["workplace.screen"] = lambda argv: ok({"text": None, "state": "not-started"})
+    status, data = get(world, "ref=surface:11")
+    assert status == 200 and data["unstarted"] is True and data["source"] == "terminal"
+    assert (data["turns"], data["total"], data["matched"], data["truncated"]) == ([], 0, 0, False)
+    world.runner.handlers["workplace.screen"] = lambda argv: ok({"text": "$ one\n"})
+    data = get(world, "ref=surface:11")[1]                               # not kept: it runs now
+    assert data["total"] == 1 and "unstarted" not in data
+
+
 def test_a_terminal_that_cannot_be_read_is_unreadable_and_says_so_without_the_key(world):
     world.runner.handlers["workplace.screen"] = lambda argv: fail(f"driver {world.app.token} failed")
     status, data = get(world, "ref=surface:11")

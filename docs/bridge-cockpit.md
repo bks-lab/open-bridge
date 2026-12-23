@@ -2120,7 +2120,15 @@ without the text when nothing moved; it keeps one read per tab for a second, so
 several pages on one tab share one driver call. What you typed is
 marked, the end stays in view unless you scrolled up, and below it stand Yes, No, Go
 on as the tab's state allows and a box that sends a message to it (Enter
-sends, Shift+Enter a new line). Escape or a click outside closes it.
+sends, Shift+Enter a new line). Escape or a click outside closes it. A tab its
+terminal has not started yet (some start a tab only when it is first shown, so
+after a restart most are) has no screen: the driver says so as a state
+([workplace.md](workplace.md)), the route answers 200 with `unstarted: true`,
+the tab carries `unstarted` in the state, and the page shows "Not started since
+the terminal was restarted" with "Open tab" in place of the screen and offers
+nothing that would type into it. It asks again every 10 s, so the tab goes on by
+itself once it runs. Any other failed read stays a 502 `unreadable`, its reason in
+the screen's place.
 
 **A tab's history.** The screen of a tab is only what the terminal shows now;
 `GET /api/tab-history?ref=...` (read only) answers with the whole conversation,

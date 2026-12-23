@@ -884,6 +884,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_aria.test.mjs",
     "scripts/tests/bridge_cockpit_draft_cards.test.mjs",
     "scripts/tests/bridge_cockpit_a2a_traffic.test.mjs",
+    "scripts/tests/bridge_cockpit_walkthrough.test.mjs",   # a tab not started yet, one language per page, no false "none"
     "scripts/tests/bridge_cockpit_rounds.test.mjs",
     "scripts/tests/bridge_cockpit_data_rooms.test.mjs",
     "scripts/tests/bridge_cockpit_costs.test.mjs",

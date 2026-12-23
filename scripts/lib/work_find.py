@@ -57,7 +57,9 @@ history; both, and `history`, take a range of days.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -310,17 +312,28 @@ def _front_lines(text: str, cap: int = FRONT_MAX) -> tuple[list[str], int, int] 
     return None if end is None else (lines, i, end)
 
 
+#: libyaml where PyYAML was built with it, several times faster than the pure Python loader and as safe
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+@functools.lru_cache(maxsize=4096)
+def _parsed(block: str) -> dict:
+    """The mapping a front matter's lines hold, {} for anything else. Kept by its text: a record asks for it as fields,
+    as title and as its stream's area, and the next request for the same hundreds of files"""
+    try:
+        front = yaml.load(block, Loader=_YAML_LOADER)  # noqa: S506 - a safe loader
+    except (yaml.YAMLError, ValueError):               # ValueError: a date that is none, such as 2026-02-31
+        return {}
+    return front if isinstance(front, dict) else {}
+
+
 def front_from(text: str | None) -> dict:
     """The front matter of a STATUS.md's text, {} when there is none or it does not parse"""
     at = _front_lines(text or "")
     if at is None:
         return {}
     lines, i, end = at
-    try:
-        front = yaml.safe_load("\n".join(lines[i + 1:end]))
-    except yaml.YAMLError:
-        return {}
-    return front if isinstance(front, dict) else {}
+    return copy.deepcopy(_parsed("\n".join(lines[i + 1:end])))
 
 
 def kind_from(text: str | None, kind: str) -> str | None:
@@ -349,12 +362,9 @@ def title_from(text: str | None, slug: str) -> str:
     if start is not None and all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines[:start]):
         end = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "---"), None)
         if end is not None:
-            try:
-                front = yaml.safe_load("\n".join(lines[start + 1:end]))
-            except yaml.YAMLError:
-                front = None
-            if isinstance(front, dict) and isinstance(front.get("headline"), str) and front["headline"].strip():
-                return " ".join(front["headline"].split())[:300]
+            headline = _parsed("\n".join(lines[start + 1:end])).get("headline")
+            if isinstance(headline, str) and headline.strip():
+                return " ".join(headline.split())[:300]
             body = "\n".join(lines[end + 1:])
     for ln in body.splitlines():
         if ln.startswith("# "):

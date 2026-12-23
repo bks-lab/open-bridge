@@ -7,6 +7,7 @@
  */
 .a2t .num, .a2t .tnum { font-variant-numeric: tabular-nums; }
 .a2t .icon { display: block; }
+.a2t .page-head { flex-wrap: wrap; }
 .a2t .a2-views { margin-left: auto; }
 .a2t .a2-views .pbadge { margin-left: 4px; }
 .a2t .st { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 5px; min-height: 20px; border-radius: var(--radius-full); font-size: 12px; line-height: 1.3; white-space: nowrap;
@@ -312,4 +313,5 @@
 .a2t .nowrap { white-space: nowrap; }
 .a2t .xr:focus-visible, .a2t .nd:focus-visible, .a2t .ev:focus-visible, .a2t .lr:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
 .a2t .nd .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.a2t .a2a-peer .label-caps { margin: 0; }
 .a2t .a2a-peer select { min-width: 180px; }
