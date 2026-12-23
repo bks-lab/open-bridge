@@ -61,7 +61,7 @@ what the slice exists to stop:
    read the bodies it marks `eager`. For the rest the index carries a summary
    and a trigger vocabulary; read that body when its vocabulary comes up. The
    index is computed at the moment of use, so it is never stale
-6. Check CORE updates: `git log HEAD..main --oneline` — offer merge if new
+6. Check CORE updates: `git log HEAD..upstream/main --oneline` — offer merge if new
 7. On "continue", "morning", "status": show summary, don't ask questions.
    When `bridge-config.yaml` `purpose.statement` is non-empty, **lead the
    summary with** `This Bridge is for {statement}.` so the session opens
@@ -95,7 +95,8 @@ maturity.
 
 Before committing, verify paths match the branch:
 
-**On `user/{name}` branch:** all paths allowed.
+**On `user/{name}` branch:** all paths allowed; a CORE change is then promoted
+([`core-fix-workflow.md`](core-fix-workflow.md)).
 
 **On `main` (or preparing `/promote`) — Scope-Routing:**
 
@@ -245,8 +246,7 @@ overlay = `development`). The landing step then forks on what the default
 actually is:
 
 - **Default is a personal user branch** (e.g. your own Bridge instance = `user/<name>`):
-  commit + push there directly, no gate. This is the normal Feature-/USER-branch
-  push that is already allowed (see `auto-end-of-work-cycle` below).
+  commit + push there directly, no gate (see the cycle below).
 - **Default is a SHARED branch** (`main` / `development` on the upstreams):
   drive the PR toward merge, but the merge itself stays **announced and GATED** —
   never merge or push to `main` / `development` without explicit OK. This
@@ -258,8 +258,7 @@ After an **approved** merge: sync local clones to the default
 (`git checkout <default> && git pull`) and delete stale feature branches.
 
 **Auto-end-of-work cycle** (normal Feature-/UAT-work): when a unit is done
-and verified, run the cycle yourself without being asked — deploy/restart
-the affected service and verify it runs, document (STATUS.md +
+and verified, run the cycle yourself without being asked: document (STATUS.md +
 `work/log.md` + relevant repo docs), commit + push the whole `work/` folder
 plus your own files to the Feature-/USER-branch **only when `origin` is a
 private repo you own; never push a `user/*` branch to a public/upstream
@@ -271,7 +270,7 @@ briefly (commit hashes + service state).
 **no push of a `user/*` branch (or USER content) to a PUBLIC/upstream origin** —
 gate on origin *visibility*, not just the branch name (a `user/*` push is not a
 `main` push but is the worse leak; resolve `gh repo view --json visibility` and see
-[`push-guard.md`](push-guard.md)); no merge, no real Prod deploy, no outward-facing
+[`push-guard.md`](push-guard.md)); no merge, no deploy, no outward-facing
 action (live number, `dry_run=false`, secret rotation) without explicit OK.
 
 **Maestro exception:** a real Maestro mission (P3+) overrides the auto-commit —

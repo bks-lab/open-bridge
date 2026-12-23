@@ -50,7 +50,9 @@ Read the referenced file ONLY when triggered.
 
 - Current branch must be `user/*`. Refuses on `development` / `main`.
 - `bridge-config.yaml.upstreams[]` defines BOTH upstreams.
-- `git remote` has `origin` (your fork) + `upstream` (typically `<your-org>/<your-bridge>`).
+- `git remote` has `origin` (your private Bridge). `upstream`, where it exists, is
+  open-bridge. The overlay needs no remote: every target is fetched by URL into
+  `{name}/{branch}`, both from `upstreams[]`.
 - For open-bridge sync: `gh` CLI authenticated with cross-fork PR rights.
 - The org overlay must be a **normal-layout** repo. An overlay that carries
   `overlay.manifest.yaml` is a flat mirror read only below its
