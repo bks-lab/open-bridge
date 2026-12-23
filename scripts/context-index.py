@@ -17,6 +17,8 @@ Mechanics and the reasoning behind them: `scripts/lib/context_index.py`.
 Contract: `scripts/tests/test_context_index.py`.
 """
 
+from __future__ import annotations
+
 import argparse
 import importlib.util
 import sys
