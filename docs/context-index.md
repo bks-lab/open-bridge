@@ -1,7 +1,7 @@
 ---
 summary: A table of contents for a large declared source, and one block on demand — the progressive disclosure skills always had, applied to registries and config maps.
 type: reference
-last_updated: 2026-10-24
+last_updated: 2026-12-23
 related:
   - AGENTS.md
   - rules/operations.md
@@ -87,7 +87,7 @@ python3 scripts/context-index.py --check                         # the guards, C
 python3 scripts/context-index.py --registries   # every registry: ecosystem.yaml, then each ecosystem.<name>.yaml
 ```
 
-Phase 1 (`rules/operations.md`) runs the `--registries` form. The rest is on
+Phase 1 (`AGENTS.md` § Session Start Detection) runs the `--registries` form. The rest is on
 demand, and `--get` stays per file: each card names the file its bodies live in.
 
 ### Registries

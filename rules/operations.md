@@ -16,6 +16,8 @@ skip this phase — not even for generic greetings.
 
 ### Phase 1 — Work-system load
 
+The commands stand in `AGENTS.md` § Session Start Detection; this is what they mean.
+
 Only runs when Phase 0 returns NORMAL **and** `work.enabled: true` in the
 session slice of bridge-config.yaml. Read that slice with
 `python3 scripts/bridge-config.py --session`, which emits the six blocks the

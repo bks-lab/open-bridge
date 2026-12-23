@@ -50,7 +50,7 @@ searches again.
 
 | Question | Where |
 |---|---|
-| What does a session check before it answers the first message? | [`rules/session-start.md`](../rules/session-start.md) |
+| What does a session check before it answers the first message? | [`AGENTS.md`](../AGENTS.md#session-start-detection-automatic); special states: [`rules/session-start.md`](../rules/session-start.md) |
 | Do I have to ask before I start changing things? | [`AGENTS.md`](../AGENTS.md#consult-before-write), [`rules/task-management-workflow.md`](../rules/task-management-workflow.md#intent-classification) |
 | Which working rules does a repository have before I write to it (issues, PRs, labels, commits)? | [`rules/operations.md`](../rules/operations.md#context-switching), then `python3 scripts/repo-rules.py <path or owner/repo>` |
 | What must I read before I create a new file? | [`rules/file-creation.md`](../rules/file-creation.md#pre-write-checklist) |

@@ -10,6 +10,9 @@ session.** It runs regardless of message content — generic greetings ("hi",
 everything else. Checking state is not optional. Do not answer first and
 check later.
 
+`AGENTS.md` § Session Start Detection carries the check itself, its state table and the
+Phase 1 commands. Read this file when the state is anything but NORMAL or CORE DEV MODE.
+
 ## Why this rule exists
 
 The Bridge uses a CORE/USER split: the repo's **default branch** holds

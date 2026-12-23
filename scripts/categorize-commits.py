@@ -942,6 +942,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/check-kernel.py",
     "scripts/migrate-docs-tier.py",
     "scripts/tests/test_check_kernel.py",
+    "scripts/tests/test_context_budget_ratchet.py",
     "scripts/tests/test_docs_tier.py",
     "scripts/tests/test_migrate_docs_tier.py",
     # Registered 2026-11-05 with kernel/families.yaml and the manifest's

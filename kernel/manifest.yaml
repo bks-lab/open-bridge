@@ -153,20 +153,7 @@ entries:
     optional: true
 
   # ------------------------------------------------- Phase 0 and Phase 1
-  - path: rules/session-start.md
-    tier: core
-    role: the Phase 0 gate
-    read: start
-    via: [AGENTS.md]
-    reaches: [session]
 
-  - path: rules/operations.md
-    tier: core
-    role: the Phase 1 sequence
-    read: start
-    via: [AGENTS.md]
-    reaches: [session]
-    note: Read when work.enabled is true.
 
   - command: "python3 scripts/bridge-config.py --session"
     tier: user
@@ -189,7 +176,7 @@ entries:
     tier: org
     role: an org's registry fragment, read as a card
     read: start
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
     optional: true
     note: ecosystem.example.yaml is the CORE template onboarding copies; no session reads it.
@@ -198,7 +185,7 @@ entries:
     tier: personal
     role: the personal registry fragment, read as a card
     read: start
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
     optional: true
 
@@ -206,7 +193,7 @@ entries:
     tier: personal
     role: the legacy name of ecosystem.personal.yaml
     read: start
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
     optional: true
 
@@ -214,7 +201,7 @@ entries:
     tier: user
     role: the sibling-Bridge card, the block --registries ends with
     read: command
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
 
   - command: "python3 scripts/standing-orders.py --index"
@@ -235,7 +222,7 @@ entries:
     tier: user
     role: the bodies of the instance's own orders marked load eager
     read: start
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
     optional: true
 
@@ -243,7 +230,7 @@ entries:
     tier: user
     role: where the memory index lives
     read: command
-    via: [rules/operations.md]
+    via: [AGENTS.md]
     reaches: [session]
 
   - command: "python3 scripts/worklog.py --recent 3"

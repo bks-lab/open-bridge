@@ -3,8 +3,9 @@ name: document-work
 scope: always
 enforcement: hook-warned
 applies_to: []   # empty = every dispatched sub-agent
-load: eager   # fires without its own vocabulary: work gets logged unasked, or not at all
-fires_unprompted: true   # --check refuses on-trigger for this order
+load: on-trigger
+summary: The long form of AGENTS.md § Logging, with what to write in a row and the violations.
+triggers: ["log format", "work log rules", "retired row format"]
 ---
 # Document All Work
 
