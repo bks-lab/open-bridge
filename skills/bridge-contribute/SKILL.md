@@ -72,6 +72,6 @@ first-time community contributions. Full comparison table:
 ## See also
 
 - `bridge-promote` — commit-level scope-routed promote to upstreams
-- `rules/contribute-advisor.md` — proactive "this looks upstream-worthy" nudges
+- `rules/core-fix-workflow.md` § When to suggest contributing: the "this looks upstream-worthy" nudge
 - `rules/promote-safety.md` — the content-scan rules this skill enforces
 - `CONTRIBUTING.md` — repo-side contribution policy (DCO, licenses)

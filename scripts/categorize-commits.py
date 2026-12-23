@@ -297,7 +297,6 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/extract-bridge-state.py",
     "scripts/extract-frontmatter.py",
     "scripts/gen-board.py",
-    "scripts/generate-bridge.py",
     "scripts/hooks/pre-commit",
     "scripts/hooks/pre-push",
     "scripts/inbox-approve.py",
@@ -373,7 +372,6 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/validate-ecosystem.py",
     "scripts/validate-skill-scope.py",
     "scripts/validate-status.py",
-    "scripts/verify-constellation-links.py",
     "scripts/workspace.py",
     "scripts/workspace_registry.py",
     # Local-only, each VERIFIED generic against promote.content_blocklist:
