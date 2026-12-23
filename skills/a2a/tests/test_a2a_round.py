@@ -25,6 +25,7 @@ SKILL = Path(__file__).resolve().parents[1]
 REPO = SKILL.parents[1]
 sys.path.insert(0, str(SKILL / "scripts"))
 
+import a2a  # noqa: E402
 import a2a_directory as ad  # noqa: E402
 import a2a_journal as aj  # noqa: E402
 import a2a_round as ar  # noqa: E402
@@ -210,7 +211,7 @@ def test_sending_is_flushed_to_the_disk_before_the_client_starts(root, clock, sy
     ro.directory.build()
     synced.clear()
     ro.ask(RID, [A], "q")
-    assert seen == [2]          # the new file, then `sending`
+    assert seen == [3]          # the new file, its id, then `sending`
 
 
 def test_a_dry_run_writes_and_sends_nothing(root, clock):
@@ -268,6 +269,13 @@ def test_an_instance_without_an_address_is_refused(root, clock):
     assert e.value.code == "no_address"
 
 
+def test_ended_rounds_do_not_block_the_next_one(root, clock, monkeypatch):
+    monkeypatch.setattr(ar, "MAX_OPEN", 2)
+    ro = rounds(root, clock, Client(ask=task("completed", "x")))
+    for i in range(4):
+        assert ro.ask(f"r-{i:016x}", [A], "q")["created"]
+
+
 def test_fifty_open_rounds_are_enough(root, clock, monkeypatch):
     monkeypatch.setattr(ar, "MAX_OPEN", 2)
     ro = rounds(root, clock)
@@ -322,6 +330,13 @@ def journal_events(root, *events, peer="peer-a"):
     ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "timeout"})], "unclear"),
     ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "ssl_eof"})], "unclear"),
     ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "http_504"})], "unclear"),
+    ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "http_303"})], "unclear"),
+    ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "http_408"})], "unclear"),
+    ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "rpc_-32603"})], "unclear"),
+    ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "rpc_-32000"})], "unclear"),
+    ([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": "rpc_None"})], "unclear"),
+    *[([("prepared", {"message_id": "m1"}), ("send_failed", {"message_id": "m1", "error": f"rpc_{c}"})], "failed")
+      for c in (-32600, -32601, -32602, -32700)],
     ([("send_failed", {"ref": "card-1", "stage": "card", "error": "timeout"})], "failed"),
     # shed as busy, asked again by the client, and that second message has no outcome
     ([("prepared", {"message_id": "m1"}), ("accepted", {"message_id": "m1", "task_id": "t-8", "state": "failed"}),
@@ -381,6 +396,107 @@ def test_a_recipient_the_crash_left_in_the_queue_is_not_sent_later(root, clock):
 def test_an_unknown_outcome_is_unclear_never_failed(root, clock, answer, status, klass):
     r = rec(rounds(root, clock, Client(ask=answer)).ask(RID, [A], "q"))
     assert (r["status"], r["error"]["class"]) == (status, klass)
+
+
+def test_a_late_journal_line_replaces_unclear(root, clock):
+    with pytest.raises(Crash):
+        rounds(root, clock, Client(ask=Crash())).ask(RID, [A], "q")
+    journal_events(root, ("prepared", {"message_id": "m1"}))
+    clock.skip(seconds=ar.SETTLE_AFTER_S)
+    ro = rounds(root, clock, Client(get=task("completed", "here", task_id="t-9")))
+    first = rec(ro.show(RID))
+    assert first["status"] == "unclear"
+    ro.read(RID)
+    clock.skip(minutes=1)
+    assert rec(ro.show(RID))["read_at"] and rec(ro.show(RID))["ended_at"] == first["ended_at"]     # nothing new, nothing moves
+    journal_events(root, ("accepted", {"message_id": "m1", "task_id": "t-9", "state": "working"}))
+    clock.skip(hours=1)
+    assert ro.poll()["changed"] == [RID]
+    assert rec(ro.show(RID))["answer"]["text"] == "here"
+
+
+def test_a_send_is_not_settled_while_the_client_may_still_ask_a_busy_peer_again():
+    longest = a2a.CARD_TIMEOUT_S + (a2a.BUSY_RETRIES + 1) * a2a.SEND_TIMEOUT_S + a2a.BUSY_RETRIES * a2a.BUSY_MAX_WAIT_S
+    assert ar.SETTLE_AFTER_S > longest
+
+
+@pytest.mark.parametrize("breaks,code", [("unlink", "gone"), ("cut", "unreadable")])
+def test_a_round_file_lost_while_sending_is_no_refusal_and_never_sends_again(root, clock, monkeypatch, capsys, breaks, code):
+    def lose(argv):
+        path_of(root).unlink() if breaks == "unlink" else path_of(root).write_text("{")
+        return task("submitted")
+
+    client = Client(ask=lose)
+    monkeypatch.setattr(ar.a2a, "repo_root", lambda: root)
+    make = ar.Rounds
+    monkeypatch.setattr(ar, "Rounds", lambda r: make(r, now=clock, run=client))
+    for args in (["ask", "--id", RID, "--to", A, "--", "q"], ["ask", "--id", RID, "--to", A, "--", "q"], ["show", RID],
+                 ["poll", RID]):
+        assert ar.main(args) == 1, args
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == code, args
+    assert client.sent == ["peer-a"]
+
+
+def test_a_round_that_vanished_with_its_folder_is_not_sent_again(root, clock):
+    client = Client()
+    rounds(root, clock, client).ask(RID, [A], "q")
+    folder = path_of(root).parent
+    for f in list(folder.iterdir()):
+        f.unlink()
+    folder.rmdir()
+    with pytest.raises(ar.Lost) as e:
+        rounds(root, clock, client).ask(RID, [A], "q")
+    assert e.value.code == "gone" and client.sent == ["peer-a"]
+
+
+@pytest.mark.parametrize("step", ["_create", "_remember"])
+def test_a_round_that_could_not_be_written_leaves_nothing_behind(root, clock, monkeypatch, step):
+    client = Client()
+    with monkeypatch.context() as m:
+        def full(fd):
+            raise OSError(28, "No space left on device")
+        m.setattr(os, "fsync", full)
+        if step == "_remember":
+            real = ar.Rounds._create
+
+            def create(self, round_):
+                m.setattr(os, "fsync", lambda fd: None)
+                real(self, round_)
+                m.setattr(os, "fsync", full)
+            m.setattr(ar.Rounds, "_create", create)
+        ro = rounds(root, clock, client)
+        ro.directory.build = lambda *a, **k: {"entries": [{"key": A, "name": "peer-a", "can_ask": True, "routes": [
+            {"key": A, "via": "relay", "environment": "prod"}]}]}
+        with pytest.raises(OSError):
+            ro.ask(RID, [A], "q")
+    assert client.sent == [] and not path_of(root).exists()
+    assert rounds(root, clock, client).ask(RID, [A], "q")["created"] is True
+
+
+def test_without_fcntl_the_threads_still_wait_for_each_other(root, clock, monkeypatch):
+    held = threading.Lock()
+
+    class Msvcrt:
+        LK_NBLCK, LK_UNLCK = 1, 2
+
+        @staticmethod
+        def locking(fd, mode, size):
+            if mode == 2:
+                held.release()
+            elif not held.acquire(blocking=False):
+                raise OSError(13, "locked")
+
+    monkeypatch.setattr(ad, "fcntl", None)
+    monkeypatch.setattr(ad, "msvcrt", Msvcrt)
+    keys = [f"relay/peer-{x}" for x in "abcdefgh"]
+    for i in range(5):
+        out = rounds(root, clock).ask(f"r-{i:016x}", keys, "q")
+        assert {r["status"] for r in out["round"]["recipients"]} == {"sent"}
+    monkeypatch.setattr(ad, "msvcrt", None)
+    client = Client()
+    with pytest.raises(ar.Refused) as e:
+        rounds(root, clock, client).ask(RID, keys, "q")
+    assert e.value.code == "no_lock" and client.sent == []
 
 
 def test_a_late_result_replaces_unclear(root, clock):
@@ -519,12 +635,14 @@ def test_foreign_text_is_cut_cleaned_and_labelled(root, clock):
     assert len(note["text"]) == 500 and note["untrusted"] is True
 
 
-@pytest.mark.parametrize("bad", ["--json", "", None, 7, "a b", "x" * 200, "t\n", "../x"])
+@pytest.mark.parametrize("bad", ["--json", "", None, 7, "a b", "x" * 200, "t\n", "../x", "urn/task+1="])
 def test_an_id_that_could_be_an_option_is_never_passed_on(root, clock, bad):
-    client = Client(ask=task("working", task_id=bad, context_id=bad))
+    client = Client(ask={"peer-a": task("working", task_id=bad, context_id=bad), "peer-b": task("odd", task_id=bad)})
     ro = rounds(root, clock, client)
-    r = rec(ro.ask(RID, [A], "q"))
-    assert (r["status"], r["error"]["class"], r["task_id"], r["context_id"]) == ("unclear", "no_task_id", None, None)
+    out = ro.ask(RID, [A, B], "q")
+    r = rec(out)
+    assert (r["status"], r["error"]["class"], r["task_id"], r["context_id"]) == ("in_progress", "no_task_id", None, None)
+    assert r["next_poll_at"] is None and rec(out, B)["status"] == "unclear"
     clock.skip(hours=1)
     ro.poll(now=True)
     assert client.read == []
@@ -619,6 +737,10 @@ def test_a_closed_round_is_not_read_and_goes_after_90_days(root, clock):
     clock.skip(days=2)
     ro.poll()
     assert not path_of(root).exists() and path_of(root, RID2).exists()
+    sent = len(client.sent)
+    with pytest.raises(ar.Lost):
+        ro.ask(RID, [A], "q")              # cleaned up is not forgotten
+    assert len(client.sent) == sent
 
 
 def test_closing_keeps_what_was_not_sent_yet_from_going_out(root, clock):
@@ -663,12 +785,15 @@ def test_a_changed_file_cannot_name_a_program_or_leave_the_folder(root, clock):
     ro.ask(RID, [A], "q")
     data = json.loads(path_of(root).read_text("utf-8"))
     for change in ({"id": RID2}, {"v": 2}, {"recipients": "x"}, {"recipients": [{"key": "../../x", "status": "sent"}]},
-                   {"recipients": [{**data["recipients"][0], "next_poll_at": 7}]}):
+                   {"recipients": [{**data["recipients"][0], "next_poll_at": 7}]},
+                   {"recipients": [{**data["recipients"][0], "note": "x"}]},
+                   {"recipients": [{**data["recipients"][0], "answer": {"text": 7}}]}):
         path_of(root).write_text(json.dumps({**data, **change}))
         assert ro.list()["unreadable"] == [RID]
-        with pytest.raises(ar.Refused) as e:
-            ro.show(RID)
-        assert e.value.code == "unreadable"
+        for look in (ro.show, ro.close, lambda rid: ro.ask(rid, [A], "q")):
+            with pytest.raises(ar.Lost) as e:
+                look(RID)
+            assert e.value.code == "unreadable"
 
 
 # --------------------------------------------------------- the command, real processes
@@ -761,6 +886,15 @@ def test_a_disk_that_takes_no_file_is_no_silent_refusal(real):
     assert code == 1 and out["error"]["code"] == "storage" and calls(real, "ask") == 0
 
 
+def test_a_terminal_without_utf8_still_gets_the_json(real):
+    (real / CLIENT).write_text(FAKE.replace('"held"', '"a \\u2192 b"').replace("json.dumps({\"state\"", "json.dumps(ensure_ascii=False, obj={\"state\""))
+    env = {**os.environ, "PYTHONIOENCODING": "ascii"}
+    p = subprocess.run(["bash", str(SKILL / "a2a.sh"), "round", "ask", "--id", RID, "--to", A, "--", "q"], cwd=real, env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+    assert rec(json.loads(p.stdout))["note"]["text"] == "a \u2192 b"
+
+
 def test_the_command_exits_1_for_an_unclear_recipient(real):
     (real / CLIENT).write_text(FAKE.replace('print(json.dumps({"state"', 'sys.exit("broke")\nprint(json.dumps({"state"'))
     code, out, _ = out_of(cli(real, "ask", "--id", RID, "--to", A, "--", "q"))
@@ -827,6 +961,39 @@ def test_the_real_client_sends_reads_and_leaves_its_trace(root, clock, monkeypat
     # nobody listens any more: the journal proves that the second question never left
     r = rec(ro.ask(RID2, ["direct/near"], "still there?"), "direct/near")
     assert r["status"] == "failed" and r["error"]["class"] == "connection_refused"
+
+
+def test_a_post_does_not_follow_a_redirect_to_a_dead_place(root, clock, monkeypatch):
+    monkeypatch.delenv("A2A_JOURNAL_DIR", raising=False)
+    monkeypatch.delenv("A2A_JOURNAL_LEVEL", raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    got = []
+
+    class Moved(Agent):
+        def do_POST(self):
+            got.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(303)
+            self.send_header("Location", "http://127.0.0.1:1/result")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = HTTPServer(("127.0.0.1", 0), Moved)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    peers = root / "infra/a2a-peers"
+    peers.mkdir(parents=True)
+    url = f"http://127.0.0.1:{server.server_port}/.well-known/agent-card.json"
+    (peers / "near.yaml").write_text(yaml.safe_dump({"name": "near", "card_url": url}))
+    (peers / "broken.yaml").write_text("name: another\n")          # takes out only itself, in a2a.py too
+
+    def run(argv, timeout, cwd):
+        return ad.run_client(argv, timeout, cwd) if "a2a.py" in argv[1] else ad.Run('{"peers": []}', "", 0)
+
+    try:
+        r = rec(ar.Rounds(root, now=clock, run=run).ask(RID, ["direct/near"], "q"), "direct/near")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(got) == 1 and r["status"] == "unclear" and "303" in r["error"]["text"]
 
 
 def test_the_limit_of_the_question_is_the_runtimes_own():

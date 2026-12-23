@@ -13,12 +13,13 @@ Commands, always JSON on stdout (``--json`` is accepted and changes nothing)::
     a2a_round.py close ID                                     stop reading; goes after 90 days
 
 Exit codes: 0 done; 1 a recipient of this call failed or is unclear, the JSON is still printed;
-2 refused, nothing was sent: ``{"error": {"code", "message"}}``. With 1 and the error code
-``storage`` the round could not be written; look at it before asking again.
+2 refused, nothing was sent: ``{"error": {"code", "message"}}``. The same shape with exit 1 and
+``storage``, ``gone`` or ``unreadable`` means that the question may be out: do not ask again.
 
 One file per round, ``.bridge/a2a-rounds/<id>.json`` (0600, folder 0700). A question goes out at
-most once: the file is created exclusively before anything is sent, ``sending`` is on the disk
-before the client starts, and nothing here ever sends again. When the outcome cannot be known the
+most once: the file is created exclusively and its id noted in ``.bridge/a2a-rounds.ids`` before
+anything is sent, ``sending`` is on the disk before the client starts, and nothing here ever sends
+again, not even when the file of the round is gone. When the outcome cannot be known the
 recipient is ``unclear``, not failed and not retried.
 
 The status of a recipient follows the A2A state alone. Whatever the other side writes is kept as
@@ -45,13 +46,18 @@ import a2a_journal as aj
 from a2a_directory import age_s, clean, iso
 
 FOLDER = ad.STATE_DIR / "a2a-rounds"
+IDS_FILE = ad.STATE_DIR / "a2a-rounds.ids"      # every id ever used, one per line; beside the folder, never cleaned up
 MAX_RECIPIENTS = 10
 TEXT_MAX = 4000              # the agent runtime's default maximum (agents/_runtime, max_input_chars)
 ANSWER_MAX, NOTE_MAX = 20000, 500
-MAX_OPEN = 50
+MAX_OPEN = 50                # rounds with a recipient that is still open
 WORKERS = 4
 SEND_TIMEOUT_S, READ_TIMEOUT_S = 120, 60
-SETTLE_AFTER_S = 240         # longer than a client left behind by a killed caller can still need (card 20 s, send 200 s)
+# Longer than a2a.py can still be at work after its caller was killed: the card, every send to a busy
+# peer, the waits in between, and half a minute to start and to resolve a token.
+SETTLE_AFTER_S = int(a2a.CARD_TIMEOUT_S + (a2a.BUSY_RETRIES + 1) * a2a.SEND_TIMEOUT_S
+                     + a2a.BUSY_RETRIES * a2a.BUSY_MAX_WAIT_S + 30)
+LATE_LINE_S = 86400          # how long after a send a journal line may still correct an unclear one
 QUEUE_MAX_S = 600            # longer than ten recipients can wait for their turn
 MAX_READS = 20               # per poll call; the rest stays due for the next one
 LOOK_AGAIN_S = 5             # two "look now" within this time are one
@@ -66,6 +72,7 @@ STATUS_OF = {"submitted": "sent", "working": "in_progress", "input_required": "n
              "completed": "answered", "rejected": "declined", "canceled": "canceled", "failed": "failed"}
 ENDED = ("answered", "declined", "canceled", "failed", "unclear")
 OPEN = ("sent", "in_progress", "needs_you")
+PENDING = ("queued", "sending", *OPEN)
 STATUSES = ("queued", "sending", *OPEN, *ENDED, "stopped")
 FIELDS = ("key", "name", "via", "environment", "status", "state", "task_id", "context_id", "sent_at", "in_progress_at",
           "ended_at", "read_at", "answer", "note", "error", "polls", "polled_at", "next_poll_at")
@@ -80,6 +87,14 @@ class Refused(Exception):
         self.code = code
 
 
+class Lost(Exception):
+    """The file of a round that exists or existed cannot be used. No refusal: its question may be out."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 def wait_s(age: float, polls: int) -> float:
     """Seconds until the next read: 15 s doubling to 10 min in the first hour, 30 min on day one, then 2 h."""
     if age < 3600:
@@ -88,9 +103,12 @@ def wait_s(age: float, polls: int) -> float:
 
 
 def surely_not_received(error: Any) -> bool:
-    """Does this journal error class prove that the peer took no question? A broken line does not."""
+    """Does this journal error class prove that the peer took no question? A broken line does not, nor
+    does an error of the peer's own (-32603, -32000 and below): it can come after it took the question."""
     error = str(error or "")
-    return error in ("dns", "connection_refused", "refused") or error.startswith(("http_4", "rpc_"))
+    if error in ("dns", "connection_refused", "refused", "rpc_-32700", "rpc_-32600", "rpc_-32601", "rpc_-32602"):
+        return True
+    return error.startswith("http_4") and error != "http_408"
 
 
 def exit_code_of(round_: dict) -> int:
@@ -122,14 +140,16 @@ class Rounds:
         return self.folder / f"{rid}.json"
 
     def _load(self, rid: str) -> dict | None:
-        """One round, None when there is none. A file that is no round of ours is refused, not repaired."""
+        """One round, None when there never was one. A file that is no round of ours is not repaired."""
         path = self._path(rid)
         try:
             data = json.loads(path.read_text("utf-8"))
         except FileNotFoundError:
+            if rid in self._ids():
+                raise Lost("gone", f"round {rid} was used and its file is gone; it is not sent again") from None
             return None
         except (OSError, ValueError, RecursionError) as exc:
-            raise Refused("unreadable", f"the file of round {rid} cannot be read") from exc
+            raise Lost("unreadable", f"the file of round {rid} cannot be read") from exc
         ok = (isinstance(data, dict) and data.get("v") == 1 and data.get("id") == rid
               and isinstance(data.get("text"), str) and isinstance(data.get("context_id"), str)
               and age_s(data.get("created_at"), self.now()) is not None and "closed_at" in data
@@ -137,9 +157,11 @@ class Rounds:
               and all(isinstance(r, dict) and set(FIELDS) <= set(r) and isinstance(r["key"], str)
                       and ad.KEY_RE.fullmatch(r["key"]) and r["status"] in STATUSES and isinstance(r["polls"], int)
                       and all(r[k] is None or isinstance(r[k], str) for k in TEXTS)
+                      and all(r[k] is None or (isinstance(r[k], dict) and isinstance(r[k].get("text"), str))
+                              for k in ("answer", "note", "error"))
                       for r in data["recipients"]))
         if not ok:
-            raise Refused("unreadable", f"the file of round {rid} is no round this version can read")
+            raise Lost("unreadable", f"the file of round {rid} is no round this version can read")
         return data
 
     def _get(self, rid: str) -> dict:
@@ -155,10 +177,36 @@ class Rounds:
         """Create the file exclusively: the one moment that decides who may send this round."""
         path = self._path(round_["id"])
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(round_, fh, ensure_ascii=False, indent=1)
-            fh.flush()
-            os.fsync(fh.fileno())
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(round_, fh, ensure_ascii=False, indent=1)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except OSError:
+            path.unlink(missing_ok=True)                # nothing was sent, so the id stays free
+            raise
+
+    def _ids(self) -> set[str]:
+        try:
+            return set((self.root / IDS_FILE).read_text("ascii", "replace").split())
+        except FileNotFoundError:
+            return set()
+
+    def _remember(self, rid: str) -> None:
+        """Note the id outside the folder, before anything goes out: without its file it is still used."""
+        fd = os.open(self.root / IDS_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        size = os.fstat(fd).st_size
+        try:
+            line = f"\n{rid}\n".encode("ascii")         # a line of its own, also after a half-written one
+            if os.write(fd, line) != len(line):
+                raise OSError("the id was not written in full")
+            os.fsync(fd)
+        except OSError:                                 # nothing was sent: neither the id nor the file stays
+            os.ftruncate(fd, size)
+            self._path(rid).unlink(missing_ok=True)
+            raise
+        finally:
+            os.close(fd)
 
     def _all(self) -> tuple[list[dict], list[str]]:
         good, bad = [], []
@@ -167,7 +215,7 @@ class Rounds:
                 continue
             try:
                 found = self._load(path.stem)
-            except Refused:
+            except Lost:
                 bad.append(path.stem)
                 continue
             if found:
@@ -210,14 +258,16 @@ class Rounds:
                 rec["note"] = {"text": text, "at": now, "untrusted": True} if text else None
         if status in ENDED:
             self._end(rec, status)
-        elif rec["task_id"] is None:
+        elif rec["task_id"] is None and status is None:
             self._end(rec, "unclear", {"class": "no_task_id", "text": "the other side gave no usable task id to read"})
         else:
             if rec["status"] != "stopped":
                 new = status or (rec["status"] if rec["status"] in OPEN else "sent")
                 if new != rec["status"]:
                     rec.update(status=new, read_at=None)
-                if not round_["closed_at"] and rec["next_poll_at"] is None:
+                if rec["task_id"] is None:              # its state is known, only there is nothing to read it by
+                    rec["error"] = {"class": "no_task_id", "text": "the other side gave no usable task id to read"}
+                elif not round_["closed_at"] and rec["next_poll_at"] is None:
                     rec["next_poll_at"] = now if read_soon else self._next(rec)
             if rec["status"] == "in_progress" and rec["in_progress_at"] is None:
                 rec["in_progress_at"] = now
@@ -256,7 +306,11 @@ class Rounds:
 
     def _no_answer(self, round_: dict, rec: dict, klass: str, text: str) -> None:
         """A send ended without a usable answer: take what the journal proves, else it is unclear."""
-        found = self._from_journal(round_, rec)
+        if not self._take(round_, rec, self._from_journal(round_, rec), text):
+            self._end(rec, "unclear", {"class": klass, "text": text})
+
+    def _take(self, round_: dict, rec: dict, found: dict | None, text: str) -> bool:
+        """Take over what the journal proves; False when it proves nothing."""
         if found and "task" in found:
             state = str(found["task"].get("state") or "")
             if STATUS_OF.get(state) in ENDED:          # its words are not in the journal: read the task for them
@@ -264,8 +318,7 @@ class Rounds:
             self._apply(round_, rec, found["task"], read_soon=True)
         elif found:
             self._end(rec, "failed", {"class": clean(found["failed"], 40)[0], "text": text})
-        else:
-            self._end(rec, "unclear", {"class": klass, "text": text})
+        return bool(found)
 
     def _settle(self, round_: dict) -> list[dict]:
         """Bring a round up to date without any call; returns the recipients that changed."""
@@ -278,6 +331,9 @@ class Rounds:
                 age = age_s(rec["sent_at"], now)
                 if age is None or age >= SETTLE_AFTER_S:
                     self._no_answer(round_, rec, "interrupted", "the sending process ended before it had an answer")
+            elif before == "unclear" and rec["task_id"] is None and (age_s(rec["sent_at"], now) or 0) < LATE_LINE_S:
+                if (rec["error"] or {}).get("class") != "no_task_id":        # a client left behind may still write
+                    self._take(round_, rec, self._from_journal(round_, rec), (rec["error"] or {}).get("text") or "")
             elif before in OPEN and (age_s(rec["sent_at"], now) or 0) >= STOP_AFTER_S:
                 rec.update(status="stopped", next_poll_at=None)
             if rec["status"] != before:
@@ -301,6 +357,8 @@ class Rounds:
     def ask(self, rid: str, keys: list[str], text: str, *, dry_run: bool = False) -> dict:
         """Create the round and send it; with an id that exists, return that round and send nothing."""
         self._path(rid)
+        if not ad.can_lock():
+            raise Refused("no_lock", "this system cannot lock a file between processes, so nothing can be sent safely once")
         _check_text(text)
         if not keys:
             raise Refused("no_recipient", "name at least one recipient with --to")
@@ -317,21 +375,25 @@ class Rounds:
             return {"round": round_, "created": False, "dry_run": True}
         with self._locked():
             self._prune()
-            if sum(1 for r in self._all()[0] if not r["closed_at"]) >= MAX_OPEN and not self._path(rid).exists():
-                raise Refused("too_many_open", f"{MAX_OPEN} rounds are open; close one first")
-            try:
+            mine = self._load(rid) is None              # else another process was faster with the same id
+            if mine:
+                if sum(1 for r in self._all()[0] if self._is_open(r)) >= MAX_OPEN:
+                    raise Refused("too_many_open", f"{MAX_OPEN} rounds are open; close one first")
                 self._create(round_)
-                mine = True
-            except FileExistsError:
-                mine = False
-        if not mine:                                    # another process was faster with the same id
-            found = self._existing(rid, keys, text)
-            if found is None:
-                raise Refused("not_found", f"round {rid} was there a moment ago and is gone")
-            return found
-        self._send_all(round_)
-        with self._locked():
-            return {"round": self._get(rid), "created": True}
+                self._remember(rid)
+        if not mine:
+            return self._existing(rid, keys, text)
+        try:
+            self._send_all(round_)
+            with self._locked():
+                return {"round": self._get(rid), "created": True}
+        except Refused as exc:                          # from here on nothing may read as "nothing was sent"
+            raise Lost("unreadable", f"the file of round {rid} was changed while it was sent: {exc}") from exc
+
+    def _is_open(self, round_: dict) -> bool:
+        """Does anything still have to happen in it? Looked at as it stands now, not as it was last written."""
+        self._settle(round_)
+        return not round_["closed_at"] and any(r["status"] in PENDING for r in round_["recipients"])
 
     def _existing(self, rid: str, keys: list[str], text: str) -> dict | None:
         with self._locked():
@@ -491,9 +553,10 @@ class Rounds:
             except Exception as exc:  # noqa: BLE001, a failed read is a state to show
                 error = {"class": "client", "text": f"the client call broke ({exc.__class__.__name__})"}
         with self._locked():
-            round_ = self._load(rid)
-            if round_ is None:
-                return rid, False, 0
+            try:
+                round_ = self._get(rid)
+            except (Refused, Lost):                     # gone or broken meanwhile; `list` and `show` say so
+                return rid, False, 1
             rec = _of(round_, key)
             before = _visible(rec)
             if isinstance(data, dict) and "state" in data:
@@ -628,7 +691,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _print(data: dict) -> None:
-    sys.stdout.write(json.dumps(data, ensure_ascii=False) + "\n")
+    try:
+        sys.stdout.write(json.dumps(data, ensure_ascii=False) + "\n")
+    except UnicodeEncodeError:                          # a terminal without UTF-8: the same JSON in ASCII
+        sys.stdout.write(json.dumps(data) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -653,6 +719,9 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as exc:
         _print({"error": {"code": exc.code, "message": clean(str(exc), 500)[0]}})
         return 2
+    except Lost as exc:
+        _print({"error": {"code": exc.code, "message": clean(str(exc), 500)[0]}})
+        return 1
     except OSError as exc:
         _print({"error": {"code": "storage", "message": f"a round file could not be read or written ({exc.__class__.__name__})"}})
         return 1
