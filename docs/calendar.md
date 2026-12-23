@@ -1,7 +1,7 @@
 ---
 summary: "Calendar system: scheduled outbound actions (emails, messages, reports) as structured entries with recipients, timing, and origin."
 type: guide
-last_updated: 2026-06-21
+last_updated: 2026-12-23
 related:
   - docs/mandants.md
   - docs/channels.md
@@ -12,6 +12,10 @@ related:
 The calendar tracks every scheduled outbound action — emails, messages,
 reports, notifications — as a structured entry with recipients, timing,
 and origin. It's the **what gets sent, to whom, when, and why** layer.
+
+> **Nothing in open-bridge sends these entries.** The sender ships with the Bridge Deck,
+> which is not public yet. Until then an entry is a plan you can read and list. For a
+> message that must go out, use `/schedule` ([below](#relationship-to-schedule)).
 
 ## Quick start
 
@@ -161,4 +165,6 @@ system-prompt and examples.
 line per message, single recipient). `/calendar` manages the new
 `workflow/calendars/entries.yaml` format (multi-recipient, duration-aware,
 fire-history tracking, bridge-deck visualization). Both coexist.
-New entries should use `/calendar`.
+Pick by what has to happen: a message that must go out today goes through `/schedule`,
+which writes and deploys its own send job. Use `/calendar` to plan, or once a sender
+for its entries runs on one of your machines.

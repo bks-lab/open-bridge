@@ -27,6 +27,8 @@ The small helpers below are deliberately reimplemented locally (not imported
 from overlay.py) so the engine stays self-contained.
 """
 
+from __future__ import annotations
+
 import argparse
 import glob
 import hashlib

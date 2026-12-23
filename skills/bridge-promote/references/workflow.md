@@ -46,9 +46,9 @@ git fetch git@github.com:{repo}.git {branch}:refs/remotes/{name}/{branch}
 ```
 
 This works whether `git remote add` was ever run — it fetches into a
-named ref space. open-bridge typically isn't a configured `git remote`
-(only one `upstream` slot exists by convention), so this fetch-by-URL
-pattern is the safe default.
+named ref space. An org overlay is typically no configured `git remote`
+(`upstream` is open-bridge), so this fetch-by-URL pattern is the safe
+default.
 
 ### Step 0b: Refuse a flat-mirror overlay (fail closed)
 
@@ -406,13 +406,14 @@ PROMOTE_REPO=open-bridge git ...
 After successful PRs are merged at upstream, pull back:
 
 ```bash
-git fetch upstream
 git checkout user/{name}
-git merge upstream/development                   # org-overlay updates
-# open-bridge updates flow into your org overlay first via its sync,
-# then to your fork via the merge above. No direct fetch from
-# open-bridge needed unless the overlay is behind.
+git fetch upstream && git merge upstream/main    # CORE, from open-bridge
 ```
+
+`upstream` always means open-bridge ([`rules/push-guard.md`](../../../rules/push-guard.md)
+§ Remediation). An org overlay is never merged from there: a subscribed one updates through
+`/overlay sync`. One your fork shares history with is addressed by its name in
+`bridge-config.yaml.upstreams[]`: repeat Step 0, then `git merge {name}/{branch}`.
 
 `/briefing` will surface upstream drift automatically when
 `pull_interval_days` exceeds the configured threshold.

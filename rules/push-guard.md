@@ -35,7 +35,7 @@ is a deterministic check at the push boundary.
 > `identity|infra|workflow|work/.gitignore` negation files, `bridge-config.yaml`,
 > `bridge-deck.config.yaml`, `ecosystem*.yaml`, `overlays.lock.yaml`, `workspaces.lock.yaml`,
 > `context-budget.user.yaml`, `edges.yaml`, `reachability-scenarios.yaml`) must **never** be
-> pushed to a **public** upstream.
+> pushed to a **public** upstream. Neither may any file whose tier is not CORE.
 
 Your private data lives on a **private `origin`**. CORE improvements reach a
 public upstream **only** through `/promote` — a content-scanned, fork-based PR —
@@ -48,6 +48,21 @@ remote — public, private, or unverified — because they carry no USER data; t
 what the public upstream is for. Any push to a **confirmed-private** origin you own
 is unrestricted. The guard only ever bites a **sensitive payload** (`user/*`
 destination, or pushed commits carrying USER instance content).
+
+## Two content nets
+
+`USER_PATHS` in the hook lists the known private places. A list only knows what somebody
+wrote into it: until 2026-12-23 it let `rules/user/`, `docs/user/`, an org skill and a
+`bridge-config.yaml.bak` through. So the hook then asks the scope router
+([`docs/extension-model.md` § Scope model](../docs/extension-model.md#scope-model)) about every
+file the pushed commits add or change, through `scripts/lib/push_scope.py`. Anything but `core`
+blocks the push, and the message names the files. The router reads each file as the commit
+holds it, not as the working tree does.
+
+- **A new CORE file is blocked too, until it is registered.** The router fails closed: a new
+  script needs its line in `scripts/categorize-commits.py`, a skill its `scope: core`.
+- **Deleting a file is not judged,** and neither is a commit another public remote already has.
+- **If the router cannot run, the push is blocked** (it needs Python 3, not PyYAML).
 
 ## Three target states (fail-closed for sensitive payloads)
 
