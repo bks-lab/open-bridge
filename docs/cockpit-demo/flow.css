@@ -77,6 +77,12 @@
 
 /* a task at a glance, between its card and its tabs (views/outcome.js): goal, steps, results */
 .fo { min-width: 0; margin-top: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.fo-toggle { display: flex; width: 100%; min-height: 44px; padding: 8px 18px; gap: 8px; align-items: center; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: left; cursor: pointer; }
+.fo-toggle::before { content: '›'; color: var(--on-surface-muted); transition: transform .15s; }
+.fo-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.fo-toggle .fo-goal { font-size: var(--text-sm); }
+.fo-toggle .fo-n { margin-left: auto; white-space: nowrap; }
+.fo-toggle + .fo-part { border-top: 1px solid var(--border); }
 .fo-part { min-width: 0; padding: 14px 18px; }
 .fo-part + .fo-part { border-top: 1px solid var(--border); }
 .fo-part > .label-caps { margin: 0 0 6px; }

@@ -155,3 +155,19 @@ test('both languages word every state', () => {
     for (const id of ['merged', 'closed', 'draft', 'conflict', 'failing', 'changes', 'review', 'approved', 'open', 'unknown', 'loading']) assert.ok(o.stand[id], `${lang} ${id}`)
   }
 })
+
+test('a point that asks folds the block to one line, its answers and tabs come first; nothing is asked of GitHub until it opens', async () => {
+  const { c, asked } = asking(ref => ({ ok: true, data: gh(ref) }))
+  const el = await show(page({ steps: '- [x] First\n- [ ] Second', rows: [pull('o/r#2')] }), c, { ...x, kind: 'tab', group: 'asks' })
+  assert.equal(el.$$('.fo-part').length, 0)
+  const line = el.$('.fo-toggle')
+  assert.equal(line.getAttribute('aria-expanded'), 'false')
+  assert.match(line.text(), new RegExp(en.stepsOf(1, 2)))
+  assert.equal(line.$('.fo-goal').text(), 'A goal in one sentence.')
+  assert.deepEqual(asked, [])
+  line.click()
+  for (let i = 0; i < 12; i++) await settle()
+  assert.equal(el.$('.fo-toggle').getAttribute('aria-expanded'), 'true')
+  assert.equal(el.$$('.fo-part').length, 3)
+  assert.deepEqual(asked, ['o/r#2'])
+})

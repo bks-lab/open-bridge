@@ -4,13 +4,16 @@
 // what came out of it: the pull requests its activity and its STATUS.md name, each with where it stands, and the
 // newest files in its deliverables. It loads nothing the tabs do not load (views/flowtabs.js reads the task and its activity), except the
 // state of at most six references, one after the other through /api/github (kept ten minutes on the server). An issue
-// is no result and stays under Activity. A part without content stays out, and so does the block.
+// is no result and stays under Activity. A part without content stays out, and so does the block. On a point that asks
+// it is one line, its goal, until it is opened: the question and the tabs keep their place in view.
 // The rules are logic.js hasOutcome, stepsGlance, outcomesOf and pullStand.
 
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { activityWhen, hasOutcome, outcomesOf, pullStand, stepsGlance, stepsOf } from '../logic.js'
 import { T, language } from '../text.js'
 import { Icon, StateLine } from './parts.js'
+
+const NONE = []
 
 /** What GitHub says about each reference: {ref: data}, false where it did not answer, nothing while it is asked */
 function useStands(refs, c) {
@@ -107,16 +110,24 @@ export function Outcome({ x, s, c }) {
   // a closed copy is read by its folder (the point's `file`), any other task by its slug, as the tabs read it
   const detail = on ? s.details?.task?.[x.file ?? row.task]?.data ?? null : null
   const o = outcomesOf(on ? s.details?.activity?.[row.key]?.data : null, detail)
-  const said = useStands(o.refs, c)
+  // a point that asks: its question and the tabs come first, so the block is one line until it is opened
+  const asks = on && x.group === 'asks'
+  const [open, setOpen] = useState(false)
+  const folded = asks && !open
+  const said = useStands(folded ? NONE : o.refs, c)
   if (!on) return null
   const f = T().flow.outcome
   const goal = (detail?.card ?? row.card)?.goal ?? null
   const g = stepsGlance(stepsOf(detail))
-  const results = o.refs.length || o.docs.length || o.more ? Results({ o, said, c }) : null
-  if (!goal && !g && !results) return null
-  return html`<section class="fo" aria-label=${f.label}>
+  const some = o.refs.length || o.docs.length || o.more
+  const results = some && !folded ? Results({ o, said, c }) : null
+  if (!goal && !g && !(folded ? some : results)) return null
+  return html`<section class=${`fo${folded ? ' is-folded' : ''}`} aria-label=${f.label}>
+    ${asks ? html`<button type="button" class="fo-toggle" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
+      <span class=${folded && goal ? 'fo-goal' : null}>${folded && goal ? goal : f.label}</span>${g ? html`<span class="fo-n">${f.steps} ${f.stepsOf(g.done, g.total)}</span>` : null}</button>` : null}
+    ${folded ? null : html`
     ${goal ? html`<div class="fo-part"><h3 class="label-caps">${f.goal}</h3><p class="fo-goal">${goal}</p></div>` : null}
     ${g ? html`<${Steps} g=${g} c=${c} />` : null}
-    ${results}
+    ${results}`}
   </section>`
 }

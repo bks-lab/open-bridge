@@ -1486,7 +1486,9 @@ stands (merged, needs a review, checks failing), read from GitHub when the task
 opens, at most six, one after the other, kept ten minutes on the server. When
 GitHub does not answer, a pull request keeps its link with **state unknown**, and
 a short reference (`owner/repo#7`) is only counted, since it may be an issue. An issue is no
-result and stays under **Activity**. A part without content stays out.
+result and stays under **Activity**. A part without content stays out. On a point
+that asks, the block is one line, its goal, until you open it: the question and the tabs come
+first, and GitHub is asked only then.
 
 Every way to a row means every way, also those that opened the detail column
 beside a page: a title of the task check, a task row on a page, a row of the
