@@ -3885,20 +3885,33 @@ is no tab. Its number counts only what waits for you: the open decisions and que
 
 From top to bottom:
 
-- **Waits for you**: one question at a time with its recommendation. Yes, No and an answer in words use the verbs an
-  inbox item has everywhere. **Yes** approves the item; when no agent tab works on the task, the Bridge starts one on
-  it, as Do it does. **No** closes it as not wanted, with your reason if you give one. **Answer ...** closes it as done
-  with your words as its note. All three can be undone from the note that follows. A question that is no yes or no
-  (`kind: question`) takes only words, and what only you can do (`gate: only-you`) has no Yes. The answer stands on the
-  inbox item; the coordinator reads it there.
+- **Waits for you**: one question at a time with its recommendation. One click answers exactly one question: the card
+  stays on it, says what was answered, offers **Undo**, and the next one comes only with **Next question** at the far
+  right. What comes in meanwhile changes the count, never the question or the text being typed; the text stays with its
+  question. One that was settled or put off elsewhere says so in its place. Escape closes the field and keeps the text.
+  **No** closes the item as not wanted, with your reason if you give one. **Answer ...** closes it as done with your
+  words as its note. A question that is no yes or no (`kind: question`) takes only words, and what only you can do
+  (`gate: only-you`) has no Yes. The answer stands on the inbox item; the coordinator reads it there.
+
+  What **Yes** does stands under the buttons:
+
+  | The item | Yes |
+  |---|---|
+  | has an action of its own | runs it on the next pass; the command is shown |
+  | has none, and nobody works on the task | approves it and starts an agent on it |
+  | has none, and a session or tab works on the task | only approves it. The coordinator is not told yet, say it in its tab |
+  | has none, and no terminal could start an agent | only approves it |
+
+  The server works this out again at the click (`do_it` with `said`): it starts an agent only where the page said so and
+  it still holds, and refuses the yes when the item has a command the page did not show.
 - **Does not add up**: where two sources say different things.
 
   | The list says | and |
   |---|---|
-  | waits for you | no question about it is open in the inbox. Where you have answered it already, the line says so; where its CI is red as well |
-  | done | GitHub says the pull request is still open |
+  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ..." |
+  | done | GitHub says the pull request is still open, in an answer read after the STATUS.md was last changed |
   | not done | GitHub says it is merged, or closed without a merge |
-  | being built or checked | no session of the task is at work. A part whose open pull request waits for its CI is left out |
+  | being built or checked | it is certain that no session works on it: its sessions rest, none without a task is at work or in a state nobody could read, and nothing of the task moved for 15 minutes. A part whose open pull request waits for its CI is left out |
 
   A source that did not answer contradicts nothing. What could not be read is said in a line at the end of the page.
 - **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
@@ -3907,10 +3920,12 @@ From top to bottom:
 - **Runs without a project**: sessions with sub-agents at work that belong to no task.
 
 **Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
-that another need brings along already has none). A task whose parts need nothing keeps its tiles. The choice is kept in
-this browser. A state is always a mark and a word: open, being built, being checked, waits for you, done, dropped, and
-**hangs on CI** for a part whose open pull request has a failing check. A click on a part opens it beside the page:
-what it needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
+that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
+parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
+built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
+request has a failing check. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
+answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
+needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
 
 **An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
 notice`), upper or lower case. Every other agent stands on the card. Which session works on which task is what the
@@ -3918,9 +3933,10 @@ Sessions view knows: a link by hand, the task's own tab, or what the session was
 a part when its key says so (`delegate:<task>:<part>:...`).
 
 `GET /api/delegations` answers from memory and never waits for GitHub. Opening the page asks GitHub beside it for at most
-12 pull requests, through `briefing.py detail`, which keeps each answer for ten minutes. The next ones follow a minute
-later at the earliest, while the page is on screen. A merged one is not asked again, and three calls in a row without
-an answer end the round. Until then a pull request reads "state unknown".
+12 pull requests, through `briefing.py detail`, which keeps each answer for ten minutes; a part the list calls done
+since that answer is asked past it. The next ones follow a minute later at the earliest, while the page is on screen. A
+merged one is not asked again, and three calls in a row without an answer end the round. Until then a pull request reads
+"state unknown". An inbox that did not answer is asked again after a minute.
 
 The people of a served cockpit (`served.access`) get neither the page nor its data.
 
