@@ -1477,6 +1477,17 @@ unfolded) with **Back** and **Next** (and `n` / `p` with the shortcuts on),
 Escape or the cross gives the room back to the list. On a phone the row takes
 the screen and the switch above leads back to the list.
 
+A task shows **Goal, Steps and Results** between its card and its tabs, so that
+it says without a click what it is for, where it stands and what came out of it:
+the goal of its card, the last done step, the next one and a few after it (older
+ones folded, the whole list under **Steps**), then the pull requests its activity
+and its STATUS.md name and the five newest files in its `deliverables/`. Each pull request says where it
+stands (merged, needs a review, checks failing), read from GitHub when the task
+opens, at most six, one after the other, kept ten minutes on the server. When
+GitHub does not answer, a pull request keeps its link with **state unknown**, and
+a short reference (`owner/repo#7`) is only counted, since it may be an issue. An issue is no
+result and stays under **Activity**. A part without content stays out.
+
 Every way to a row means every way, also those that opened the detail column
 beside a page: a title of the task check, a task row on a page, a row of the
 start page that is no inbox item nor task (an issue, a pull request, a

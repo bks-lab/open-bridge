@@ -34,6 +34,7 @@ import { InstructLine } from './flowinstruct.js'
 import { PointTabs } from './flowtabs.js'
 import { Hero } from './focus.js'
 import { GuideTree } from './guide.js'
+import { Outcome } from './outcome.js'
 import { Btn, Dot, WhoChip } from './parts.js'
 import { AskLine, TabReply } from './reply.js'
 
@@ -432,6 +433,7 @@ export function PointView({ x, back, theme = null, above = null, walk = null, sc
     ${above}
     <div class="flow-point">
       <div class="flow-card" key=${x.id}><${PointCard} x=${x} n=${n} s=${s} c=${c} /></div>
+      <${Outcome} key=${`outcome-${x.id}`} x=${x} s=${s} c=${c} />
       <${PointTabs} x=${x} s=${s} c=${c} />
     </div>
     <div class="flow-dock">

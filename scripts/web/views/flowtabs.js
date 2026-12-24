@@ -30,7 +30,7 @@
 
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import {
-  activityCounts, activityFilters, activityRows, activityWhen, attachTooBig, detailNeedsLoad, errorText, flowSettings, formatDay, historyRows,
+  activityCounts, activityFilters, activityRows, activityWhen, attachTooBig, detailNeedsLoad, errorText, flowSettings, formatDay, hasOutcome, historyRows,
   originOf, pageStepsOf, pointAbout, pointOriginal, pointTab, pointTabs, pointViewOn, relatedOf, rowActionKey, rowName, short, stepsOf,
 } from '../logic.js'
 import { T, language } from '../text.js'
@@ -112,7 +112,7 @@ export function ownerStory(as, s) {
  *  point's card, written by the task or the item (none written: a line says so, not on a finished run, whose ask
  *  stands above), then a task's own STATUS.md in its sections; a GitHub issue or pull request what it says and who is
  *  on it (views/github.js GitHubDetail, the info drawer's, stage 3) */
-function DescPane({ row, detail, entry, item, itemCard = null, start = null, events = null, s, c }) {
+function DescPane({ row, detail, entry, item, itemCard = null, start = null, events = null, goalAbove = false, s, c }) {
   const f = T().flow.desc
   const card = (row.inbox_id ? row.card ?? itemCard ?? detail?.card : detail?.card ?? row.card) ?? null
   const d = describeOf(s, row.key, detail?.describe, row.describe)
@@ -120,7 +120,8 @@ function DescPane({ row, detail, entry, item, itemCard = null, start = null, eve
   const own = !!row.task && row.key === `task:${row.task}`
   const gh = !row.task && !row.inbox_id && GH_REF.test(row.ref ?? '') && (originOf(row)?.category === 'github' || /\/\/github\.com\//.test(row.url ?? ''))
   if (pointViewOn(s)) {
-    // stage 4: the goal stands, everything else that is stored folds under one line
+    // stage 4: the goal stands, everything else that is stored folds under one line; a task's goal already stands in
+    // the block above the tabs (views/outcome.js) and is not said twice
     const w = T().flow.simple
     const original = pointOriginal(row)
     const headline = detail?.front?.headline ?? null
@@ -129,7 +130,7 @@ function DescPane({ row, detail, entry, item, itemCard = null, start = null, eve
     const stored = !!(original || headline || about || story || (card?.acceptance ?? []).length || (own && (detail?.sections ?? []).length))
     return html`<div class="flow-desc">
       ${start ? html`<${Asked} start=${start} events=${events} />` : null}
-      ${card ? html`<${ItemCard} card=${card} d=${d} dkey=${row.key} s=${s} c=${c} skip=${[...DESC_SKIP, 'summary', 'story', 'acceptance']} cls="flow-card-brief" />` : null}
+      ${card ? html`<${ItemCard} card=${card} d=${d} dkey=${row.key} s=${s} c=${c} skip=${[...DESC_SKIP, 'summary', 'story', 'acceptance', ...(goalAbove && stored ? ['goal'] : [])]} cls="flow-card-brief" />` : null}
       ${card?.goal || stored || gh || (start && !loading) ? null : html`<p class="muted small">${loading ? f.loading : f.none}</p>`}
       ${gh ? html`<${GitHubFold} key=${row.ref} gref=${row.ref} c=${c} />` : null}
       ${stored ? html`<details class="flow-stored"><summary>${w.more2}</summary>
@@ -443,7 +444,7 @@ export function PointTabs({ x, s, c }) {
     : tab === 'activity' ? html`<${ActivityPane} row=${row} entry=${act} history=${history} s=${s} c=${c} />`
       : tab === 'related' ? (run ? html`<${RunRelated} start=${run} item=${itemData?.item ?? null} c=${c} />` : html`<${RelatedPane} rel=${rel} row=${row} s=${s} c=${c} />`)
         : html`<${DescPane} row=${row} detail=${detail} entry=${entry} item=${itemData?.item ?? null} itemCard=${itemData?.card ?? null}
-          start=${run} events=${itemData?.events ?? null} s=${s} c=${c} />`
+          start=${run} events=${itemData?.events ?? null} goalAbove=${hasOutcome(x)} s=${s} c=${c} />`
   return html`<section class="flow-ptabs" aria-label=${f.ptabs.label}>
     <div class="flow-ptabs-bar" role="tablist" aria-label=${f.ptabs.label} ref=${keys.ref} onKeyDown=${keys.onKeyDown}>
       ${tabs.map(id => html`<button type="button" key=${id} role="tab" id=${`flow-ptab-${id}`} data-tab=${id} aria-selected=${String(tab === id)}

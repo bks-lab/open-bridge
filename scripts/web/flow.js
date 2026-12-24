@@ -1731,3 +1731,70 @@ export function startWaiting(s, area = null) {
   const want = String(area).trim().toLowerCase()
   return areas.find(a => !a.none && a.name.toLowerCase() === want)?.waiting ?? 0
 }
+
+// ---------------------------------------------------------------- Goal, Steps, Results of a task at a glance
+
+// open steps shown after the next one, and pull requests asked for their state when a task opens (one call each)
+const STEPS_REST = 4
+const RESULTS_ASKED = 6
+// files shown, the rest stand under Activity
+const RESULTS_DOCS = 5
+
+/** Whether a point shows the block: a task or stream of its own, not an item of one and not a finished AI run */
+export const hasOutcome = x => !!x && x.kind !== 'reports' && x.group !== 'read' && !!x.row?.task && x.row.key === `task:${x.row.task}`
+
+/** The steps at a glance: {done, total, before, last, next, rest, more}: the last done step, the first open one and
+ *  a few after it (`more` the number cut), the done ones before it to fold; null without a list */
+export function stepsGlance(steps) {
+  if (!steps?.length) return null
+  const done = steps.filter(st => st.done)
+  const open = steps.filter(st => !st.done)
+  const rest = open.slice(1)
+  return { done: done.length, total: steps.length, before: done.slice(0, -1), last: done.at(-1) ?? null, next: open[0] ?? null,
+    rest: rest.slice(0, STEPS_REST), more: Math.max(0, rest.length - STEPS_REST) }
+}
+
+/** What came out of a task: {refs, docs, more, moreDocs}. `refs` the issues and pull requests its activity and the
+ *  text of its STATUS.md (`detail`) name, each once, those whose address says pull request first (`pull`), the rest
+ *  only GitHub can tell apart (a short form in the text has no `href`, its answer brings one); `more` those over the limit. `docs` its files, each once at its newest change, the
+ *  newest first, `moreDocs` the rest. A commit is no result of its own */
+export function outcomesOf(feed, detail = null) {
+  const refs = new Map()
+  const docs = new Map()
+  const add = (ref, href, title, pull) => {
+    const had = refs.get(ref)
+    if (!had) refs.set(ref, { ref, href, title, pull })
+    else if (pull && !had.pull) refs.set(ref, { ...had, href, pull })
+  }
+  for (const r of feed?.rows ?? []) {
+    if (r.kind === 'doc' && r.doc?.path && !docs.has(r.doc.path)) {
+      docs.set(r.doc.path, { path: r.doc.path, at: r.at ?? null, link: (r.links ?? []).find(l => l.kind === 'doc') ?? null })
+    }
+    const m = r.kind === 'code' ? /^([\w.-]+\/[\w.-]+#\d+)(?=\s|$)\s*(.*)$/.exec(String(r.text ?? '')) : null
+    const href = m ? (r.links ?? []).find(l => l.kind === 'web')?.href : null
+    if (href) add(m[1], href, m[2] || null, /\/(?:pull|merge_requests)\/\d+/.test(href))
+  }
+  const text = (detail?.sections ?? []).map(sec => String(sec.text ?? '')).join('\n')
+  for (const m of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)) add(`${m[1]}#${m[2]}`, m[0], null, true)
+  for (const m of text.matchAll(/(?<![\w./-])([\w-]+\/[\w.-]+)#(\d+)\b/g)) add(`${m[1]}#${m[2]}`, null, null, false)
+  const all = [...refs.values()].sort((a, b) => Number(b.pull) - Number(a.pull))
+  return { refs: all.slice(0, RESULTS_ASKED), docs: [...docs.values()].slice(0, RESULTS_DOCS),
+    more: Math.max(0, all.length - RESULTS_ASKED), moreDocs: Math.max(0, docs.size - RESULTS_DOCS) }
+}
+
+/** Where a pull request stands, in one word: {id, token, rank}, what has to be acted on before what is fine; `rank`
+ *  orders the list (open, draft, over). What GitHub did not say is unknown, and an old answer (`stale`) is never green */
+export function pullStand(d) {
+  const as = (id, token, rank) => ({ id, token: d?.stale && token === 'success' ? 'on-surface-muted' : token, rank })
+  const pr = d?.pr ?? {}
+  if (d?.state === 'merged') return as('merged', 'success', 2)
+  if (d?.state === 'closed') return as('closed', 'on-surface-muted', 2)
+  if (d?.state !== 'open') return as('unknown', 'on-surface-muted', 0)
+  if (d.draft) return as('draft', 'on-surface-muted', 1)
+  if (pr.mergeable === 'conflicting') return as('conflict', 'danger', 0)
+  if (pr.checks?.failing?.length || ['failure', 'error'].includes(pr.checks?.state)) return as('failing', 'danger', 0)
+  if (pr.review === 'changes_requested') return as('changes', 'danger', 0)
+  if (pr.review === 'review_required') return as('review', 'warning', 0)
+  if (pr.review === 'approved') return as('approved', 'success', 0)
+  return as('open', 'info', 0)
+}
