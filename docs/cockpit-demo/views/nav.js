@@ -3,10 +3,11 @@
 // fixed page ids.
 // The rules every component keeps stand at the head of components.js.
 
-import { personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jevInWork, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
+import { aiWaiting, personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
 import { T } from '../text.js'
 
-// the Jev page's id; components.js loads the page itself only when Jev is switched on
+// the Jev page's id; it has no tab, the settings lead to it (views/settings.js), and components.js loads the page
+// itself only when Jev is switched on
 export const JEV_PAGE = '@jev'
 export const ASK_MAX = 4000
 export const TAB_MSG_MAX = 2000     // the 'text' check of SPECIAL_KINDS in actions.py (tab_send in actions_tabs.py)
@@ -21,7 +22,7 @@ export const AGENTS_PAGE = '@agents'
 export const A2A_TRAFFIC_PAGE = '@a2a-traffic'
 // the Bridges page (views/bridges.js): who can be asked, one question to several, what came back
 export const BRIDGES_PAGE = '@bridges'
-// the Data rooms page (views/data-rooms.js): the rooms of infra/data-rooms/, each a link into a new tab
+// the Data Rooms page (views/data-rooms.js): the rooms of infra/data-rooms/ and what is open in them
 export const DATA_ROOMS_PAGE = '@data-rooms'
 export const START_PAGE = '@start'     // the start screen: greeting, projects, cards that lead into the work
 export const SETTINGS_PAGE = '@settings'   // the cockpit's own settings, always there, always behind More
@@ -49,8 +50,48 @@ export const dataRoomsOn = s => { const d = dataRoomsOf(s); return d.rooms.lengt
 /** The count on its tab: answers nobody looked at yet, the same in every browser tab (state.rounds) */
 export const bridgesTabCount = s => s?.rounds?.unread ?? 0
 
-/** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces): the agents then live in it, not on a page */
+/** What is open in the rooms (briefing.py room_sections): the page of group `rooms`, which has no tab of its own */
+export const roomsPageOf = s => (s?.model?.pages ?? []).find(p => p.group === 'rooms') ?? null
+
+/** A row that waits on you: the room's script marks it so (docs/data-rooms.md), everything else is only listed */
+export const roomRowWaits = it => it.tone === 'warn' || it.tone === 'bad'
+
+/** The count on the Data Rooms tab: what waits on you in the rooms that say so */
+export const dataRoomsTabCount = s => (roomsPageOf(s)?.sections ?? []).reduce((n, sec) => n + (sec.items ?? []).filter(roomRowWaits).length, 0)
+
+/** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces) */
 export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
+
+/** Whether the A2A agents live in the Chat as cmux: only without a Bridges page, which else is their place */
+export const agentsInChat = s => chatAsWorkspaces(s) && !bridgesOn(s)
+
+/** The fixed pages that stand under another fixed page, by their parent: they have no tab, the parent's bar and menu
+ *  open them (folderPlaces). What came in over A2A belongs to the Bridges, the live sessions to the Chat, the task
+ *  check to the Files. A person's page (access.py) has no folders */
+function fixedSubs(s, id) {
+  if (personOf(s)) return []
+  if (id === BRIDGES_PAGE && bridgesOn(s)) return [...((s.agents?.peers ?? []).length ? [AGENTS_PAGE] : []), ...(a2aTrafficOn(s) ? [A2A_TRAFFIC_PAGE] : [])]
+  if (id === CHAT_PAGE) return sessionsInFlow(s) ? [] : [SESSIONS_PAGE]
+  if (id === FILES_PAGE && filesOn(s)) return reviewHomeOf(s) || checkInFlow(s) ? [] : [CHECK_PAGE]
+  return []
+}
+const FIXED_FOLDERS = [BRIDGES_PAGE, CHAT_PAGE, FILES_PAGE]
+
+/** The name of a fixed folder's own place in its bar, and of its sub pages */
+function fixedLabel(id) {
+  const t = T()
+  return { [BRIDGES_PAGE]: t.folderAsk, [AGENTS_PAGE]: t.folderTalks, [A2A_TRAFFIC_PAGE]: t.folderTraffic, [CHAT_PAGE]: t.chatTab,
+    [SESSIONS_PAGE]: t.sessionsTab, [FILES_PAGE]: t.filesTab, [CHECK_PAGE]: t.reviewTab }[id]
+}
+
+/** What stands out on a sub page of a fixed folder: its count, amber where it waits on you */
+function fixedMark(s, id) {
+  const n = id === SESSIONS_PAGE ? aiWaiting(s.model?.returns, s.tabs?.tabs, s.now || Date.now())
+    : id === BRIDGES_PAGE ? bridgesTabCount(s) : id === A2A_TRAFFIC_PAGE ? a2aTabCount(s)
+    : id === AGENTS_PAGE ? (s.agents?.convs ?? []).filter(x => !x.running && x.turns?.at(-1)?.waiting).length
+    : id === CHECK_PAGE ? s.model?.review?.last?.to_close ?? 0 : 0
+  return { tone: n ? 'warning' : 'on-surface-muted', note: n ? String(n) : null }
+}
 
 /** Open an agent tab in the cockpit: as cmux its room in the Chat (as flowrun.js SessionCards does), else the
  *  tab's window. Used where a question or a job went on in a tab (round 6d); the terminal is the second way */
@@ -81,19 +122,19 @@ export const sessionsName = s => (sessionsInFlow(s) ? T().flow.run.label : T().s
 /** The area the Chat as cmux shows: Work (the workspaces, tabs and chats) or A2A (the agents). A2A only where
  *  a peer exists; a stored choice without one, or in the classic layout, shows Work */
 export function chatAreaOf(s) {
-  return chatAsWorkspaces(s) && s.ui?.chatArea === 'a2a' && (s.agents?.peers ?? []).length ? 'a2a' : 'work'
+  return agentsInChat(s) && s.ui?.chatArea === 'a2a' && (s.agents?.peers ?? []).length ? 'a2a' : 'work'
 }
 
 /** The A2A area as a patch of ui where the Chat can show it (the workspaces layout, a peer), else none: a
  *  choice it cannot show is not kept, or a peer that turns up later would open the Chat on A2A unasked */
 export function a2aArea(s) {
-  return chatAsWorkspaces(s) && (s.agents?.peers ?? []).length ? { chatArea: 'a2a' } : {}
+  return agentsInChat(s) && (s.agents?.peers ?? []).length ? { chatArea: 'a2a' } : {}
 }
 
 /** Where a way to an agent leads (a conversation, a card on the start page, the band, a stored page): the
- *  A2A area of the Chat in the workspaces layout, else the Agents page. The patch of ui it sets */
+ *  A2A area of the Chat where the agents live in it (agentsInChat), else the Agents page. The patch of ui it sets */
 export function agentsLanding(s) {
-  return chatAsWorkspaces(s) ? { page: CHAT_PAGE, ...a2aArea(s) } : { page: AGENTS_PAGE }
+  return agentsInChat(s) ? { page: CHAT_PAGE, ...a2aArea(s) } : { page: AGENTS_PAGE }
 }
 
 /** The controller's actions of the Chat's areas and of the ways to an agent, on a store: get() the state,
@@ -170,7 +211,7 @@ export function chatAreaActions({ get, setUi, save, now = () => Date.now(), jump
     // stored page) opens the Chat on its A2A area
     pageFor: id => {
       const s = get()
-      if (id !== AGENTS_PAGE || !chatAsWorkspaces(s)) return id
+      if (id !== AGENTS_PAGE || !agentsInChat(s)) return id
       const { page, ...area } = agentsLanding(s)
       if (area.chatArea) apply(area)
       return page
@@ -196,9 +237,10 @@ export function reviewHomeOf(s) {
 /** The sub pages a page names (`under:` in the profile, `subs` from briefing_view.pages), in their order: the
  *  pages the model carries, and the Workers page where a worker view exists. A page without a tab names none */
 export function subPagesOf(s, id) {
+  if (FIXED_FOLDERS.includes(id)) return fixedSubs(s, id)
   const pages = s?.model?.pages ?? []
   const page = pages.find(p => p.id === id)
-  if (!page || page.under || page.group === 'day' || page.group === 'work' || page.group === 'settings') return []
+  if (!page || page.under || page.group === 'day' || page.group === 'work' || page.group === 'settings' || page.group === 'rooms') return []
   return (page.subs ?? []).filter(x => (x === WORKERS_PAGE ? s.workers?.status !== 'none' : x !== id && pages.some(p => p.id === x)))
 }
 
@@ -206,6 +248,8 @@ export function subPagesOf(s, id) {
  *  it is open, and the bar of the folder stands on both (views/header.js FolderBar). A parent the model does not
  *  carry leaves the page its own tab */
 export function parentOf(s, id) {
+  const fixed = FIXED_FOLDERS.find(p => p !== id && fixedSubs(s, p).includes(id))
+  if (fixed) return fixed
   return (s?.model?.pages ?? []).find(p => p.id !== id && subPagesOf(s, p.id).includes(id))?.id ?? null
 }
 
@@ -222,6 +266,7 @@ export function folderPlaces(s, id) {
   const pages = s?.model?.pages ?? []
   const page = pages.find(p => p.id === id)
   const subs = subPagesOf(s, id)
+  if (subs.length && FIXED_FOLDERS.includes(id)) return [id, ...subs].map(x => ({ id: x, label: fixedLabel(x), ...fixedMark(s, x) }))
   if (!page || !subs.length) return []
   const own = page.badge?.kind === 'bad' ? { tone: 'danger', note: t.folderFindings(page.badge.n) }
     : { tone: page.badge?.kind === 'ok' ? 'success' : 'on-surface-muted', note: null }
@@ -260,7 +305,7 @@ export function headBadgeOf(s, page) {
 }
 
 /** Every page with whether it stands behind More: the fixed pages, then the profile's. The system
- *  views (Workers, Agents, Check, Jev) and profile pages with `group: more` go behind More */
+ *  views (Workers, Data Rooms, Bridges) and profile pages with `group: more` go behind More */
 /** Whether the work tab stands in the bar (cockpit.work_tab; the state names it only when it is off) */
 export const workTabOn = s => s.work?.tab !== false
 
@@ -269,10 +314,9 @@ function pageList(s) {
   // round 6c), Chat and the profile's main pages (Work, Operations).
   // Work through (cockpit.flow.enabled) is a view of the work tab, no tab of its own.
   // Everything else stands behind them and folds behind More only when the bar has no room for it.
-  // The Workers tab only where a worker view exists, Agents only where this Bridge knows an A2A peer and the
-  // Chat is the classic one (as cmux the agents are a tab inside the Chat, chatAreaOf), Sessions only where Work through
-  // does not list the live sessions in its Running now (round 6, sessionsInFlow), the task check only where no page holds
-  // it and Work through does not (round 6 c, checkInFlow: its row stands under Not now);
+  // The Workers tab only where a worker view exists. Sessions, the A2A agents, the A2A traffic and the task check stand
+  // under the Chat, the Bridges and the Files (fixedSubs) and have a tab only where that parent is missing; Work through
+  // holds the sessions and the check itself (sessionsInFlow, checkInFlow). Jev has no tab, the settings lead to it;
   // a page of group `day` has no tab, its sections stand under the day list of Today (DayColumn); a page of group
   // `settings` (the Setup page) has none either, it stands in Settings, Setup, whose tab carries its count; a sub page
   // (parentOf: a profile page with `under:`, or the Workers page placed under one) has none either, the bar of
@@ -284,14 +328,15 @@ function pageList(s) {
   // check-off block stands in its place, and what Work through would hold (sessions, the check) has its tab again
   const work = workTabOn(s)
   const isBlock = p => !work && (p.sections ?? []).some(x => x.view === 'checkoff') && p.group === 'main'
-  const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && !parentOf(s, p.id))
-  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...(sessionsInFlow(s) ? [] : [{ id: SESSIONS_PAGE, more: true }]),
+  const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && p.group !== 'rooms' && !parentOf(s, p.id))
+  // a fixed page behind More, unless it stands under another one (fixedSubs)
+  const tab = (id, on) => (on && !parentOf(s, id) ? [{ id, more: true }] : [])
+  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
-    ...((s.agents?.peers ?? []).length && !chatAsWorkspaces(s) ? [{ id: AGENTS_PAGE, more: true }] : []),
+    ...tab(AGENTS_PAGE, (s.agents?.peers ?? []).length && !agentsInChat(s)),
     ...(dataRoomsOn(s) ? [{ id: DATA_ROOMS_PAGE, more: true }] : []),
     ...(bridgesOn(s) ? [{ id: BRIDGES_PAGE, more: true }] : []),
-    ...(a2aTrafficOn(s) ? [{ id: A2A_TRAFFIC_PAGE, more: true }] : []), ...(reviewHomeOf(s) || checkInFlow(s) ? [] : [{ id: CHECK_PAGE, more: true }]),
-    ...(s.jev?.enabled && !jevInWork(s) ? [{ id: JEV_PAGE, more: true }] : []),
+    ...tab(A2A_TRAFFIC_PAGE, a2aTrafficOn(s)), ...tab(CHECK_PAGE, !reviewHomeOf(s) && !checkInFlow(s)),
     ...pages.filter(p => !isBlock(p))
       .map(p => ({ id: p.id, more: p.group === 'more' })),
     { id: SETTINGS_PAGE, more: true }]
@@ -312,6 +357,9 @@ export function workViewNow(s) {
 export const onPageOf = s => s.ui.page !== 'briefing' || workViewNow(s) !== 'due'
 
 /** Every page in tab bar order: the tabs in front, then those behind More. Alt 1 to Alt 9 follow this order */
+/** Every page a way may name: the tabs and what stands under them */
+export const openPages = s => pageOrder(s).flatMap(id => [id, ...subPagesOf(s, id)])
+
 export function pageOrder(s) {
   const list = pageList(s)
   return [...list.filter(p => !p.more), ...list.filter(p => p.more)].map(p => p.id)

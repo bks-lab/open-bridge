@@ -18,7 +18,7 @@ import { DayPages, DayView, TabClose } from './detail.js'
 import { PageBadge } from './header.js'
 import {
   A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, ASK_MAX, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle,
-  pageOrder, workViewNow,
+  openPages, pageOrder, workViewNow,
 } from './nav.js'
 import { HomeFocusView } from './focus.js'
 import { HomeList } from './list.js'
@@ -145,7 +145,7 @@ export function jumpToTab(s, c, ref) {
 export function goTo(s, c, target, el) {
   switch (target?.kind) {
     case 'page': {
-      const done = c.setPage(tickerPage(s, target.id, pageOrder(s)))
+      const done = c.setPage(tickerPage(s, target.id, openPages(s)))
       // a part of the page named (the day's status on Start): brought into view once the page drew it
       if (target.at) setTimeout(() => globalThis.document?.querySelector?.(target.at)?.scrollIntoView?.({ block: 'start' }), 80)
       return done

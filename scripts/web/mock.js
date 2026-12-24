@@ -1095,7 +1095,23 @@ export function buildState(now = Date.now(), opts = {}) {
     logPage(now, item),
   ]
 
-  // the work page (group work, the By source view of the work tab) with jev:, so Jev orders its rows once a day: the
+  // what is open in two of the data rooms (briefing.py room_sections); no tab of its own, the Data Rooms page draws it
+  if (!empty) {
+    const roomSec = (id, title, items) => ({ id: `cockpit-room-${id}`, kind: 'command', view: 'tiles', steps: 'buttons', title, status: 'ok', reason: '', alarm: false,
+      empty: 'nothing', count: items.length, total: items.length, weight: items.length, bad: 0, as_of: hhmm(now - 2 * MIN), more: 0, items: items.map((x, i) => item(i, { row_id: `${id}-${i}`, actions: [], ...x })) })
+    const at = h => new Date(now - h * 60 * MIN).toISOString()
+    pages.push({ id: 'cockpit-rooms', title: 'Data Rooms', group: 'rooms', badge: { kind: 'none' }, sections: [
+      roomSec('customers', 'Customer room', [
+        { title: 'Is the second figure per month?', detail: 'Offer, version 3', tone: 'warn', group: 'Comments', at: at(3), link: { kind: 'web', href: 'https://example.org/customers/offer' }, actions: [{ id: 'done', label: 'Done' }] },
+        { title: 'Offer, version 3', detail: 'read twice', group: 'Pages', at: at(26), link: { kind: 'web', href: 'https://example.org/customers/offer' } }]),
+      roomSec('team', 'Team pages', [
+        { title: 'Shall we keep the old table?', detail: 'Plan for the move', group: 'Waiting for others', at: at(8), link: { kind: 'web', href: 'https://example.org/team/plan' } },
+        { title: 'Plan for the move', detail: 'new version today', group: 'Pages', at: at(5), link: { kind: 'web', href: 'https://example.org/team/plan' } },
+        { title: 'Notes on the pilot', detail: 'last week', group: 'Pages', at: at(150), link: { kind: 'web', href: 'https://example.org/team/pilot' } }]),
+    ] })
+  }
+
+  // the work page (group work, the By source view of the work tab) with jev:, so Jev orders its rows on a click: the
   // order Prio of Work through reads (round 4). Only with ?work_page=1: a work page also moves the day onto the start
   // page and adds By source and By Jev to the work tab, which the demo otherwise shows without
   if (!empty && opts.workPage === true) {
@@ -2895,14 +2911,14 @@ export function createMockTransport(opts = {}) {
       }
       // Jev off refuses what would call Jev; the kept order and a read-in with Haiku work without it (jev.py _asks_jev)
       const ranker = body?.ranker ?? 'jev'
-      if (path.startsWith('/api/jev/') && !jev && (path !== '/api/jev/rank' || (ranker === 'jev' && (body?.force || body?.daily)))) return fail(404, 'jev_off', 'Jev is off')
+      if (path.startsWith('/api/jev/') && !jev && (path !== '/api/jev/rank' || (ranker === 'jev' && body?.force))) return fail(404, 'jev_off', 'Jev is off')
       if (path === '/api/jev/rank') {
         const page = state.model.pages.find(p => p.id === body?.page && p.jev)
         if (!page) return fail(404, 'not_found', 'no page with jev: under that id')
         const day = isoIn(0, now())
         if (ranker === 'haiku' && body.force && !state.prio?.haiku?.enabled) return fail(409, 'prio_off', 'Reading in with Haiku is switched off')
         if (ranker === 'haiku' && body.force && !(state.prio?.haiku?.budget_left > 0)) return fail(429, 'prio_budget', 'Today\'s read-ins with Haiku are used up')
-        if (body.force || (body.daily && ranker === 'jev' && orders[page.id]?.day !== day)) {
+        if (body.force) {
           await new Promise(res => wait(res, 1200))
           orders[page.id] = jevOrder(page, now(), ranker, body.rows)
           if (ranker === 'haiku') {
@@ -2913,7 +2929,7 @@ export function createMockTransport(opts = {}) {
       }
       if (path === '/api/jev/run') {
         // the Jev tab: invented judgments from jev/logic.js, the real API is never asked
-        const r = jev(state.model, { force: !!body?.force, cacheOnly: !!body?.cache_only })
+        const r = jev(state.model, { force: !!body?.force })
         if (r.paid) await new Promise(res => wait(res, 2400))
         return ok(r.result)
       }

@@ -1083,10 +1083,10 @@ test('jev is optional: the page loads without scripts/web/jev/, no tab, no call,
     fs.writeFileSync(path.join(dir, 'web', 'package.json'), '{"type":"module"}')
     const comp = await import(pathToFileURL(path.join(dir, 'web', 'components.js')).href)
     const pages = { model: { pages: [{ id: 'x' }] } }
-    // the daily tabs first, then what stands behind More (Sessions, Workers, Agents, Check, Jev, pages with group more)
-    assert.deepEqual(comp.pageOrder({ ...pages, jev: { enabled: false } }), ['@start', 'briefing', '@files', '@chat', 'x', '@sessions', '@workers', '@check', '@settings'])
+    // the daily tabs first, then what stands behind More (Workers, Agents, pages with group more)
+    assert.deepEqual(comp.pageOrder({ ...pages, jev: { enabled: false } }), ['@start', 'briefing', '@files', '@chat', 'x', '@workers', '@settings'])
     assert.ok(!comp.pageOrder({ ...pages }).includes('@jev'))                       // no jev state at all: off
-    assert.ok(comp.pageOrder({ ...pages, jev: { enabled: true, ready: false } }).includes('@jev'))
+    assert.ok(!comp.pageOrder({ ...pages, jev: { enabled: true, ready: true } }).includes('@jev'), 'no tab: the settings lead to it')
     // the demo mode runs without the Jev files too, and shows Jev as off
     const mock = await import(pathToFileURL(path.join(dir, 'web', 'mock.js')).href)
     assert.deepEqual(mock.buildState().jev, { enabled: false, ready: false, reason: 'off' })
@@ -1096,15 +1096,16 @@ test('jev is optional: the page loads without scripts/web/jev/, no tab, no call,
   const comp = readComponents()
   assert.doesNotMatch(comp, /^import[^\n]*jev\//m)                                  // never a static import
   assert.match(comp, /useJevPage\(!!\(s\.jev\?\.enabled && s\.jev\?\.ready\)\)/)    // loaded only when on and ready
-  assert.match(comp, /\$\{s\.jev\?\.enabled && !jevInWork\(s\) \? tab\(JEV_PAGE/)   // the tab only when on, and not folded into the work tab
+  assert.doesNotMatch(comp, /tab\(JEV_PAGE/)
+  assert.match(comp, /\$\{s\.jev\?\.enabled \? html`<\$\{Card\} title="Jev"/)       // the way to it, only while it is on
   assert.doesNotMatch(read('index.html'), /jev/)
   // the page asks /api/jev only through jevRun (the Jev page), jevRank (the order of a work page), jevWork
-  // (the Jev view of the work tab, the order of its work page), and Prio's flowPrioOrder (the kept or daily order)
+  // (the Jev view of the work tab, the order of its work page), and Prio's flowPrioOrder (the kept order)
   // and flowPrioRead (a read-in with Jev or Haiku)
   const app = read('app.js')
   assert.equal((app.match(/\/api\/jev/g) ?? []).length, 5)
   assert.match(app, /async flowPrioRead\(page, ranker\) \{[\s\S]{0,600}api\.post\('\/api\/jev\/rank', \{ page, force: true, ranker, rows/)
-  assert.match(app, /jevWork: async[^\n]*\n\s*const res = await api\.post\('\/api\/jev\/rank', \{ page, force: !!force, daily: !force \}\)/)
+  assert.match(app, /jevWork: async[^\n]*\n\s*const res = await api\.post\('\/api\/jev\/rank', \{ page, force: !!force \}\)/)
   assert.match(app, /jevRun: \([^)]*\) => api\.post\('\/api\/jev\/run'/)
   assert.match(app, /const res = await api\.post\('\/api\/jev\/rank'/)
   // the order strip stands only where Jev is on and ready, and only it calls jevRank
@@ -1123,7 +1124,7 @@ test('agents: the Agents tab only where the Bridge knows a peer, and a message o
     const comp = await import(pathToFileURL(path.join(dir, 'web', 'components.js')).href)
     assert.ok(!comp.pageOrder({ agents: { peers: [] } }).includes('@agents'))
     assert.ok(!comp.pageOrder({}).includes('@agents'))
-    assert.deepEqual(comp.pageOrder({ agents: { peers: [{ id: 'a' }] } }).slice(4, 7), ['@sessions', '@workers', '@agents'])
+    assert.deepEqual(comp.pageOrder({ agents: { peers: [{ id: 'a' }] } }).slice(4, 6), ['@workers', '@agents'])
     assert.ok(comp.morePages({ agents: { peers: [{ id: 'a' }] } }).has('@agents'))
     // the Chat as cmux carries the agents as its A2A area: no tab of their own there (bridge_cockpit_chat_a2a.test.mjs)
     assert.ok(!comp.pageOrder({ agents: { peers: [{ id: 'a' }] }, rooms: { layout: 'workspaces' } }).includes('@agents'))
@@ -1280,8 +1281,8 @@ test('the page bar keeps the daily tabs in front and the rest behind More, in th
     fs.writeFileSync(path.join(dir, 'web', 'package.json'), '{"type":"module"}')
     const comp = await import(pathToFileURL(path.join(dir, 'web', 'components.js')).href)
     const s = { model: { pages: [{ id: 'inbox' }, { id: 'llm', group: 'more' }, { id: 'tasks', group: 'main' }, { id: 'today', group: 'day' }] } }
-    assert.deepEqual(comp.pageOrder(s), ['@start', 'briefing', '@files', '@chat', 'inbox', 'tasks', '@sessions', '@workers', '@check', 'llm', '@settings'])
-    assert.deepEqual([...comp.morePages(s)], ['@sessions', '@workers', '@check', 'llm', '@settings'])
+    assert.deepEqual(comp.pageOrder(s), ['@start', 'briefing', '@files', '@chat', 'inbox', 'tasks', '@workers', 'llm', '@settings'])
+    assert.deepEqual([...comp.morePages(s)], ['@workers', 'llm', '@settings'])
     // a page of group day has no tab: its sections stand under the day list of Today
     assert.ok(!comp.pageOrder(s).includes('today'))
   } finally {
@@ -1388,7 +1389,7 @@ test('the briefing headline counts what the Briefing tab counts, the header does
 
 test('the agent tab column stands only where work is handed to the AI: the work tab and the chat', async () => {
   const logic = await import(pathToFileURL(path.join(WEB, 'logic.js')).href)
-  for (const p of ['@start', '@sessions', '@workers', '@check', '@agents', 'calendar', 'github', 'ops', undefined])
+  for (const p of ['@start', '@workers', '@agents', 'calendar', 'github', 'ops', undefined])
     assert.equal(logic.railShown(p), false, String(p))
   for (const p of ['briefing', '@chat']) assert.equal(logic.railShown(p), true, p)
   assert.equal(logic.railShown('@chat', 'workspaces'), false)          // the chat as cmux holds the tabs itself
@@ -1530,7 +1531,7 @@ test('a work page in the order of Jev: ranked rows first, each with its label, t
   assert.deepEqual(logic.jevList(sections, null, kinds).ranked, [])
 })
 
-test('a page of group work folds into the work tab, and with it the Jev tab', async () => {
+test('a page of group work folds into the work tab, and Jev has no tab with or without it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-cockpit-work-'))
   try {
     fs.cpSync(WEB, path.join(dir, 'web'), { recursive: true })
@@ -1539,9 +1540,8 @@ test('a page of group work folds into the work tab, and with it the Jev tab', as
     const pages = [{ id: 'work', title: 'Work', group: 'work', jev: true }, { id: 'ops' }]
     const s = { model: { pages }, jev: { enabled: true, ready: true } }
     // no tab for the work page and none for Jev: both are views of the one work tab
-    assert.deepEqual(comp.pageOrder(s), ['@start', 'briefing', '@files', '@chat', 'ops', '@sessions', '@workers', '@check', '@settings'])
-    // without a work page the Jev tab stays where it was
-    assert.ok(comp.pageOrder({ model: { pages: [{ id: 'ops' }] }, jev: { enabled: true } }).includes('@jev'))
+    assert.deepEqual(comp.pageOrder(s), ['@start', 'briefing', '@files', '@chat', 'ops', '@workers', '@settings'])
+    assert.ok(!comp.pageOrder({ model: { pages: [{ id: 'ops' }] }, jev: { enabled: true } }).includes('@jev'))
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -2784,7 +2784,7 @@ test('ticker: a page target opens pages the controller routes itself, Today only
   assert.equal(logic.tickerPage({ model: null }, 'gone', []), 'briefing')
   // the band leads through goTo, which toasts and notes share (views/home.js)
   const tk = read('views/home.js')
-  assert.match(tk, /case 'page': \{\s*const done = c\.setPage\(tickerPage\(s, target\.id, pageOrder\(s\)\)\)/)
+  assert.match(tk, /case 'page': \{\s*const done = c\.setPage\(tickerPage\(s, target\.id, openPages\(s\)\)\)/)
   assert.match(tk, /case 'item': return c\.openItem\(target\.key, null\)/)
 })
 

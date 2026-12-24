@@ -285,6 +285,7 @@ LABELS = {
     # the cockpit's Setup page (briefing.py collect --setup, scripts/bridge-setup.py)
     "page_cockpit-block": "Briefing",
     "page_cockpit-log": "Log",
+    "page_cockpit-rooms": "Data Rooms",
     "section_cockpit_block": "Go through",
     "cockpit_block_empty": "Nothing to go through today",
     "cockpit_log_empty": "No log row yet",
@@ -544,6 +545,7 @@ LABELS_DE = {
     "section_workplace": "Arbeitsplatz",
     "page_cockpit-block": "Briefing",
     "page_cockpit-log": "Log",
+    "page_cockpit-rooms": "Data Rooms",
     "section_cockpit_block": "Durchgehen",
     "cockpit_block_empty": "Heute ist nichts durchzugehen",
     "cockpit_log_empty": "Noch keine Logzeile",
@@ -630,6 +632,14 @@ SETUP_SECTIONS = tuple(e["id"] for e in SETUP_ENTRIES)
 # Their pages come with the profile as `_cockpit_pages`, after its own, and can be switched off like any other
 COCKPIT_BLOCK, COCKPIT_LOG = "cockpit-block", "cockpit-log"
 COCKPIT_SECTIONS = (COCKPIT_BLOCK, COCKPIT_LOG)
+# what is open in the data rooms: a page without a tab, drawn on the cockpit's Data Rooms page, one section per room
+COCKPIT_ROOMS, ROOM_PREFIX, ROOMS_GROUP = "cockpit-rooms", "cockpit-room-", "rooms"
+
+
+def is_cockpit_section(sid: object) -> bool:
+    """Whether a section id is one the cockpit adds itself (briefing.py with_cockpit_pages)"""
+    return isinstance(sid, str) and (sid in COCKPIT_SECTIONS or sid.startswith(ROOM_PREFIX))
+
 PAGE_KEYS = {"id", "title", "sections", "group", "overview", "jev", "cards", "under", "search"}
 # the cockpit's own pages a profile may place under one of its pages (`{id: "@workers", under: ops}`): an id
 # and `under`, never sections; the page then has no tab, the bar of the folder it stands in opens it
@@ -3619,6 +3629,18 @@ def _task_lines(item: dict) -> list:
     return lines
 
 
+# the marks of a github-work row that waits on you: assigned to you, your review asked, your own pull request
+GITHUB_YOURS = ("mine", "ask_review", "my_pr")
+
+
+def weighs(row: dict, provider: object = None) -> bool:
+    """Whether a row counts on its page's tab: every one that is not dim; of a github-work section, which knows whose a
+    card is, only what waits on you, so the tab never counts everybody's cards"""
+    if row.get("tone") == "dim":
+        return False
+    return provider != "github-work" or any(f in GITHUB_YOURS for f in row.get("flags") or [])
+
+
 def _page_section(section: dict, entry: dict, now: dt.datetime, labels: dict, root: Path | None = None,
                   marks: list = (), you=WHO_YOU) -> dict:
     kind = section.get("kind") or ""
@@ -3639,7 +3661,7 @@ def _page_section(section: dict, entry: dict, now: dt.datetime, labels: dict, ro
     if kind == "calendar":
         mark_overlaps(rows)
     weight = sum(_today_count(i) for i in items) if kind == "commits" else \
-        sum(1 for r in rows if r["tone"] != "dim")
+        sum(1 for r in rows if weighs(r, section.get("provider")))
     if entry.get("badge") is False:   # listed, but not what the tab's number counts
         weight = 0
     return {"id": section["id"], "kind": kind, "title": section.get("title") or section["id"],
@@ -3740,10 +3762,11 @@ def pages(result: dict, profile: dict, root: Path | None = None) -> list:
         for pid in DEFAULT_PAGES:
             plan.append((pid, labels[f"page_{pid}"],
                          [{"id": sid} for sid, s in sections.items()
-                          if PAGE_OF_KIND.get(s.get("kind")) == pid and sid not in (*SETUP_SECTIONS, *COCKPIT_SECTIONS)],
+                          if PAGE_OF_KIND.get(s.get("kind")) == pid and sid not in SETUP_SECTIONS
+                          and not is_cockpit_section(sid)],
                          DEFAULT_PAGE_GROUP[pid], False, None))
     for page in _own_pages(profile):
-        plan.append((page["id"], labels[f"page_{page['id']}"], page["sections"], "main", False, None))
+        plan.append((page["id"], labels[f"page_{page['id']}"], page["sections"], page.get("group", "main"), False, None))
         if page.get("search"):
             searches.add(page["id"])
     # collected for something else (a file another page reads), shown nowhere
@@ -3778,7 +3801,7 @@ def pages(result: dict, profile: dict, root: Path | None = None) -> list:
                         **({"search": True} if pid in searches else {})})
     # a page under another has no tab: the parent names its sub pages in the listed order (`subs`), a sub page
     # without a section of its own is none, and neither side may be a page without a tab (group work or day)
-    shown = {p["id"]: p for p in out if p["group"] not in ("work", "day")}
+    shown = {p["id"]: p for p in out if p["group"] not in ("work", "day", ROOMS_GROUP)}
     below = {pid for pid, _ in unders}
     for pid, under in unders:
         if under in shown and under not in below and (pid in PLACED_PAGES or pid in shown) \
@@ -3824,7 +3847,8 @@ def page_catalog(profile: dict) -> list:
                         "under": page.get("under") if isinstance(page.get("under"), str) and page.get("under") else None})
     else:
         for pid in DEFAULT_PAGES:
-            ids = [x for x, s in by_id.items() if PAGE_OF_KIND.get(s.get("kind")) == pid and x not in (*SETUP_SECTIONS, *COCKPIT_SECTIONS)]
+            ids = [x for x, s in by_id.items() if PAGE_OF_KIND.get(s.get("kind")) == pid and x not in SETUP_SECTIONS
+                   and not is_cockpit_section(x)]
             if ids:
                 out.append({"id": pid, "title": labels[f"page_{pid}"], "sections": [entry(x) for x in ids],
                             "group": DEFAULT_PAGE_GROUP[pid], "under": None})
@@ -3832,7 +3856,7 @@ def page_catalog(profile: dict) -> list:
         ids = [e["id"] for e in page["sections"] if e["id"] in by_id]
         if ids:
             out.append({"id": page["id"], "title": labels[f"page_{page['id']}"], "sections": [entry(x) for x in ids],
-                        "group": "main", "under": None})
+                        "group": page.get("group", "main"), "under": None})
     skip = view.get("page_skip") if isinstance(view.get("page_skip"), list) else []
     placed = {x["id"] for p in out for x in p["sections"]} | {x for x in skip if isinstance(x, str)} | set(SETUP_SECTIONS)
     if configured is None or view.get("page_rest", "show") != "hide":

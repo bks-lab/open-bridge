@@ -1465,3 +1465,10 @@ def test_calm_names_a_task_by_its_next_step():
     text = _calm([sec("tasks", "tasks", [task_item("t1", "Contest: prepare", nxt={"what": "Mark sheet A", "due": "2026-10-05"})])],
                  CALM_SECTIONS)
     assert "1. [Mark sheet A](work/tasks/t1/STATUS.md)" in text
+
+
+def test_a_github_work_section_weighs_only_what_waits_on_you():
+    rows = [{"tone": None, "flags": ["mine"]}, {"tone": None, "flags": ["ask_review"]}, {"tone": "warn", "flags": ["my_pr"]},
+            {"tone": None, "flags": []}, {"tone": "warn"}, {"tone": "dim", "flags": ["mine"]}]
+    assert sum(bv.weighs(r, "github-work") for r in rows) == 3
+    assert sum(bv.weighs(r, "github") for r in rows) == 5

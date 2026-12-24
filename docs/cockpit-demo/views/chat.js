@@ -9,7 +9,7 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/ht
 import { personOf, short, askList, askOutcome, canTab, centsText, chatStamp, chatReminders, doWord, flowBucketsOn, handoffStatus, isoDate, keepHoursOf, listedChats, reminderArgs } from '../logic.js'
 import { T, language } from '../text.js'
 import { Segmented } from './detail.js'
-import { ControlNotice } from './header.js'
+import { ControlNotice, FolderBar } from './header.js'
 import { LaunchPick } from './launch.js'
 import { ASK_MAX, openTabRoom } from './nav.js'
 import { useFocusOnOpen } from './overlays.js'
@@ -333,6 +333,7 @@ function ChatOn({ s, c }) {
   const [forgetArmed, setForgetArmed] = useState(null)
   useEffect(() => { document.getElementById('quick-input')?.focus() }, [conv?.id])
   return html`<div class="col col-page chatpage term">
+    <${FolderBar} s=${s} c=${c} />
     <header class="page-head"><h2 class="detail-title">${t.chatTab}</h2><${ModelPick} s=${s} c=${c} />
       ${conv && !conv.running ? html`<button type="button" class=${`chip quick-conv agent-forget${forgetArmed === conv.id ? ' is-armed' : ''}`}
         title=${t.quickForgetHint} onBlur=${() => setForgetArmed(null)}

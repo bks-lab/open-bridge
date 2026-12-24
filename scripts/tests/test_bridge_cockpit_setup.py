@@ -720,6 +720,44 @@ def test_a_page_of_the_profile_wins_over_the_cockpits_own():
     assert bf.with_cockpit_pages(own, ROOT, {})["_cockpit_pages"] == []
 
 
+def room_bridge(tmp_path):
+    root = bridge(tmp_path, {**GOOD, "work": {"enabled": False}})
+    (root / "infra" / "data-rooms").mkdir(parents=True)
+    for name, extra in (("team", {"items": {"skill": "pages", "api": "https://api.example.org", "auth": "sso"}}), ("quiet", {})):
+        (root / "infra" / "data-rooms" / f"{name}.yaml").write_text(yaml.safe_dump({
+            "name": name, "scope": "org", "title": name.title(), "url": "https://pages.example.org", "audience": "team", **extra}), encoding="utf-8")
+    script = root / "skills" / "pages" / "scripts" / "cockpit_items.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("import json, sys\n"
+                      "if '--act' in sys.argv: print('did ' + sys.argv[-1])\n"
+                      "else: print(json.dumps([{'id': 'c1', 'title': 'A comment', 'tone': 'warn', 'group': 'Comments',"
+                      " 'actions': [{'id': 'done', 'label': 'Done'}]}]))\n", encoding="utf-8")
+    return root
+
+
+def test_what_is_open_in_a_data_room_is_a_page_without_a_place_in_the_bar(tmp_path, capsys):
+    root = room_bridge(tmp_path)
+    assert "cockpit-rooms" not in {p["id"] for p in collected(root, capsys=capsys)["pages"]}, "the terminal briefing asks no room"
+    data = collected(root, "--skip", "calendar", "--cockpit-pages", capsys=capsys)
+    pages = {p["id"]: p for p in data["pages"]}
+    page = pages["cockpit-rooms"]
+    assert (page["group"], [s["id"] for s in page["sections"]]) == ("rooms", ["cockpit-room-team"])
+    row = page["sections"][0]["items"][0]
+    assert (row["title"], row["tone"], row["group"]) == ("A comment", "warn", "Comments")
+    # on that page alone, and in no bucket of the briefing
+    assert [p for p in pages if any(s["id"] == "cockpit-room-team" for s in pages[p]["sections"])] == ["cockpit-rooms"]
+    assert not [r for b in (data.get("view") or {}).get("buckets", []) for r in b["items"] if r.get("section") == "cockpit-room-team"]
+    # the row's step runs through the same script, whether or not this run collected the page
+    assert bf.main(["--root", str(root), "act", "mine", "cockpit-room-team", "c1", "done"]) == 0
+    assert "did done" in capsys.readouterr().out
+    assert "cockpit-rooms" not in pages_of(root, capsys, "--skip-page", "cockpit-rooms")
+
+
+def test_the_ids_of_the_rooms_are_reserved():
+    own = {"schema_version": 1, "scope": "user", "id": "mine", "for": "ada", "sections": [{"kind": "command", "id": "cockpit-room-x", "argv": ["x"]}]}
+    assert any("cockpit-room-x" in p and "reserved" in p for p in bf.profile_problems(own, "mine"))
+
+
 def test_one_computer_may_switch_the_two_pages_off(tmp_path, capsys):
     root = bridge(tmp_path, {**GOOD, "work": {"enabled": False}})
     data = collected(root, "--skip", "calendar", "--cockpit-pages", "--skip-page", "cockpit-log", "--skip-page", "cockpit-block",

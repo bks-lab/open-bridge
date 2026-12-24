@@ -27,8 +27,8 @@ import { Segmented, TabClose } from './detail.js'
 import { HistoryPanel, KeyStrip, NewChat, NewWorkspace, Pop, SelectionBar, StatusChips, TabMenu, ToolBar, WorkspaceMenu, WriteStrip, usePop } from './termtools.js'
 import { AnswerBar, EmptyField, FieldBar, FieldClose, FieldGrid, FieldGrip, TopicPane, dragTab } from './fields.js'
 import { Btn, Dot, Empty, Icon, StateLine, WalkBar } from './parts.js'
-import { ControlNotice } from './header.js'
-import { chatAreaOf, openOrigin } from './nav.js'
+import { ControlNotice, FolderBar } from './header.js'
+import { agentsInChat, chatAreaOf, openOrigin } from './nav.js'
 import { LiveWord, ScreenNote, TabWarnings, TermScreen, useTabScreen } from './tabs.js'
 
 const CHATS_SHOWN = 6
@@ -484,11 +484,11 @@ function BridgePane({ c, b }) {
 }
 
 /** Above the sidebar: Work (the workspaces, tabs and chats) or A2A (the agents, with how many and what
- *  they signal, agents.js agentBadge). Only where this Bridge knows a peer */
+ *  they signal, agents.js agentBadge). Only where this Bridge knows a peer and has no Bridges page */
 function AreaSwitch({ s, c, area }) {
   const t = T()
   const peers = s.agents?.peers ?? []
-  if (!peers.length) return null
+  if (!peers.length || !agentsInChat(s)) return null
   return html`<div class="rooms-area">
     <${Segmented} label=${t.chatArea.label} u="chat" current=${area} onPick=${v => c.setChatArea(v)}
       values=${[['work', t.chatArea.work], ['a2a', html`${t.chatArea.a2a(peers.length)}<${AgentMark} kind=${agentBadge(s)} />`]]} />
@@ -548,6 +548,7 @@ export function RoomsPage({ s, c }) {
   }
   pane = pane ?? html`<${ChatPane} s=${s} c=${c} />`
   return html`<div class=${`col col-page roomspage term${s.ui.fieldsFull && here.kind === 'tab' ? ' is-full' : ''}`}>
+    <${FolderBar} s=${s} c=${c} />
     <${ControlNotice} s=${s} c=${c} />
     <${TabWarnings} s=${s} />
     <div class="rooms-grid">

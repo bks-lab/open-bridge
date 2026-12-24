@@ -454,10 +454,11 @@ def with_setup(profile: dict, root: Path, cfg: dict) -> dict:
 
 
 def with_cockpit_pages(profile: dict, root: Path, cfg: dict) -> dict:
-    """The profile with the cockpit's Briefing (the daily block, checked off) and Log, each only where the profile has
+    """The profile with the cockpit's Briefing (the daily block, checked off), its Log and what is open in the data
+    rooms (room_sections). Briefing and Log stand only where the profile has
     no such page itself (`collect --cockpit-pages`: the cockpit passes it, a briefing in the chat never does). The Log
-    shows the profile's own activity section where there is one. `view.page_skip` with `cockpit-block` or
-    `cockpit-log` leaves one out for good, Settings, On this machine for one computer."""
+    shows the profile's own activity section where there is one. `view.page_skip` with `cockpit-block`,
+    `cockpit-log` or `cockpit-rooms` leaves one out for good, Settings, On this machine for one computer."""
     view = _view()
     cfgd = profile.get("view") if isinstance(profile.get("view"), dict) else {}
     words = view._labels(cfgd, conversation_language(cfg))
@@ -480,7 +481,25 @@ def with_cockpit_pages(profile: dict, root: Path, cfg: dict) -> dict:
             added.append({"kind": "activity", "id": own, "title": words["section_activity"], "days": 7, "bucket": "none"})
         pages.append({"id": view.COCKPIT_LOG, "search": True, "sections": [{"id": own, "view": "log", "badge": False,
                                                                            "empty": words["cockpit_log_empty"]}]})
+    rooms = [] if view.COCKPIT_ROOMS in skip else room_sections(root)
+    if rooms:
+        added += rooms
+        pages.append({"id": view.COCKPIT_ROOMS, "group": view.ROOMS_GROUP,
+                      "sections": [{"id": s["id"], "view": "tiles", "steps": "buttons"} for s in rooms]})
     return {**profile, "sections": [*sections, *(s for s in added if s["id"] not in kinds)], "_cockpit_pages": pages}
+
+
+def room_sections(root: Path) -> list:
+    """What is open in each data room that says how to ask it (infra/data-rooms/, `items`), one command section per
+    room. The cockpit draws them on its Data Rooms page; no briefing lists them (bucket none)."""
+    from lib import data_rooms
+    out = []
+    for room in data_rooms.read(root)["rooms"]:
+        argv = data_rooms.items_argv(root, room)
+        if argv:
+            out.append({"kind": "command", "id": f"{_view().ROOM_PREFIX}{room['id']}", "title": room["title"], "bucket": "none",
+                        "cache_minutes": 3, "argv": argv, "actions_argv": [*argv, "--act", "{id}", "{action}"]})
+    return out
 
 
 def select(root: Path, cfg: dict, pid: str | None = None) -> dict:
@@ -738,7 +757,7 @@ def profile_problems(data, stem: str) -> list:
             out.append(f"{where}: id {sid!r} used twice (give one section an `id:`)")
         if sid in _view().SETUP_SECTIONS:
             out.append(f"{where}: id {sid!r} is reserved for the cockpit's Setup page (briefing.py collect --setup)")
-        if sid in _view().COCKPIT_SECTIONS:
+        if _view().is_cockpit_section(sid):
             out.append(f"{where}: id {sid!r} is reserved for the cockpit's own pages (briefing.py collect --cockpit-pages)")
         seen.add(sid)
         for key in sorted(set(s) - SECTION_KEYS):
@@ -2680,7 +2699,7 @@ def act(root: Path, cfg: dict, profile: dict, section_ref: str, row_id: str, act
     (the row may be gone by then); the command checks it. Returns (exit code, output or reason)."""
     if section_ref in _view().SETUP_SECTIONS:      # the Setup page's steps, whether or not this run collected it
         profile = with_setup(profile, root, cfg)
-    if section_ref in _view().COCKPIT_SECTIONS:
+    if _view().is_cockpit_section(section_ref):
         profile = with_cockpit_pages(profile, root, cfg)
     section = next((s for s in profile.get("sections") or [] if section_id(s) == section_ref), None)
     if section and section.get("kind") == "calendar":

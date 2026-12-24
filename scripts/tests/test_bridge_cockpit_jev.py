@@ -97,7 +97,7 @@ def fake_app(model, state_dir=None, now=1_760_000_000_000):
 DAY_MS = 86_400_000
 
 
-def test_run_caches_same_rows_and_force_asks_again():
+def test_run_reads_without_a_click_and_force_asks_again():
     calls = []
 
     def call(payload, key):
@@ -105,7 +105,8 @@ def test_run_caches_same_rows_and_force_asks_again():
         return answers(jev.collect_tasks(MODEL))
 
     app = fake_app(MODEL)
-    a = jev.run(app, {}, call=call, key=lambda: "k")
+    assert jev.run(app, {}, call=call, key=lambda: pytest.fail("no key without a click"))["stale"] is True and calls == []
+    a = jev.run(app, {"force": True}, call=call, key=lambda: "k")
     b = jev.run(app, {}, call=call, key=lambda: "k")
     c = jev.run(app, {"force": True}, call=call, key=lambda: "k")
     assert (a["cached"], b["cached"], c["cached"]) == (False, True, False)
@@ -123,7 +124,7 @@ def test_cache_only_never_calls_and_reports_stale_rows():
     app = fake_app(MODEL)
     first = jev.run(app, {"cache_only": True}, call=call, key=lambda: pytest.fail("no key for a cache probe"))
     assert first["stale"] is True and first["digest"] and calls == []
-    rated = jev.run(app, {}, call=call, key=lambda: "k")
+    rated = jev.run(app, {"force": True}, call=call, key=lambda: "k")
     again = jev.run(app, {"cache_only": True}, call=call, key=lambda: "k")
     assert again["cached"] is True and again["digest"] == rated["digest"] == first["digest"]
     assert "stale" not in again and calls == ["k"]
@@ -183,7 +184,7 @@ def test_status_is_off_unless_switched_on_and_ready_only_with_a_key():
     assert seen == [["/usr/bin/security", "find-generic-password", "-s", "svc", "-a", "acct"]]   # never -w: no secret read
 
 
-def test_once_per_day_by_itself_and_kept_across_a_restart(tmp_path):
+def test_a_rating_stays_until_a_click_and_across_a_restart(tmp_path):
     calls = []
 
     def call(payload, key):
@@ -191,16 +192,16 @@ def test_once_per_day_by_itself_and_kept_across_a_restart(tmp_path):
         return answers(jev.collect_tasks(MODEL))
 
     app = fake_app(MODEL, tmp_path)
-    first = jev.run(app, {}, call=call, key=lambda: "k")
+    first = jev.run(app, {"force": True}, call=call, key=lambda: "k")
     assert first["cached"] is False and first["usage"] == {"input_tokens": 1, "output_tokens": 1}
     assert first["price"] is None, "the API names no price, nothing is estimated"
     assert first["today"]["ratings"] == 1 and (tmp_path / "jev.json").exists()
-    # the dashboard changes later the same day: no second automatic rating, only the note
+    # the dashboard changes later the same day: only the note
     app.collector.model = {"sections": [{"rows": [{"key": "z", "title": "Neue Aufgabe"}]}]}
     later = jev.run(app, {}, call=call, key=lambda: "k")
     assert later["cached"] is True and later["changed"] is True and len(calls) == 1
     assert later["at_ms"] == first["at_ms"]
-    # a restart reads jev.json: still today's rating, still no call
+    # a restart reads jev.json: still that rating, still no call
     again = fake_app(app.collector.model, tmp_path)
     kept = jev.run(again, {}, call=call, key=lambda: "k")
     assert kept["cached"] is True and kept["digest"] == first["digest"] and len(calls) == 1
@@ -208,9 +209,10 @@ def test_once_per_day_by_itself_and_kept_across_a_restart(tmp_path):
     forced = jev.run(again, {"force": True}, call=call, key=lambda: "k")
     assert forced["cached"] is False and forced["today"]["ratings"] == 2
     assert forced["today"]["input_tokens"] == 2 and forced["today"]["output_tokens"] == 2
-    # the first request of the next day rates once by itself, the total starts again
+    # the next day rates nothing by itself either; a click does, and the total starts again
     again.set_ms(1_760_000_000_000 + DAY_MS)
-    nextday = jev.run(again, {}, call=call, key=lambda: "k")
+    assert jev.run(again, {}, call=call, key=lambda: "k")["cached"] is True and len(calls) == 2
+    nextday = jev.run(again, {"force": True}, call=call, key=lambda: "k")
     assert nextday["cached"] is False and nextday["today"]["ratings"] == 1 and len(calls) == 3
     assert calls[0] != calls[2]
     assert jev.run(again, {}, call=call, key=lambda: "k")["cached"] is True and len(calls) == 3
@@ -229,7 +231,7 @@ def test_a_broken_store_file_is_ignored(tmp_path):
     (tmp_path / "jev.json").write_text("{not json", encoding="utf-8")
     calls = []
     app = fake_app(MODEL, tmp_path)
-    out = jev.run(app, {}, call=lambda p, k: calls.append(1) or answers(jev.collect_tasks(MODEL)), key=lambda: "k")
+    out = jev.run(app, {"force": True}, call=lambda p, k: calls.append(1) or answers(jev.collect_tasks(MODEL)), key=lambda: "k")
     assert out["cached"] is False and calls == [1]
 
 
@@ -335,24 +337,38 @@ def test_rank_orders_on_the_click_and_keeps_the_order(tmp_path):
     assert again["order"]["items"] == order["items"] and len(sent) == 1
 
 
-def test_rank_daily_orders_once_a_day_by_itself(tmp_path):
-    # the work page's Jev view asks with daily: the first request of a day orders, later ones of the
-    # same day answer the kept order without a call, the next day orders again; the private filter
-    # of the page applies as on the click
+def test_rank_orders_nothing_without_a_click(tmp_path):
+    # `daily` is what an older page still sends: it reads the kept order, on the first day and on every later one
+    day = 1_760_000_000_000
+    never = lambda payload, key: pytest.fail("no call without a click")  # noqa: E731
+    none = jev.rank(work_app(tmp_path, now=day), {"page": "arbeit", "daily": True}, call=never, key=lambda: "k")
+    assert none["order"] is None
+    first = jev.rank(work_app(tmp_path, now=day), {"page": "arbeit", "force": True}, key=lambda: "k",
+                     call=lambda p, k: answers([{"id": t["id"]} for t in p["state"]["tasks"]], first="t2"))
+    assert first["order"]["sent"] == 4 and first["order"]["skipped"]["private"] == 3
+    for later in (3_600_000, 86_400_000):
+        for body in ({"page": "arbeit"}, {"page": "arbeit", "daily": True}):
+            out = jev.rank(work_app(tmp_path, now=day + later), body, call=never, key=lambda: "k")
+            assert out["order"]["at_ms"] == first["order"]["at_ms"]
+
+
+def test_the_jev_page_holds_back_what_a_work_page_holds_back(tmp_path):
+    app = work_app(tmp_path)
+    app.collector.view = {"pages": [{"id": "arbeit", "jev": {"private": ["Clinic"], "skip_sections": ["mine"]}}]}
+    app.collector.page_items = lambda p, s: ([{"task": "s", "title": "Skipped"}], 1)
+    app.collector.view["pages"][0]["sections"] = [{"id": "mine", "kind": "tasks", "title": "Mine"}]
+    rows = [{"key": "a", "title": "Invoice"}, {"key": "b", "title": "Call", "detail": "the CLINIC on Monday"},
+            {"key": "c", "title": "Plan", "why": ["deep: clinic"]}, {"key": "task:s", "title": "Skipped", "task": "s"}]
+    app.collector.model = {"sections": [{"rows": rows}], "task_rows": [{"key": "d", "title": "clinic form"}]}
     sent = []
 
     def call(payload, key):
-        sent.append(payload)
-        return answers([{"id": t["id"]} for t in payload["state"]["tasks"]], first="t2")
+        sent.append(json.dumps(payload))
+        return answers(payload["state"]["tasks"])
 
-    day = 1_760_000_000_000
-    first = jev.rank(work_app(tmp_path, now=day), {"page": "arbeit", "daily": True}, call=call, key=lambda: "k")
-    assert len(sent) == 1 and first["order"]["sent"] == 4 and first["order"]["skipped"]["private"] == 3
-    assert first["today"]["ratings"] == 1
-    later = jev.rank(work_app(tmp_path, now=day + 3_600_000), {"page": "arbeit", "daily": True}, call=call, key=lambda: "k")
-    assert len(sent) == 1 and later["order"]["at_ms"] == first["order"]["at_ms"]
-    jev.rank(work_app(tmp_path, now=day + 86_400_000), {"page": "arbeit", "daily": True}, call=call, key=lambda: "k")
-    assert len(sent) == 2
+    out = jev.run(app, {"force": True}, call=call, key=lambda: "k")
+    assert out["skipped"] == {"private": 3, "section": 1} and [i["title"] for i in out["plan"]["items"]] == ["Invoice"]
+    assert "clinic" not in sent[0].lower() and "Skipped" not in sent[0]
 
 
 def test_rank_order_carries_what_the_matrix_draws(tmp_path):
@@ -410,7 +426,7 @@ def test_the_source_of_an_inbox_item_is_read_from_its_folder(tmp_path):
 
 
 # ------------------------------------------------------------------ one order at a time per page (#383)
-# Two open tabs both ask with daily on load; the second waits for the first and answers its order instead
+# Two open tabs both click; the second waits for the first and answers its order instead
 # of paying for it again. Tokens are booked after every batch, so a later failure keeps what was spent.
 
 def _blocking_call(entered, release, sent):
@@ -422,7 +438,7 @@ def _blocking_call(entered, release, sent):
     return call
 
 
-def test_rank_two_daily_requests_for_one_page_call_jev_once(tmp_path):
+def test_rank_two_clicks_for_one_page_call_jev_once(tmp_path):
     import threading
     import time as _time
     entered, release, sent, out = threading.Event(), threading.Event(), [], {}
@@ -430,7 +446,7 @@ def test_rank_two_daily_requests_for_one_page_call_jev_once(tmp_path):
     app = work_app(tmp_path)
 
     def ask(name):
-        out[name] = jev.rank(app, {"page": "arbeit", "daily": True}, call=call, key=lambda: "k")
+        out[name] = jev.rank(app, {"page": "arbeit", "force": True}, call=call, key=lambda: "k")
 
     first = threading.Thread(target=ask, args=("first",))
     first.start()
@@ -532,7 +548,7 @@ def test_rank_counts_a_multi_batch_order_as_one_rating(monkeypatch, tmp_path):
     assert (out["today"]["ratings"], out["today"]["input_tokens"], out["today"]["unknown"]) == (1, 3, 0)
 
 
-def test_rank_two_daily_requests_on_a_fresh_app_call_jev_once(monkeypatch, tmp_path):
+def test_rank_two_clicks_on_a_fresh_app_call_jev_once(monkeypatch, tmp_path):
     # a restarted cockpit with two tabs: both first requests arrive before either state exists. A slow
     # read of the state files widens the window in which each thread would build a state of its own.
     import threading
@@ -556,7 +572,7 @@ def test_rank_two_daily_requests_on_a_fresh_app_call_jev_once(monkeypatch, tmp_p
 
     def ask(name):
         start.wait(5)
-        out[name] = jev.rank(app, {"page": "arbeit", "daily": True}, call=call, key=lambda: "k")
+        out[name] = jev.rank(app, {"page": "arbeit", "force": True}, call=call, key=lambda: "k")
 
     threads = [threading.Thread(target=ask, args=(n,)) for n in ("a", "b")]
     for t in threads:

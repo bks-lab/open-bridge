@@ -339,12 +339,12 @@ def _today_of(st: JevState, day: str) -> dict:
 
 def run(app, body: dict, call: Callable[[dict, str], dict] | None = None,
         key: Callable[[], str] | None = None) -> dict:
-    """POST /api/jev/run {force?, cache_only?}: rates what the dashboard holds now.
+    """POST /api/jev/run {force?, cache_only?}: rates what the dashboard holds now, only on a click (force).
 
-    Without flags Jev runs by itself at most once per day: a rating from today answers every
-    later request, also after a restart (jev.json), with `changed: true` when the rows differ
-    since; the first request of a new day rates once. force always rates (the button).
-    cache_only never calls Jev: rows the cache does not know answer {stale: true}.
+    Without force nothing leaves the machine: the last rating answers, also after a restart (jev.json), with
+    `changed: true` when the rows differ since, and {stale: true} where there is none. cache_only is what every
+    request without force does now; an older page still sends it. What a work page holds back from its order
+    (`jev:` skip_sections, private) stays here too (_held_back), counted in `skipped`.
     Every answer carries `usage` (this rating's tokens), `today` (the day's total) and
     `price: null`: the API reports tokens, not money, and nothing here estimates a price."""
     for name in body:
@@ -354,9 +354,10 @@ def run(app, body: dict, call: Callable[[dict, str], dict] | None = None,
     cache_only = body.get("cache_only", False)
     if not isinstance(force, bool) or not isinstance(cache_only, bool):
         raise JevError(400, "invalid_argument", "force and cache_only must be true or false")
-    tasks = collect_tasks(app.collector.model)
+    model, skipped = _held_back(app, app.collector.model)
+    tasks = collect_tasks(model)
     if not tasks:
-        return {"ok": True, "cached": False, "empty": True, "plan": {"items": [], "first": None}}
+        return {"ok": True, "cached": False, "empty": True, "skipped": skipped, "plan": {"items": [], "first": None}}
     day = time.strftime("%Y-%m-%d", time.localtime(app.clock() / 1000))
     cfg = getattr(app, "cfg", None)
     payload = build_request(tasks, day, who=getattr(cfg, "person_name", None), about=getattr(cfg, "jev_person", None),
@@ -365,10 +366,10 @@ def run(app, body: dict, call: Callable[[dict, str], dict] | None = None,
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     st = _state(app)
     with st.lock:
-        if not force and st.result and (st.digest == digest or st.day == day):
-            # today's rating stands until the button; a changed dashboard only says so
+        if not force and st.result:
+            # the last rating stands until the button; a changed dashboard only says so
             return {**st.result, "cached": True, "changed": st.digest != digest, "today": _today_of(st, day)}
-        if cache_only and not force:
+        if not force:
             return {"ok": True, "stale": True, "cached": False, "empty": False, "digest": digest}
         started = time.monotonic()
         response = (call or call_api)(payload, (key or resolve_key)())
@@ -376,7 +377,7 @@ def run(app, body: dict, call: Callable[[dict, str], dict] | None = None,
         tokens = tokens_of((response or {}).get("usage"))
         result = {"ok": True, "empty": False, "digest": digest, "at_ms": int(app.clock()),
                   "took_ms": int((time.monotonic() - started) * 1000), "questions": len(payload["questions"]),
-                  "plan": plan, "usage": tokens, "price": None}
+                  "plan": plan, "usage": tokens, "price": None, "skipped": skipped}
         st.digest, st.result, st.day = digest, result, day
         today = st.count(day, tokens)
         st.save()
@@ -384,11 +385,11 @@ def run(app, body: dict, call: Callable[[dict, str], dict] | None = None,
 
 
 def _asks_jev(path: str, body: dict) -> bool:
-    """Whether a request may call Jev: the Jev tab's run, and a page order that orders now (force or daily) with
-    Jev as its ranker. Reading the kept order, or reading in with Haiku, works with Jev switched off"""
+    """Whether a request belongs to Jev: the Jev page's run, and a page order on a click (force) with Jev as its
+    ranker. Reading the kept order, or reading in with Haiku, works with Jev switched off"""
     if path != "/api/jev/rank":
         return True
-    return body.get("ranker", "jev") == "jev" and (body.get("force") is True or body.get("daily") is True)
+    return body.get("ranker", "jev") == "jev" and body.get("force") is True
 
 
 def handle_post(handler, app, path: str, body: dict, prio_call: Callable | None = None) -> None:
@@ -438,8 +439,7 @@ def handle_post(handler, app, path: str, body: dict, prio_call: Callable | None 
 # cockpit.flow.prio.fallback haiku a Jev read-in on a click that fails (busy, 5xx, a timeout, no key; never a 4xx
 # refusal) runs Haiku instead and the order says so. A point a ranker left without urgency or impact stays out of the
 # order (Not rated yet). The order is kept per page in jev-pages.json, names its ranker, and the newest one wins; only a
-# click (force) or the first ask of a day (daily, Jev only, never a fallback) orders anew: Haiku never runs by itself. A
-# daily order that failed is kept as failed for the day, so a reload does not ask again; a click does.
+# click (force) orders anew: neither ranker ever runs by itself.
 PAGES_STORE = "jev-pages.json"
 MAX_BATCHES = 3
 
@@ -512,6 +512,58 @@ def pick_rows(sections: list[dict], triage: dict | None, cfg: dict | None) -> tu
     return rows, skipped
 
 
+def _texts(value) -> list[str]:
+    """Every text a row carries, however deep; its field names are no text of it"""
+    if isinstance(value, dict):
+        return [t for v in value.values() for t in _texts(v)]
+    if isinstance(value, (list, tuple)):
+        return [t for v in value for t in _texts(v)]
+    return [value] if isinstance(value, str) else []
+
+
+def _held_back(app, model: dict | None) -> tuple[dict, dict]:
+    """The dashboard's rows without what a work page holds back from its order: the rows of a section in its
+    skip_sections and every row that holds one of its private words, whoever filed it included. Several pages
+    with `jev:` add up. Returns the model for collect_tasks and how many rows stay here, by reason"""
+    model = model or {}
+    root = getattr(app, "root", None)
+    words: set[str] = set()
+    skip: set[str] = set()
+    for pg in (getattr(app.collector, "view", None) or {}).get("pages") or []:
+        if not isinstance(pg.get("jev"), dict):
+            continue
+        cfg, sections = _work_page(app, pg["id"])
+        words |= {w.lower() for w in cfg.get("private") or [] if isinstance(w, str) and w.strip()}
+        for sec in sections:
+            if sec["id"] in set(cfg.get("skip_sections") or []):
+                skip |= {k for it in sec["items"] if isinstance(it, dict) for k in (_row_key(it), it.get("key")) if k}
+    kept_back = {"private": set(), "section": set()}
+
+    def stays(row) -> bool:
+        if not isinstance(row, dict):
+            return False
+        inbox = row.get("inbox_id") or row.get("inbox")
+        keys = {row.get("key"), _row_key({**row, "inbox": inbox})}
+        name = str(row.get("key") or row.get("title"))
+        if keys & skip:
+            kept_back["section"].add(name)
+            return True
+        if not words:
+            return False
+        hay = " ".join(_texts(row))
+        if inbox and root is not None:
+            hay += " " + str(_source_of(root, inbox) or "")
+        if any(w in hay.lower() for w in words):
+            kept_back["private"].add(name)
+            return True
+        return False
+
+    sections = [{**(sec or {}), "rows": [r for r in (sec or {}).get("rows") or [] if not stays(r)]}
+                for sec in model.get("sections") or []]
+    tasks = [r for r in model.get("task_rows") or [] if not stays(r)]
+    return {**model, "sections": sections, "task_rows": tasks}, {k: len(v) for k, v in kept_back.items()}
+
+
 def _source_of(root, item_id: str) -> str | None:
     """Who filed an inbox item (`from:` in its item.yaml)"""
     from .details import inbox_detail
@@ -546,12 +598,10 @@ class PagesState:
         self.path = path
         data = read_json(path) if path else None
         self.orders: dict = data["orders"] if isinstance(data, dict) and isinstance(data.get("orders"), dict) else {}
-        # the day a page's daily order failed: no reload asks again that day, only a click does
-        self.failed: dict = data["failed"] if isinstance(data, dict) and isinstance(data.get("failed"), dict) else {}
 
     def save(self) -> None:
         if self.path:
-            atomic_write_json(self.path, {"v": 1, "orders": self.orders, "failed": self.failed})
+            atomic_write_json(self.path, {"v": 1, "orders": self.orders})
 
     def gate(self, page_id: str) -> threading.Lock:
         """The lock an order of this page runs under; called with self.lock held"""
@@ -580,8 +630,7 @@ def rank(app, body: dict, call: Callable[[dict, str], dict] | None = None,
          key: Callable[[], str] | None = None, prio_call: Callable | None = None) -> dict:
     """POST /api/jev/rank {page, force?, daily?, ranker?, rows?}: the last order of a work page; with force it is
     ordered anew by the ranker (jev, the default, or haiku) over the page's `rows` (Prio's read-in), else over the
-    page's own rows. daily is the Jev view of the work tab: the first request of a day orders by itself with Jev,
-    every later one that day answers the kept order, as the Jev tab's run does; Haiku never orders by itself"""
+    page's own rows. Nothing is ordered without a click; `daily`, which an older page still sends, changes nothing"""
     for name in body:
         if name not in ("page", "force", "daily", "ranker", "rows"):
             raise JevError(400, "invalid_argument", f"unknown field {str(name)[:40]}")
@@ -598,37 +647,17 @@ def rank(app, body: dict, call: Callable[[dict, str], dict] | None = None,
         raise JevError(404, "not_found", "no page with jev: under that id")
     st = _pages_state(app)
     day = time.strftime("%Y-%m-%d", time.localtime(app.clock() / 1000))
-    auto = daily and ranker == "jev"
     with st.lock:
         kept = st.orders.get(page_id)
-        failed = st.failed.get(page_id) == day
-        if not force and (not auto or failed or (kept and kept.get("day") == day)):
-            return {"ok": True, "page": page_id, "order": kept, "today": _today_of(_state(app), day),
-                    "failed_today": failed}
+        if not force:
+            return {"ok": True, "page": page_id, "order": kept, "today": _today_of(_state(app), day)}
         gate = st.gate(page_id)
     with gate:      # another tab or a reconnect asking meanwhile waits here and takes the fresh order
         with st.lock:
             fresh = st.orders.get(page_id)
-        if fresh is not kept and _fresh_fits(fresh, ranker, force, day):
+        if fresh is not None and fresh is not kept and fresh.get("ranker", "jev") == ranker:    # never another ranker's
             return {"ok": True, "page": page_id, "order": fresh, "today": _today_of(_state(app), day)}
-        try:
-            return _rank_now(app, page_id, found, day, call, key, ranker, rows, prio_call, click=force)
-        except JevError:
-            if not force:           # the daily order failed: a reload that day reads what there is, a click asks
-                with st.lock:
-                    st.failed[page_id] = day
-                    st.save()
-            raise
-
-
-def _fresh_fits(fresh: dict | None, ranker: str, force: bool, day: str) -> bool:
-    """Whether an order that landed while a request waited at the gate answers it: on a click only one of the ranker
-    clicked (a Haiku click is never answered by Jev's order), else today's"""
-    if fresh is None:
-        return False
-    if force:
-        return fresh.get("ranker", "jev") == ranker
-    return fresh.get("day") == day
+        return _rank_now(app, page_id, found, day, call, key, ranker, rows, prio_call)
 
 
 REF_RE = re.compile(r"^[\w.-]+/[\w.-]+#\d+\Z")
@@ -753,7 +782,7 @@ def _ask_haiku(app, rows: list[dict], day: str, prio_call, prior: dict | None = 
 
 
 def _rank_now(app, page_id: str, found: tuple[dict, list[dict]], day: str, call, key, ranker: str,
-              rows_in: list | None, prio_call, click: bool = True) -> dict:
+              rows_in: list | None, prio_call) -> dict:
     """Ask the ranker for the order of one page; runs under the page's gate (module notes above). Only a click falls
     back to Haiku: the daily order never runs Haiku by itself"""
     st, js = _pages_state(app), _state(app)
@@ -772,7 +801,7 @@ def _rank_now(app, page_id: str, found: tuple[dict, list[dict]], day: str, call,
         except JevError as e:
             # a failed read-in on a click (busy, 5xx, a timeout, no key) runs Haiku where the fallback says so and
             # Haiku is on; a refusal of the request (4xx) stays one, and the daily order never falls back
-            if not click or not _jev_failed(e) or prio.block(app).get("fallback") != "haiku" or not prio.ready(app):
+            if not _jev_failed(e) or prio.block(app).get("fallback") != "haiku" or not prio.ready(app):
                 raise
             ranker, fallback = "haiku", {"from": "jev", "code": e.code}
     if ranker == "haiku":
@@ -796,7 +825,6 @@ def _rank_now(app, page_id: str, found: tuple[dict, list[dict]], day: str, call,
              "ranker": ranker, "model": model, "fallback": fallback, "usage": tokens, "price": None}
     with st.lock:
         st.orders[page_id] = order
-        st.failed.pop(page_id, None)
         st.save()
     with js.lock:
         today = _today_of(js, day)

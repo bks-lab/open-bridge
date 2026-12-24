@@ -1,7 +1,7 @@
 ---
-summary: "Data rooms: the web addresses where documents are kept for a circle of people, one file each under infra/data-rooms/. The fields, what must never stand in an entry, how a team gets its rooms through an org overlay, the cockpit page that opens them, the list for programs and the catalog file for a desktop app."
+summary: "Data rooms: the web addresses where documents are kept for a circle of people, one file each under infra/data-rooms/. The fields, what must never stand in an entry, how a team gets its rooms through an org overlay, the cockpit page that opens them and shows what is open in them, the list for programs and the catalog file for a desktop app."
 type: guide
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - ../infra/data-rooms/_schema.yaml
   - ../infra/data-rooms/_template.yaml
@@ -12,7 +12,7 @@ related:
   - object-store.md
 ---
 
-# Data rooms
+# Data Rooms
 
 A data room is a web address where documents and pages are kept for a circle of
 people, behind its own sign-in: the team's pages, a room for customers, a
@@ -39,12 +39,42 @@ python3 scripts/data-rooms.py list
 | `audience` | yes | `team`, `customer`, `project`, `partner`, `household`, `owner` |
 | `sign_in` | no | `sso`, `mail-code`, `password`, `passkey` |
 | `status` | no | `active` (default), `planned` (shown without a link), `retired` (not shown) |
+| `items` | no | how the cockpit asks what is open in it, see [below](#what-is-open-in-a-room) |
 | `skill`, `account_ref`, `repo` | no | what writes into it, the account it runs in, the repository that deploys it |
 
 **Never in an entry:** members, their mail addresses, credentials or a share
 link. An entry gives nobody access and hiding one takes nobody's access away:
 the room checks its own sign-in, and who may enter is kept where the room is
 configured.
+
+## What is open in a room
+
+A room with `items` is asked, and the cockpit's page Data Rooms shows what it answers: comments,
+new pages, requests, with the steps the room offers.
+
+```yaml
+skill: example-room
+items:
+  api: "https://data.example.org/v1"
+  auth: "keychain://example-room"    # or a word the skill knows, such as sso
+```
+
+`items.skill` names another skill than the room's. `auth` says how to sign in, never the secret itself.
+The cockpit runs the skill's own script and nothing else:
+
+```bash
+python3 skills/<skill>/scripts/cockpit_items.py --base <api> --view <url> --auth <auth>
+python3 skills/<skill>/scripts/cockpit_items.py --base ... --view ... --auth ... --act <id> <action>
+```
+
+The first call prints rows as a `command` section does ([briefings.md](briefings.md)): `id`, `title`,
+`detail`, `url`, `at`, `group` (the heading it stands under), `actions`, and `tone`. `warn` or `bad` means
+**this waits on you**: it stands first and counts on the tab. What waits on somebody else, or is only new,
+carries no tone, else the number says nothing. The second call runs one step of one row.
+
+The answer is kept three minutes. A room without `items`, one that is not `active` and one whose skill this
+Bridge does not have stay plain tiles and are never contacted. An open-bridge from before this field refuses
+an entry that carries it, so update before an overlay ships it.
 
 ## Rooms for a team
 
@@ -59,15 +89,15 @@ takes them after its update.
 
 ## Who reads it
 
-- **The cockpit:** the page Data rooms ([`bridge-cockpit.md`](bridge-cockpit.md#data-rooms)).
+- **The cockpit:** the page Data Rooms ([`bridge-cockpit.md`](bridge-cockpit.md#data-rooms)).
 - **A program:** `python3 scripts/data-rooms.py list --json` prints
   `{"format": "open-bridge/data-rooms", "version": 1, "rooms": [...], "warnings": [...]}`.
   Exit 1 means an entry was left out, `warnings` names it.
 
 - **A desktop app:** the file `.bridge/desktop/catalog.json`, below.
 
-All of them only read files of this Bridge. None contacts a room, so none says
-whether it answers.
+The list and the catalog only read files of this Bridge. Only the cockpit contacts a
+room, and only one with `items`.
 
 ## The catalog for a desktop app
 

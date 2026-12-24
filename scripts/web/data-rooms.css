@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Data rooms page (views/data-rooms.js). Every rule under .drm, every colour a cockpit token. */
+/* The Data Rooms page (views/data-rooms.js). Every rule under .drm, every colour a cockpit token. */
 .drm-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .drm .drm-tile { display: flex; flex-direction: column; gap: 6px; height: 100%; box-sizing: border-box; padding: 16px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .drm a.drm-tile:hover { background: var(--surface-muted); }
@@ -9,3 +9,9 @@
 .drm-tile.is-planned strong { color: var(--on-surface-muted); }
 .drm-warn { margin: 0 0 14px; padding: 6px 10px; border-left: 3px solid var(--warning); background: var(--surface-muted); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 .drm-warn p, .drm-warn ul { margin: 0; }
+.drm-find { width: min(420px, 100%); margin: 18px 0 0; }
+.drm-grid + .psec, .drm-lane { margin-top: 18px; }
+.drm-lane > .sec-title { margin: 0 0 8px; }
+.drm-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.drm-row > .chip { align-self: flex-start; }
+.drm-row > .rtile { flex: 1; }

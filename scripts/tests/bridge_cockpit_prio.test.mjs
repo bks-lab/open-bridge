@@ -167,12 +167,12 @@ test('Order offers both rankers at all times; each reads in the points of the vi
   assert.match(fell.$('aside .flow-prio-foot').text(), new RegExp(en.flow.prio.fellBack))
 })
 
-test('the controller reads in with the rows of the view and the ranker chosen, and keeps the daily order Jev\'s', () => {
+test('the controller reads in with the rows of the view and the ranker chosen, and reads the kept order without ordering', () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
   const read = src.slice(src.indexOf('async flowPrioRead('), src.indexOf('async flowPrioRead(') + 900)
   assert.match(read, /api\.post\('\/api\/jev\/rank', \{ page, force: true, ranker, rows: prioRows\(store\.get\(\)\) \}\)/)
   const daily = src.slice(src.indexOf('async flowPrioOrder('), src.indexOf('async flowPrioOrder(') + 900)
-  assert.match(daily, /const daily = jevReady\(s\) && prioLoaded\(s\)/)
+  assert.match(daily, /\/api\/jev\/rank', \{ page \}\)/)
   assert.ok(!/ranker: 'haiku'/.test(daily), 'Haiku never orders by itself')
 })
 

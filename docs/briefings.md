@@ -919,7 +919,8 @@ was left out, so a dashboard can list what to switch back on.
 `view.page_skip: [<section id>, ...]` keeps sections off every page, the rest page
 included, while they still run: a section that only feeds a file another page reads. Each section
 also says what it adds to its tab's badge (`weight`: rows not dimmed, for
-`commits` today's commits; `bad`: red rows).
+`commits` today's commits, for `github-work` only what waits on you: assigned to you, your review asked,
+your own pull request; `bad`: red rows).
 
 Without `view.pages`, the kind decides: `command` on Status, `calendar` on Dates,
 `tracker` on Trackers, `commits` and `activity` on Today, any other kind on More.
@@ -929,13 +930,16 @@ tabs unless a page names them. Tab names come from the labels `page_status`,
 section the profile does not have. Two page ids are taken: `briefing` (the
 briefing page itself) and `more` (the page for the rest).
 
-**The cockpit's Briefing and Log.** `collect --cockpit-pages` (the cockpit passes it, the terminal briefing
+**The cockpit's Briefing, Log and Data Rooms.** `collect --cockpit-pages` (the cockpit passes it, the terminal briefing
 never does) adds two tabs where the profile has no such page itself: `cockpit-block`, [the daily
 block](#the-daily-block) to check off, and `cockpit-log`, the log with its search. A page with a
 `view: checkoff` section takes the place of the first, a page in the bar or behind More with a
 `view: log` section that of the second; a log that only stands under the day list does not. The Log shows
 the profile's own `activity` section where there is one. To leave one out for good, name its id in
 `view.page_skip`; on one computer, switch it off in Settings, On this machine. Both ids are reserved.
+Where a data room says how to ask it, a third page `cockpit-rooms` holds one section per room
+(`cockpit-room-<name>`, [What is open in a room](data-rooms.md#what-is-open-in-a-room)). It has no tab: the
+cockpit draws it on its Data Rooms page, and `view.page_skip` leaves it out like the others.
 Without `view.pages`, a machine without a calendar tool gets no Dates tab.
 
 **The Setup page.** `collect --setup` (the cockpit passes it, the terminal briefing never does)

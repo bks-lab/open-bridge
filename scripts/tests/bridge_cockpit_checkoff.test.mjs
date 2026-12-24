@@ -148,7 +148,7 @@ test('the chat bar: a question is asked in the point, anything else is its answe
   assert.equal(calls.find(x => x[0] === 'checkoffBook')[3][0].text, 'Ben has it, ask again in January')
 })
 
-test('without the work tab in the bar the page of the block stands in its place, and what Work through held has its tab', () => {
+test('without the work tab in the bar the page of the block stands in its place, and what Work through held stands under its folder', () => {
   const page = (id, view, over = {}) => ({ id, title: id, group: 'main', sections: [{ id, kind: 'command', view, rows: [] }], ...over })
   const model = { pages: [page('ops', 'list'), page('block', 'checkoff'), page('work', 'list', { group: 'work', sections: [{ id: 'tasks', kind: 'tasks', rows: [] }] })] }
   const s = tab => cockpitState(undefined, { model, tabs: { tabs: [] }, sessions: { runs: [] }, work: { view: 'flow', views: ['files', 'flow'], flow: { enabled: true }, ...tab } })
@@ -156,18 +156,22 @@ test('without the work tab in the bar the page of the block stands in its place,
   assert.deepEqual(on.slice(0, 2), ['@start', 'briefing'])
   assert.ok(on.indexOf('block') > on.indexOf('ops') && !on.includes('@sessions'))
   assert.deepEqual(off.slice(0, 2), ['@start', 'block'])
-  assert.ok(!off.includes('briefing') && off.includes('@files') && off.includes('@sessions'))
+  assert.ok(!off.includes('briefing') && off.includes('@files') && !off.includes('@sessions'))
+  assert.deepEqual(views.nav.subPagesOf(s({ tab: false }), '@chat'), ['@sessions'])
+  assert.deepEqual(views.nav.subPagesOf(s({}), '@chat'), [])
   assert.equal(off.filter(x => x === 'block').length, 1)
 })
 
-test('without the work tab the task check and Jev have their tabs, also where the work page would hold them', () => {
+test('without the work tab the task check stands under the Files, and Jev never has a tab', () => {
   const work = { id: 'work', title: 'work', group: 'work', jev: true, sections: [{ id: 'inbox', kind: 'inbox', items: [{ inbox: 'i' }], total: 1 }, { id: 'tasks', kind: 'tasks', items: [{ task: 't' }], total: 1 }] }
   const s = tab => cockpitState(undefined, { model: { pages: [work] }, tabs: { tabs: [] }, sessions: { runs: [] }, jev: { enabled: true, ready: true }, work: { view: 'due', flow: { enabled: false }, ...tab } })
   const on = views.nav.pageOrder(s({})), off = views.nav.pageOrder(s({ tab: false }))
   assert.ok(!on.includes('@check') && !on.includes('@jev'))
-  assert.ok(off.includes('@check') && off.includes('@jev'))
+  assert.ok(!off.includes('@check') && !off.includes('@jev'))
+  assert.deepEqual(views.nav.subPagesOf(s({ tab: false }), '@files'), ['@check'])
+  assert.equal(views.nav.parentOf(s({}), '@check'), null, 'the work page holds it')
   assert.equal(logic.jevInWork(s({})), true)
-  assert.equal(logic.jevInWork(s({ tab: false })), false, 'a way to Jev opens its own tab, not a view of a tab nobody sees')
+  assert.equal(logic.jevInWork(s({ tab: false })), false, 'a way to Jev opens its own page, not a view of a tab nobody sees')
   assert.equal(views.nav.reviewHomeOf(s({ tab: false })), null)
 })
 

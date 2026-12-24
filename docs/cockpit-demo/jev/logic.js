@@ -118,22 +118,21 @@ export function mockRating(model, round = 0, at = 0) {
 
 const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }
 
-/** Mock mode's POST /api/jev/run with the server's rules: by itself at most once per day (later
- *  requests get the kept rating, `changed` when the rows differ), force always rates, cache_only
- *  never does, and `today` sums the day's tokens */
+/** Mock mode's POST /api/jev/run with the server's rules: only force rates; every other request gets the
+ *  kept rating (`changed` when the rows differ) or `stale`, and `today` sums the day's tokens */
 export function createMockJev(clock = () => Date.now()) {
   let kept = null, day = null, round = 0
   let today = { day: null, ratings: 0, input_tokens: 0, output_tokens: 0, unknown: 0 }
-  return function run(model, { force = false, cacheOnly = false } = {}) {
+  return function run(model, { force = false } = {}) {
     const now = clock()
     const fresh = mockRating(model, round, now)
     if (fresh.empty) return { result: fresh, paid: false }
-    if (!force && kept && day === dayOf(now)) {   // the real digest carries the date, so a new day never matches
+    if (!force && kept) {
       return { result: { ...kept, cached: true, changed: kept.digest !== fresh.digest, today: { ...today } }, paid: false }
     }
-    if (cacheOnly && !force) return { result: { ok: true, stale: true, cached: false, empty: false, digest: fresh.digest }, paid: false }
-    if (force) round += 1
-    const rating = force ? mockRating(model, round, now) : fresh
+    if (!force) return { result: { ok: true, stale: true, cached: false, empty: false, digest: fresh.digest }, paid: false }
+    round += 1
+    const rating = mockRating(model, round, now)
     kept = rating
     day = dayOf(now)
     if (today.day !== day) today = { day, ratings: 0, input_tokens: 0, output_tokens: 0, unknown: 0 }

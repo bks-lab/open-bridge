@@ -392,7 +392,7 @@ org overlay can ship a team's rooms to every member.
 
 **Schema:** `infra/data-rooms/_schema.yaml`.
 
-**Used by:** the cockpit's page Data rooms, one tile per room, and
+**Used by:** the cockpit's page Data Rooms, one tile per room with what is open in it, and
 `python3 scripts/data-rooms.py list [--json]`.
 
 Full doc: [`docs/data-rooms.md`](data-rooms.md).

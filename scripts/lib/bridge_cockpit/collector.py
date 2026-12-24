@@ -346,7 +346,10 @@ def build_model(view: dict, *, root: Path, tabs: list[dict], seen: dict, control
             marked = [i for i in items if m.ack_item(i, acks or {})]
             bad = max(0, s["bad"] - sum(1 for i in gone if i.get("tone") == "bad")
                       - sum(1 for i in marked if i["acked"]["tone"] == "bad"))
-            weight = max(0, s["weight"] - sum(1 for i in gone if i.get("tone") != "dim") - len(marked))
+            # (a github-work section, the one with figures, weighs only what waits on you: briefing_view.weighs)
+            provider = "github-work" if s.get("metrics") else None
+            weight = max(0, s["weight"] - sum(1 for i in gone if m.weighs(i, provider))
+                         - sum(1 for i in marked if m.weighs({**i, "tone": i["acked"]["tone"]}, provider)))
             sec = {k: s[k] for k in ("id", "kind", "title", "status", "reason", "alarm", "empty", "as_of")}
             sec["left_out"] = s.get("left_out") is True    # a section asked again on its own has no such key
             for extra in ("stale", "boards", "metrics", "cal_figures"):

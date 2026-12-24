@@ -87,6 +87,10 @@ def _steady(page):
     )
 
 
+# a tab with pages under it (a folder) carries a menu and stands one level deeper than a plain one
+BAR_TABS = ".pagebar-tabs > [role=tab], .pagebar-tabs > .ptab-folder > [role=tab]"
+
+
 def _open(page, tab, label: str):
     tab.click()
     page.wait_for_function(
@@ -98,25 +102,35 @@ def _open(page, tab, label: str):
     page.wait_for_timeout(250)  # an effect that fails after the first paint still reports in time
 
 
+# without Work through the live sessions and the task check are pages of their own, under the Chat and the Files
+@pytest.mark.parametrize("flow", ["", "&flow=0"], ids=["flow", "no-flow"])
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_every_demo_page_opens_without_console_errors(base_url, browser, lang):
+def test_every_demo_page_opens_without_console_errors(base_url, browser, lang, flow):
     problems: list[str] = []
     where = ["load"]
     # wide, so every tab stands in the bar; a fold behind More is still walked below
     ctx = browser.new_context(viewport={"width": 2400, "height": 1200})
     page = ctx.new_page()
     _watch(page, problems, where)
-    page.goto(f"{base_url}?lang={lang}")
+    page.goto(f"{base_url}?lang={lang}{flow}")
     page.wait_for_selector(".pagebar-tabs [role=tab]")
     _steady(page)
 
-    tabs = page.locator(".pagebar-tabs > [role=tab]")
+    tabs = page.locator(BAR_TABS)
+    under = 0
     labels = [tabs.nth(i).locator("span").first.inner_text().strip() for i in range(tabs.count())]
     page.set_default_timeout(10_000)
     try:
         for i, label in enumerate(labels):
             where[0] = label
             _open(page, tabs.nth(i), label)
+            places = page.locator("#main .folderbar button")
+            for n in range(places.count()):
+                where[0] = f"{label}, place {n}"
+                places.nth(n).click()
+                page.wait_for_function("n => document.querySelectorAll('#main .folderbar button')[n]?.getAttribute('aria-current') === 'page'", arg=n)
+                page.wait_for_timeout(250)
+                under += n > 0
     except PageTimeout:
         pytest.fail(f"page {where[0]!r} did not render\n" + "\n".join(problems))
 
@@ -136,6 +150,8 @@ def test_every_demo_page_opens_without_console_errors(base_url, browser, lang):
 
     # the mock profile carries the fixed tabs plus its pages; fewer means the bar itself broke
     assert len(labels) >= 8, labels
+    # Conversations and Traffic under Bridges, without Work through also Sessions and Check tasks
+    assert under >= (4 if flow else 2), under
     assert len(set(labels)) == len(labels), labels
     assert not problems, "\n".join(problems)
 
@@ -201,7 +217,7 @@ def test_the_demo_opens_the_files_tab_once_where_the_config_names_the_files_view
     page.evaluate("() => { window.localStorage.clear(); window.localStorage.setItem('bridge-cockpit.page', 'briefing') }")
     page.reload()
     page.wait_for_selector(".pagebar-tabs [role=tab]")
-    files_tab = page.locator(".pagebar-tabs > [role=tab]").filter(has_text=re.compile("^(Files|Akten)"))
+    files_tab = page.locator(BAR_TABS).filter(has_text=re.compile("^(Files|Akten)"))
     assert files_tab.count() == 1
     page.wait_for_selector("#main .dz-side")
     assert files_tab.first.get_attribute("aria-selected") == "true"

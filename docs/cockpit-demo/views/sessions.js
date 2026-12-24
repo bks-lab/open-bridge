@@ -195,6 +195,7 @@ export function SessionsPage({ s, c }) {
   const busy = list.filter(x => x.status === 'busy').length
   const agents = list.reduce((n, x) => n + (x.agents?.running_count ?? 0), 0)
   return html`<div class="col col-page">
+    <${FolderBar} s=${s} c=${c} />
     <header class="page-head">
       <h2 class="detail-title">${t.sessionsTitle}</h2>
       <${StartControl} s=${s} c=${c} size="sm" />

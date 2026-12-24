@@ -70,6 +70,7 @@ export const BRIDGES = {
     notThere: 'Looked: there is no round of this question here.', sendAfter: 'Send it after all …',
     looked: 'Write a new question', anewSure: 'Write anew all the same',
     anewWarn: 'If the first one did go out, the new one is a second question to the same Bridges.',
+    warning: w => String(w),
     arrived: 'Your question stands here as a round now. What comes back appears in it.',
     leftOut: n => `${n} older ${n === 1 ? 'round is' : 'rounds are'} not shown, although unread or still open. Read or close some of these, then they move up.`,
     rounds: 'Rounds', noRounds: 'No question yet. What you ask and what comes back stands here.',
@@ -145,6 +146,9 @@ export const BRIDGES = {
     notThere: 'Nachgesehen: Zu dieser Frage gibt es hier keine Runde.', sendAfter: 'Doch senden …',
     looked: 'Eine neue Frage schreiben', anewSure: 'Trotzdem neu schreiben',
     anewWarn: 'Ging die erste doch hinaus, ist die neue eine zweite Frage an dieselben Bridges.',
+    // the directory's own sentence (a2a_directory.py same_address) in the page's words; any other stays as it came
+    warning: w => { const m = /^the peers (.+) have the same card_url and different (environments|credentials)/.exec(w); return !m ? String(w)
+      : `${m[1].replaceAll(' and ', ' und ')} haben dieselbe Adresse, aber verschiedene ${m[2] === 'environments' ? 'Umgebungen. Sie bleiben getrennt.' : `Zugänge. Eine Frage geht als ${w.split(' goes out as ')[1] ?? ''} hinaus.`}` },
     arrived: 'Deine Frage steht jetzt hier als Runde. Was zurückkommt, erscheint darin.',
     leftOut: n => `${n} ältere ${n === 1 ? 'Runde fehlt' : 'Runden fehlen'} hier, obwohl ungelesen oder noch offen. Lies oder schließe ein paar von diesen, dann rücken sie nach.`,
     rounds: 'Runden', noRounds: 'Noch keine Frage. Was du fragst und was zurückkommt, steht hier.',

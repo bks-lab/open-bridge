@@ -268,7 +268,7 @@ export function StatusMenu({ it, page, section, c }) {
 }
 
 /** One drawn row: symbol, name, state as dot and word, what it is, the way to it */
-function ResTile({ it, page, section, c, i, services, s = null, steps = 'menu' }) {
+export function ResTile({ it, page, section, c, i, services, s = null, steps = 'menu' }) {
   const t = T()
   const tone = it.tone ?? 'ok'
   // the web link: the row's own, else its url where that is http(s) (a commits row names its repository's page so)
