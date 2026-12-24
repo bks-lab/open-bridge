@@ -24,7 +24,7 @@ const MARKS = {
   stuck: 'M8 2 14.6 13.6H1.4zM8 6.2v3.6M8 11.8v.1',
   dropped: 'M4 4l8 8M12 4l-8 8',
 }
-const TWICE_MS = 500                            // a second click this soon belongs to the first one
+const TWICE_MS = 800                            // a second click this soon belongs to the first one
 const BAR = ['done', 'stuck', 'decision', 'answered', 'checking', 'building', 'open']
 
 function State({ of }) {
@@ -169,8 +169,9 @@ function Odd({ cards }) {
   const rows = cards.flatMap(x => x.contradictions.map(o => ({ ...o, title: x.title, at: x.key })))
   if (!rows.length) return null
   return html`<section class="panel panel-pad dlg-odd" aria-labelledby="dlg-odd-head"><h3 class="dlg-label-word" id="dlg-odd-head">${d.oddTitle}</h3>
-    <ul>${rows.map(o => html`<li key=${`${o.at}/${o.kind}`}><${Said} words=${d.odd[o.kind](o.parts.length)} put=${{ ids: bold(o.parts.join(', ')), title: bold(o.title) }} />${o.red?.length
-      ? html`<${Said} words=${d.red(o.red.length)} put=${{ ids: bold(o.red.join(', ')) }} />` : null}</li>`)}</ul></section>`
+    <ul>${rows.map(o => html`<li key=${`${o.at}/${o.kind}/${o.parts.join()}`}><${Said} words=${d.odd[o.kind](o.parts.length)} put=${{ ids: bold(o.parts.join(', ')), title: bold(o.title) }} />${o.red?.length
+      ? html`<${Said} words=${d.red(o.red.length)} put=${{ ids: bold(o.red.join(', ')) }} />` : null}${o.answer
+      ? html` <${Said} words=${d.yourAnswer} put=${{ answer: o.answer.how === 'approve' ? d.yes : isolated(o.answer.text || (o.answer.how === 'close' ? d.closed : d.no)) }} />` : null}</li>`)}</ul></section>`
 }
 
 /** What stands under a part: who works on it, what it waits for, and a red CI the state itself does not name */

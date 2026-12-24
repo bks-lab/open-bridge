@@ -462,9 +462,22 @@ def _ended(events) -> str | None:
     return ended
 
 
-def _ended_by(events) -> str | None:
-    """Who ended the item (`by` of its last end), None without one"""
-    return next((_text(ev.get("by")) for ev in reversed(events) if isinstance(ev, dict) and ev.get("verb") in TERMINAL), None)
+def _answer(events) -> dict | None:
+    """The event that answered the item: its last yes or end, {verb, by, via, at, text, again}, None once a reopen, a
+    defer or a failed run took it back. An action that ran is the yes before it. `again`: filed once more under its key
+    after that (inbox.py add keeps a dropped or approved item and leaves a `seen`)"""
+    found = None
+    for ev in events:
+        verb = ev.get("verb") if isinstance(ev, dict) else None
+        if verb == "executed" and found and found["verb"] == "approve":
+            continue
+        if verb == "approve" or verb in TERMINAL:
+            found = {"verb": verb, "by": _text(ev.get("by")), "via": _text(ev.get("via")), "at": _text(ev.get("at")), "text": _text(ev.get("text")), "again": False}
+        elif verb in ("reopen", "defer", "failed"):
+            found = None
+        elif verb == "seen" and found:
+            found["again"] = True
+    return found
 
 
 def _checkin(events) -> dict | None:
@@ -483,7 +496,7 @@ def _checkin(events) -> dict | None:
     return current
 
 
-def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferred=None, ended=None, checkin=None, ended_by=None) -> dict:
+def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferred=None, ended=None, checkin=None, answer=None) -> dict:
     """What card.inbox_card reads of an item: its detail and how it closes, its brief (the latest
     `describe` event, None when that one took the brief back) through the gate it was written through, its
     last event (`updated`), its last change of state (`state_at`), the day its newest defer names (`until`,
@@ -494,7 +507,7 @@ def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferre
             "area": _text(item.get("area")), "closes_when": _plain(item.get("closes_when")),
             "closer": _text(item.get("closer")), "brief": brief, "updated": _text(updated),
             "state_at": _text(state_at), "until": until, "deferred": deferred, "summary": _text(item.get("summary")),
-            "ended": ended, "ended_by": ended_by, "checkin": checkin,
+            "ended": ended, "answer": answer, "checkin": checkin,
             "actions": item.get("actions"), "expires_at": _text(item.get("expires_at"))}
 
 
@@ -544,7 +557,7 @@ def inbox_facts(root: Path, item_id: str) -> dict | None:
                 read.append(ev)
                 if ev.get("verb") == "describe":
                     briefs.append(ev.get("brief"))
-    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _ended_by(read))
+    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read))
     with _FACTS_LOCK:
         if len(_FACTS) >= FACTS_CAP:
             _FACTS.clear()

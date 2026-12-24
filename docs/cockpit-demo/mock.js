@@ -1704,7 +1704,7 @@ function demoDelegations(now, answered = null) {
     const by = new Map(list.map(p => [p.id, p]))
     const holds = id => by.get(id)?.state === 'done'
     const column = id => 1 + Math.max(-1, ...(by.get(id).needs ?? []).map(column))
-    const parts = list.map(p => ({ needs: [], held: null, answer: null, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
+    const parts = list.map(p => ({ needs: [], held: null, answer: null, again: null, unsure: false, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
     return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, done: list.filter(p => p.state === 'done').length,

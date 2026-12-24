@@ -13,7 +13,7 @@ import { WEB, cockpitState, loadCockpit, mount, recorder, redraw, settle, waitFo
 const realNow = Date.now
 let ahead = 0
 Date.now = () => realNow() + ahead
-const later = () => { ahead += 600 }
+const later = (ms = 900) => { ahead += ms }
 
 const { html, views, text, mock, logic } = await loadCockpit()
 const { DelegationsPage, delegationsActions, lanes } = views.delegations
@@ -122,7 +122,7 @@ test('contradictions are sentences with the parts in them', () => {
   assert.ok(rows[0].includes('api, page') && rows[0].includes('Export for app') && rows[0].includes('no question is open') && rows[0].includes('api hangs on red CI'))
   assert.ok(rows[1].includes('no session'))
   assert.equal(page(state()).$('.dlg-odd'), null)
-  for (const kind of ['no_question', 'still_open', 'merged', 'closed', 'nobody']) {
+  for (const kind of ['no_question', 'asked_again', 'still_open', 'merged', 'closed', 'nobody']) {
     for (const l of ['en', 'de']) for (const n of [1, 2]) assert.ok(text.TABLES[l].delegations.odd[kind](n).includes('{ids}'), `${l} ${kind}`)
   }
 })
@@ -316,6 +316,7 @@ test('the second click of a double click neither closes the field nor skips a qu
   for (const word of [en.no, en.answer]) {
     x.box().button(word).click()
     await settle()
+    later(600)
     x.box().button(word).click()
     await settle()
     assert.ok(x.el.$('.dlg-say'), word)
@@ -326,9 +327,17 @@ test('the second click of a double click neither closes the field nor skips a qu
   assert.equal(x.el.$('.dlg-say'), null)
   x.box().button(en.next).click()
   await settle()
+  later(600)
   x.box().button(en.next).click()
   await settle()
   assert.ok(x.box().text().includes('Ship the page?'))
+})
+
+test('a question asked again after the answer shows the answer beside it', () => {
+  const said = answer => page(state({ cards: [card({ contradictions: [{ kind: 'asked_again', parts: ['api'], answer }] })] })).$('.dlg-odd li').text()
+  assert.ok(said({ how: 'drop', text: 'No: too early' }).endsWith('Your answer was: No: too early'))
+  assert.ok(said({ how: 'drop', text: '' }).endsWith(`: ${en.no}`) && said({ how: 'approve', text: '' }).endsWith(`: ${en.yes}`))
+  assert.ok(said({ how: 'close', text: '' }).endsWith(en.closed) && said({ how: 'approve', text: '' }).includes('asked again after your answer'))
 })
 
 test('a yes taken back says that the agent it started keeps running, and only then', async () => {

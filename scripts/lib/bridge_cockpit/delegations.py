@@ -26,7 +26,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import parts as pt
-from . import details, model as m
+from . import details, model as m, returns as ret
+from .text import TABLES
 
 PAGE = "@delegations"
 ASK_MAX = 12                # pull requests per refresh
@@ -41,8 +42,9 @@ DETAIL_MAX = 600
 COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
 ASKS = ("decision", "question")
-OWN_ENDS = ("check", "mute", "admission")       # who ended an item when nobody answered it (scripts/inbox.py)
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
+# what the cockpit writes before the words of a person who ends an item (actions_work.py v_settle)
+NOTE_RE = re.compile("^(?:" + "|".join(re.escape(t[k]) for t in TABLES.values() for k in ("done_note", "drop_note")) + r")(?::\s*|\Z)")
 KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
 
 
@@ -142,21 +144,29 @@ def held_of(item: dict) -> dict | None:
     return {"state": "waiting", "until": None} if item.get("state") == "waiting" else None
 
 
-def answer_of(root: Path, item: dict, now: float) -> str | None:
-    """What a question that asks nobody any more was told: `approved`, a yes nobody has taken up yet; `answered`, closed
-    or dropped within ANSWER_KEPT_S, by anybody but the inbox itself (a probe that held, a mute rule)"""
-    if item.get("state") == "approved":
-        return "approved"
-    if item.get("state") in ("open", "deferred", "waiting"):
-        return None
-    facts = details.inbox_facts(root, str(item.get("id"))) or {}
-    if not facts.get("ended") or facts.get("ended_by") in OWN_ENDS:
+def by_person(event: dict) -> bool:
+    """Whether an inbox event proves that a person gave it: a click in the cockpit or a button on the phone. A command
+    line names its machine or whatever `--by` says, so it proves nobody"""
+    return event.get("by") == "web" or event.get("via") in ret.PERSON_VIA
+
+
+def answer_of(item: dict, given: dict | None, now: float) -> dict | None:
+    """What a question that asks nobody any more was told, from the event that answered it (details.py _answer):
+    {kind, fresh, how, text}. `approved` and `answered` (closed or dropped, for ANSWER_KEPT_S): by a person, and not
+    taken up yet; `again`: by a person, and the question was filed once more since; `unsure`: a yes that names no
+    person, about which nothing is said for ANSWER_KEPT_S. None: no answer, or an old one"""
+    if item.get("state") in ("open", "deferred", "waiting") or not given:
         return None
     try:
-        ended = dt.datetime.fromisoformat(str(facts.get("state_at"))).timestamp() * 1000
+        fresh = now - dt.datetime.fromisoformat(str(given["at"])).timestamp() * 1000 < ANSWER_KEPT_S * 1000
     except ValueError:
         return None
-    return "answered" if now - ended < ANSWER_KEPT_S * 1000 else None
+    yes = item.get("state") == "approved"
+    if by_person(given):
+        kind = "again" if given["again"] else "approved" if yes else "answered" if fresh else None
+    else:
+        kind = "unsure" if yes and fresh else None
+    return {"kind": kind, "fresh": fresh, "how": given["verb"], "text": NOTE_RE.sub("", given["text"] or "").strip()[:DETAIL_MAX]} if kind else None
 
 
 def saw_of(item: dict) -> str:
@@ -176,19 +186,21 @@ def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[di
     exists (None: the inbox did not answer); `idle`: it is certain that no session works on the task"""
     def of(test: Callable[[dict], bool]) -> list[str]:
         return [p["id"] for p in parts if test(p)]
-    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"] and not p["answer"]) if asked is False else [],
+    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"] and not (p["answer"] or p["again"] or p["unsure"])) if asked is False else [],
              "still_open": of(lambda p: p["state"] == "done" and p["github"] == "open"),
              "merged": of(lambda p: p["state"] not in ("done", "dropped") and p["github"] == "merged"),
              "closed": of(lambda p: p["state"] != "dropped" and p["github"] == "closed"),
              "nobody": of(lambda p: p["state"] in pt.WORKING and not (p["github"] == "open" and p["ci"] == "running")) if idle else []}
     red = {p["id"] for p in parts if p["ci"] == "failing" and p["github"] == "open"}
-    return [{"kind": kind, "parts": ids, **({"red": [i for i in ids if i in red]} if kind == "no_question" else {})} for kind, ids in found.items() if ids]
+    return [{"kind": kind, "parts": ids, **({"red": [i for i in ids if i in red]} if kind == "no_question" else {})} for kind, ids in found.items() if ids] \
+        + [{"kind": "asked_again", "parts": [p["id"]], "answer": p["again"]} for p in parts if p["again"]]
 
 
 def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held: list[tuple[str | None, dict]], pulls: dict[str, dict], idle: bool, twin: bool = False,
-            given: list[tuple[str | None, str]] | None = None) -> dict:
+            given: list[tuple[str | None, dict]] | None = None) -> dict:
     """One project. `questions`: the open ones of this task, None when the inbox did not answer; `held`: (part, held_of)
-    of the others that exist; `given`: (part, answer_of) of the answered ones, the newest last; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
+    of the others that exist; `given`: (part, answer_of) of the newest question of a part, and of
+    those that name none; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
     raw = task["parts"]["list"]
     by_id, place = {p["id"]: p for p in raw}, columns(raw)
     named: dict[str, list] = {i: [] for i in by_id}
@@ -205,12 +217,14 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
         if p["state"] == "done" and pull.get("state") == "open" and pull["read"] < task["changed_ms"]:
             pull = {}               # read before the list was last written: it may have been merged since
         github, ci = pull.get("state"), pull.get("ci")
-        answer = told.get(i) if p["state"] == "decision" and i not in asks and i not in off else None
-        unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off and not answer
+        said = told.get(i) if p["state"] == "decision" and i not in asks and i not in off else None
+        answer = said["kind"] if said and said["kind"] in ("approved", "answered") else None
+        unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off and not said
         hangs = github == "open" and ci == "failing" and (p["state"] in pt.WORKING or unasked)
         parts.append({**p, "needs": p.get("needs") or [], "after": [q["id"] for q in raw if i in (q.get("needs") or [])],
                       "waits_for": [n for n in p.get("needs") or [] if not pt.ground(by_id[n])], "column": place[i],
-                      "github": github, "ci": ci, "shown": "stuck" if hangs else "answered" if answer else p["state"], "answer": answer, "asks": i in asks, "held": None if i in asks else off.get(i),
+                      "github": github, "ci": ci, "shown": "stuck" if hangs else "answered" if answer else p["state"], "answer": answer,
+                      "again": {k: said[k] for k in ("how", "text")} if said and said["kind"] == "again" else None, "unsure": bool(said and said["kind"] == "unsure"), "asks": i in asks, "held": None if i in asks else off.get(i),
                       "agents": named[i]})
     running = sum(x["agents"]["running_count"] for x in sessions)
     return {"key": task["key"], "slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
@@ -377,6 +391,7 @@ class Delegations:
         asks: dict[str, list] = {t["key"]: [] for t in tasks}
         held: dict[str, list] = {t["key"]: [] for t in tasks}
         given: dict[str, list] = {t["key"]: [] for t in tasks}
+        newest: dict[tuple, tuple] = {}         # (card, part) -> when its newest question was filed and answered, answer_of
         for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("kind") in ASKS and i.get("task") in of_slug),
                         key=lambda i: (i.get("urgency") != "now", str(i.get("created") or ""))):
             card, off = card_for(i), held_of(i)
@@ -388,9 +403,16 @@ class Delegations:
             elif off:
                 held[card["key"]].append((part_of(i), off))
             elif any(p["state"] == "decision" and part_of(i) in (None, p["id"]) for p in card["parts"]["list"]):
-                told = answer_of(self.app.root, i, now)
-                if told:
-                    given[card["key"]].append((part_of(i), told))
+                event = (details.inbox_facts(self.app.root, str(i.get("id"))) or {}).get("answer")
+                told, at = answer_of(i, event, now), (str(i.get("created") or ""), (event or {}).get("at") or "")
+                if part_of(i) is None:
+                    if told and told["fresh"]:
+                        given[card["key"]].append((None, told))
+                elif at >= newest.get((card["key"], part_of(i)), (("", ""),))[0]:
+                    newest[card["key"], part_of(i)] = (at, told)        # an older question never speaks for a newer one
+        for (key, named), (_, told) in newest.items():
+            if told:
+                given[key].append((named, told))
         own: dict[str, list] = {t["key"]: [] for t in tasks}
         loose, free = [], []
         for x in self.app.sessions.state():

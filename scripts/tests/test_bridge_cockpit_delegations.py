@@ -215,37 +215,99 @@ def test_a_question_put_off_or_waiting_exists(b):
     assert b.kinds() == []
 
 
-def ended(b, item, verb, ago_h, by="web"):
-    """The item as the inbox lists it once it ended, with the event that ended it"""
+def told(b, item, *events):
+    """The item as the inbox lists it after these events, each (verb, hours ago) or (verb, hours ago, what it says)"""
     folder = b.root / "work" / "inbox" / item["id"]
     (folder / "events").mkdir(parents=True, exist_ok=True)
     (folder / "item.yaml").write_text("schema_version: 1\nkind: decision\nsummary: Merge the export?\n", encoding="utf-8")
-    when = dt.datetime.fromtimestamp(b.world.clock.now / 1000 - ago_h * 3600, dt.timezone.utc).isoformat(timespec="seconds")
-    (folder / "events" / f"1-{by}-{verb}.yaml").write_text(f"verb: {verb}\nby: {by}\nat: '{when}'\n", encoding="utf-8")
-    return {**item, "state": {"close": "done", "drop": "dropped"}[verb]}
+    state = item["state"]
+    for n, (verb, ago_h, *more) in enumerate(events):
+        when = dt.datetime.fromtimestamp(b.world.clock.now / 1000 - ago_h * 3600, dt.timezone.utc).isoformat(timespec="seconds")
+        event = {"verb": verb, "by": "web", "at": when, **(more[0] if more else {})}
+        (folder / "events" / f"{n}-{verb}.yaml").write_text(json.dumps(event), encoding="utf-8")
+        state = {"approve": "approved", "close": "done", "drop": "dropped", "executed": "done"}.get(verb, state)
+    return {**item, "state": state}
 
 
-def test_an_answer_the_coordinator_has_not_taken_up_is_no_contradiction(b):
+def reads(b, *items):
+    b.items = list(items)
+    card = b.card()
+    return card["parts"][0]["answer"], card["parts"][0]["shown"], [c["kind"] for c in card["contradictions"]]
+
+
+def ask(n=1, part="write"):
+    return question(n, key=f"delegate:export:{part}:q{n}")
+
+
+GIVEN, NONE, SILENT = ("answered", "answered", []), (None, "decision", ["no_question"]), (None, "decision", [])
+
+
+@pytest.fixture
+def waits(b):
     write_task(b.root, "export", [part("write", "decision")])
-    mine = question(key="delegate:export:write:merge")
+    return b
 
-    def reads(*items):
-        b.items = list(items)
-        card = b.card()
-        return card["parts"][0]["answer"], card["parts"][0]["shown"], [c["kind"] for c in card["contradictions"]]
-    assert reads({**mine, "state": "approved"}) == ("approved", "answered", [])
+
+def test_an_answer_the_coordinator_has_not_taken_up_is_no_contradiction(waits):
+    b = waits
+    assert reads(b, told(b, ask(), ("approve", 30))) == ("approved", "answered", [])
     assert b.page.state()["waiting"] == 0 and b.card()["asks"] == 0
-    assert reads(ended(b, mine, "drop", 23)) == ("answered", "answered", [])
-    assert reads(ended(b, mine, "close", 23)) == ("answered", "answered", [])
-    unsure = {**question(key=None), "state": "approved"}
-    assert reads(unsure) == (None, "decision", [])          # which part it means is not known: nothing is claimed
-    # an open question goes first, an older answer or one nobody gave does not count
-    assert reads({**question(2, key="delegate:export:write:ship")}, {**mine, "state": "approved"}) == (None, "decision", [])
-    b.world.clock.now += 2 * 3_600_000
-    assert b.card()["parts"][0]["answer"] is None
-    b.items = [{**mine, "state": "dropped"}]
-    assert b.kinds() == ["no_question"]
-    assert reads(ended(b, question(3, key="delegate:export:write:auto"), "close", 1, by="check")) == (None, "decision", ["no_question"])
+    assert reads(b, told(b, ask(2), ("drop", 23))) == GIVEN and reads(b, told(b, ask(3), ("close", 23))) == GIVEN
+    assert reads(b, told(b, ask(4), ("approve", 23), ("executed", 22, {"by": "homebox"}))) == GIVEN
+    assert reads(b, told(b, ask(5), ("drop", 25))) == NONE
+    assert reads(b, ask(6), told(b, ask(7), ("approve", 1))) == SILENT        # an open question goes first
+
+
+def test_only_what_proves_a_person_is_an_answer(waits):
+    b = waits
+    for n, by in enumerate(("claude/delegate", "claude-delegate", "homebox", "check", "mute", "admission")):
+        assert reads(b, told(b, ask(n), ("close", 1, {"by": by}))) == NONE, by
+        assert reads(b, told(b, ask(n), ("drop", 1, {"by": by}))) == NONE, by
+    assert reads(b, told(b, ask(7), ("drop", 1, {"by": "sam", "via": "signal"}))) == GIVEN
+    yes = told(b, ask(8), ("approve", 1, {"by": "homebox"}))        # a yes of nobody known: nothing is said
+    assert reads(b, yes) == SILENT
+    assert reads(b, told(b, ask(8), ("approve", 25, {"by": "homebox"}))) == NONE
+    # the coordinator took the yes up and closed it, then asks nothing
+    assert reads(b, told(b, ask(9), ("approve", 2), ("close", 1, {"by": "claude/delegate"}))) == NONE
+
+
+def test_only_the_newest_question_of_a_part_counts(waits):
+    b = waits
+    old, new = told(b, ask(1), ("drop", 1)), told(b, ask(2), ("close", 2, {"by": "claude/delegate"}))
+    assert reads(b, old, new) == NONE and reads(b, new, old) == NONE
+    new = told(b, ask(3), ("drop", 3))
+    assert reads(b, new, told(b, ask(2), ("close", 1, {"by": "homebox"}))) == GIVEN
+
+
+def test_a_question_asked_again_after_its_answer_still_waits(waits):
+    b = waits
+    numbers = itertools.count(4)
+    again = lambda *events: (reads(b, told(b, ask(next(numbers)), *events)), b.card()["contradictions"][0].get("answer"))      # noqa: E731
+    seen = ("seen", 0, {"by": "homebox"})
+    want = (None, "decision", ["asked_again"])
+    assert again(("drop", 30, {"text": "dropped in the cockpit: No: too early"}), seen) == (want, {"how": "drop", "text": "No: too early"})
+    assert again(("drop", 1, {"text": "im Cockpit verworfen"}), seen) == (want, {"how": "drop", "text": ""})
+    assert again(("approve", 1), seen) == (want, {"how": "approve", "text": ""})
+    assert reads(b, told(b, ask(2), ("seen", 2), ("drop", 1))) == GIVEN       # repeated before the answer
+    assert reads(b, told(b, ask(3), ("drop", 1, {"by": "homebox"}), seen)) == NONE
+
+
+def test_the_inbox_itself_keeps_a_question_that_is_asked_again(waits):
+    import inbox
+    box = inbox.Inbox(waits.root / "work" / "inbox", actor="web")
+    new = lambda: box.add(source="claude/delegate", kind="decision", summary="Merge?", task="export", key="delegate:export:write:merge")      # noqa: E731
+    iid = new()
+    box.event(iid, "drop", text="dropped in the cockpit: No")
+    assert new() == iid
+    waits.world.clock.now = dt.datetime.now().timestamp() * 1000
+    assert reads(waits, box.get(iid).as_dict()) == (None, "decision", ["asked_again"])
+
+
+def test_an_answer_that_names_no_part_says_nothing_for_a_day_only(waits):
+    b = waits
+    for n, verb in enumerate(("approve", "drop", "close")):
+        assert reads(b, told(b, question(n, key=None), (verb, 23))) == SILENT, verb
+        assert reads(b, told(b, question(n + 4, key=None), (verb, 25))) == NONE, verb
 
 
 def test_an_inbox_that_did_not_answer_is_no_contradiction(b):
