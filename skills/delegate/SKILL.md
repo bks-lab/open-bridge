@@ -135,12 +135,12 @@ A report is a claim. How deep the check goes depends on what a mistake would cos
 |---|---|---|
 | short | only text for people: a guide, a comment, a typo | steps 1 and 4, and prove the changed facts, commands and links in a scratch folder, never in the person's own settings. No second agent |
 | normal | everything else | steps 1 to 4 |
-| deep | how the program behaves in: rights, sign-in, secrets, money, personal data; deleting, sending or publishing for a user; CI, release, hooks and guards; what a run with nobody watching may do | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
+| deep | what the program does, or what a text tells a person or an agent to do, about: rights, sign-in, secrets, money, personal data; deleting, sending or publishing for a user; CI, release, hooks and guards; what a run with nobody watching may do | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
 
 - **The change decides, never its size, its author or the hurry.** The highest row it touches counts.
   In doubt take the deeper one.
 - **An instruction to an agent is not text for people**: a skill, a rule or an order is at least normal.
-  So is an install command people paste into a shell.
+  So is a command people paste into a shell that changes or deletes something.
 - A heading in a nightly report, or a dead file the change removes, is not deep by its place alone.
 - A repository may name its own deep places, in its security model or its contributor rules. They count.
 - When the diff touches more than the order meant, the depth goes up with it.
@@ -160,8 +160,9 @@ Before a part counts:
    repeats its steps on the fix and looks at what is new, not at everything again. After the
    second round, decide yourself: fix it, cut the part smaller, or make it a question for the
    person. When it still finds something serious then, question the approach, not the line.
-   A finding that was shown stands, also when another checker found nothing: only the same
-   steps with another result settle it.
+   A finding that was shown stands, also when another checker found nothing. What settles it:
+   the same steps with another result, a line of the order that asked for exactly this, or
+   the person.
 4. **Push, open the pull request, wait for CI on that commit.** Red is a finding too.
    Nobody repairs it by weakening the test.
 
