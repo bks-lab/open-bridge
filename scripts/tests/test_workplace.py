@@ -1955,7 +1955,7 @@ def test_a_delegate_start_names_the_skill_and_follows_the_permissions_of_the_tas
     p = wp.launch_prompt("task", "delegate", "the-id", "work/tasks/the-id/STATUS.md")
     assert p.isascii()
     assert "skills/delegate/SKILL.md" in p and "work/tasks/the-id/STATUS.md" in p
-    assert "## Permissions" in p
+    assert "released:" in p and "Section 2" in p and "Nothing else in the file" in p
     # the skill says what a coordinator may push: the rule of a go start ("a push ... ask first") would contradict it
     assert wp.GO_TAIL not in p
     assert "--from tab:the-id" not in p                 # decisions are filed the way the skill says, once
@@ -1972,3 +1972,18 @@ def test_delegate_opens_a_workspace_per_task_and_refuses_an_inbox_item(lrepo, ca
     out = capsys.readouterr().out
     assert code == 1 and "-> new workspace" in out and "skills/delegate/SKILL.md" in out
     assert f"ERROR {INBOX_ID}" in out and "task.py new --from-inbox" in out
+
+
+@pytest.mark.parametrize("extra", [["--team", "build", "--role", "implement"], ["--start-note"],
+                                   ["--resume", "12345678-1234-1234-1234-123456789abc"]])
+def test_delegate_refuses_what_would_replace_its_prompt(lrepo, extra):
+    assert wp.main(["--root", str(lrepo), "launch", "--items", "payments-incident", "--mode", "delegate", *extra]) == 2
+
+
+def test_delegate_beside_an_open_tab_is_no_success(lrepo, monkeypatch, capsys):
+    monkeypatch.setattr(wp, "status_rows", lambda *a, **k: [])
+    monkeypatch.setattr(wp, "open_agent_tab", lambda e, rows: {"ref": "surface:3", "name": "x", "workspace": "W"})
+    base = ["--root", str(lrepo), "launch", "--items", "payments-incident", "--yes"]
+    assert wp.main([*base, "--mode", "delegate"]) == 1
+    assert "ERROR no coordinator started, already open" in capsys.readouterr().out
+    assert wp.main([*base, "--mode", "go"]) == 0

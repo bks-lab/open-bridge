@@ -320,7 +320,7 @@ Each tab starts the configured `agent.new` command on an ASCII prompt, by `--mod
 | `report` (default) | reads the item, prints at most eight lines and waits; an inbox item already done or overtaken it closes with its finding noted, and changes nothing else |
 | `go` | starts on the next step right away, asks before anything that leaves the machine, and closes an inbox item once it is settled; an item already done or overtaken it closes without asking (its finding noted, `reopen` undoes it), and local follow-ups that only record a decision it makes itself |
 | `context` | looks for what someone picking the item up would miss (log rows, related inbox items, commits, issues, mails, meeting notes), shows the facts with their sources and writes the essentials back as one note (`task.py note` or `inbox.py note`), changing nothing else |
-| `delegate` | coordinates the task by the skill [`delegate`](../skills/delegate/SKILL.md): splits it, hands the parts to sub-agents, has them checked. It may do what the skill allows a coordinator, and beyond that what stands under `## Permissions` of the task's STATUS.md. A task only, never an inbox item |
+| `delegate` | coordinates the task by the skill [`delegate`](../skills/delegate/SKILL.md): splits it, hands the parts to sub-agents, has them checked. What it may do says section 2 of the skill; the person's own words for the task stand in `released:` of its STATUS.md. A task only, never an inbox item, and without `--team`, `--resume` and `--start-note`. A tab already open for the task is an error here, since no coordinator started |
 
 A task tab that reaches a result, a question only the person can answer, or a draft
 files it once into the inbox (`inbox.py add --from tab:<slug> --kind result|question|draft
