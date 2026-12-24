@@ -1,7 +1,7 @@
 ---
 summary: "The Bridge cockpit, a local web page that watches and steers the whole Bridge: switch it on in bridge-config.yaml (cockpit:), open it with /cockpit or scripts/bridge-cockpit.py, decide rows, steer agent tabs and ask Claude or Codex from the browser. Covers the three columns, the Files tab, the news ticker, the status pages and their folders, the task check, the GitHub filters, a page's search over every day before with Ask AI, the keyboard, the safety model, the Setup page, the relay mod cockpit-relay, the files under .bridge/cockpit/, how to build the briefing profile it shows, and what to do when something is off."
 type: guide
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - bridge-cockpit-dev.md
   - briefings.md
@@ -327,7 +327,7 @@ the next, the same choice as Settings, Appearance, Colours), and Help (`?`) last
 Explain first in it, then the topics of the look-up card and the tour. The
 look-up card stands in Settings, Appearance. Under it sits the page bar. In front stand the
 tabs of every day: "Start" (a new visit opens on it, a reload stays where it
-was), "Today" (the briefing), "Files" (the records, a search first, see [The Files
+was), "Today" (the briefing), "Projects" (only where a task has parts, see [Projects](#projects)), "Files" (the records, a search first, see [The Files
 tab](#the-files-tab)), "Chat", then the profile's pages with the
 default `group: main` (Work and Operations in a typical profile). Behind them
 come Background jobs (unless the profile places it under a page,
@@ -3874,6 +3874,55 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
+
+### Projects
+
+The tab Projects (`@delegations`, right after the briefing) shows every open task and stream that several agents
+build, so one page answers what runs, what waits for you and what does not add up. It reads the `parts:` of each
+STATUS.md ([work-system.md](work-system.md#parts-one-task-several-agents), skill `delegate`). Without such a task there
+is no tab. Its number counts only what waits for you: the open decisions and questions of these tasks.
+`?page=delegations` opens it.
+
+From top to bottom:
+
+- **Waits for you**: one question at a time with its recommendation. Yes, No and an answer in words use the verbs an
+  inbox item has everywhere. **Yes** approves the item; when no agent tab works on the task, the Bridge starts one on
+  it, as Do it does. **No** closes it as not wanted, with your reason if you give one. **Answer ...** closes it as done
+  with your words as its note. All three can be undone from the note that follows. A question that is no yes or no
+  (`kind: question`) takes only words, and what only you can do (`gate: only-you`) has no Yes. The answer stands on the
+  inbox item; the coordinator reads it there.
+- **Does not add up**: where two sources say different things.
+
+  | The list says | and |
+  |---|---|
+  | waits for you | no question about it is open in the inbox. Where you have answered it already, the line says so; where its CI is red as well |
+  | done | GitHub says the pull request is still open |
+  | not done | GitHub says it is merged, or closed without a merge |
+  | being built or checked | no session of the task is at work. A part whose open pull request waits for its CI is left out |
+
+  A source that did not answer contradicts nothing. What could not be read is said in a line at the end of the page.
+- **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
+  the cards with a question, then those with a contradiction, then those at work, then the rest. A list that does not
+  hold shows the sentence that says why instead of its parts.
+- **Runs without a project**: sessions with sub-agents at work that belong to no task.
+
+**Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
+that another need brings along already has none). A task whose parts need nothing keeps its tiles. The choice is kept in
+this browser. A state is always a mark and a word: open, being built, being checked, waits for you, done, dropped, and
+**hangs on CI** for a part whose open pull request has a failing check. A click on a part opens it beside the page:
+what it needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
+
+**An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
+notice`), upper or lower case. Every other agent stands on the card. Which session works on which task is what the
+Sessions view knows: a link by hand, the task's own tab, or what the session was seen working on. A question belongs to
+a part when its key says so (`delegate:<task>:<part>:...`).
+
+`GET /api/delegations` answers from memory and never waits for GitHub. Opening the page asks GitHub beside it for at most
+12 pull requests, through `briefing.py detail`, which keeps each answer for ten minutes. The next ones follow a minute
+later at the earliest, while the page is on screen. A merged one is not asked again, and three calls in a row without
+an answer end the round. Until then a pull request reads "state unknown".
+
+The people of a served cockpit (`served.access`) get neither the page nor its data.
 
 ### Data Rooms
 
