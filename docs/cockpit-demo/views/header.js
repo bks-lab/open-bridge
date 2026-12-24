@@ -3,11 +3,11 @@
 // The rules every component keeps stand at the head of components.js.
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { nextTheme, personOf, serverCodeNotice, agentLoad, aiWaiting, attentionTabs, canTab, checkInFlow, flowWaiting, tabsButtonCount, etaSeconds, jevInWork, jobCounts, pageWarnings, sessionCounts, sessionsInFlow, settingsBadgeOf, short, railOn, railShown } from '../logic.js'
+import { nextTheme, personOf, serverCodeNotice, agentLoad, aiWaiting, attentionTabs, canTab, flowWaiting, tabsButtonCount, etaSeconds, jobCounts, pageWarnings, sessionCounts, sessionsInFlow, settingsBadgeOf, short, railOn, railShown } from '../logic.js'
 import { T } from '../text.js'
 import {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
-  a2aTabCount, a2aTrafficOn, bridgesOn, bridgesTabCount, dataRoomsOn, folderOf, folderPlaces, litTab, morePages, pageOrder, reviewHomeOf, tabBadgeOf,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
+  a2aTabCount, a2aTrafficOn, agentsInChat, bridgesOn, bridgesTabCount, dataRoomsOn, dataRoomsTabCount, folderOf, folderPlaces, litTab, morePages, pageOrder, tabBadgeOf,
 } from './nav.js'
 import { AgentMark, agentBadge } from './agents.js'
 import { usePopover } from './pages.js'
@@ -148,7 +148,7 @@ export const chatRunning = x => !!x.running && x.place !== 'suggest'
  *  agents are an area inside the Chat there, agents.js agentBadge); null for nothing. Classic: the Agents tab wears theirs */
 export function chatTabSignal(s) {
   if ((s.quick?.convs ?? []).some(chatRunning)) return 'quick'
-  return chatAsWorkspaces(s) ? agentBadge(s) : null
+  return agentsInChat(s) ? agentBadge(s) : null
 }
 
 /** The mark of chatTabSignal on the Chat tab */
@@ -352,8 +352,7 @@ export function PageBar({ s, c }) {
   // Work through lists the live sessions in Running now (round 6) the tab goes, its AI badge with it: what the AI left
   // stands there as points already (a start that asks or finished), Running now counts what runs
   const sess = sessionCounts(s.sessions?.sessions)
-  const sessTab = !sessionsInFlow(s)
-  const agentsInChat = chatAsWorkspaces(s)
+  const inBar = id => order.includes(id)
   // the background jobs: an outage is red, upkeep no colour at all
   const jobs = jobCounts(s.workers?.data)
   return html`<nav class="pagebar" aria-label=${t.pagesLabel} ref=${navRef}>
@@ -362,7 +361,7 @@ export function PageBar({ s, c }) {
       ${tab(START_PAGE, t.startTab, null)}
       ${tab('briefing', briefingTitle(s), n > 0 ? html`<span class="pbadge" title=${t.badgeWaiting(n, s.model?.counts?.give ?? 0)}><${Dot} token="warning" /><span class="mono">${n}</span></span>` : null)}
       ${tab(FILES_PAGE, t.filesTab, null)}
-      ${sessTab ? tab(SESSIONS_PAGE, t.sessionsTab, aiLeft > 0
+      ${inBar(SESSIONS_PAGE) ? tab(SESSIONS_PAGE, t.sessionsTab, aiLeft > 0
         ? html`<span class="pbadge is-quiet" title=${t.aiWaitingTitle(aiLeft)}><span>${t.aiBadge}</span> <span class="mono">${aiLeft}</span></span>`
         : sess.sessions > 0
         ? html`<span class="pbadge is-quiet" title=${sess.agents ? t.home.agentsLine(sess.agents) : undefined}><span class="mono">${sess.sessions}</span></span>` : null) : null}
@@ -370,15 +369,15 @@ export function PageBar({ s, c }) {
         ? html`<span class="pbadge" title=${t.overviewWorkers(jobs.ok, jobs.all, jobs.failing, jobs.upkeep)}><${Dot} token="danger" /><span class="mono">${jobs.failing}</span></span>` : null,
         jobs.failing ? 'danger' : null)}
       ${tab(CHAT_PAGE, t.chatTab, html`<${ChatTabMark} kind=${chatTabSignal(s)} />`)}
-      ${(s.agents?.peers ?? []).length && !agentsInChat ? tab(AGENTS_PAGE, t.agentsTab, html`<${AgentMark} kind=${agentBadge(s)} />`, agentBadge(s) === 'waiting' ? 'warning' : null) : null}
-      ${dataRoomsOn(s) ? tab(DATA_ROOMS_PAGE, t.dataRooms.tab, null) : null}
-      ${bridgesOn(s) ? (() => { const n = bridgesTabCount(s)
-        return tab(BRIDGES_PAGE, t.bridges.tab, n ? html`<span class="pbadge" title=${t.bridges.unread(n)}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
-      ${a2aTrafficOn(s) ? (() => { const n = a2aTabCount(s)
+      ${inBar(AGENTS_PAGE) ? tab(AGENTS_PAGE, t.agentsTab, html`<${AgentMark} kind=${agentBadge(s)} />`, agentBadge(s) === 'waiting' ? 'warning' : null) : null}
+      ${dataRoomsOn(s) ? (() => { const n = dataRoomsTabCount(s)
+        return tab(DATA_ROOMS_PAGE, t.dataRooms.tab, n ? html`<span class="pbadge" title=${t.dataRooms.waiting(n)}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
+      ${bridgesOn(s) ? (() => { const unread = bridgesTabCount(s), me = a2aTrafficOn(s) ? a2aTabCount(s) : 0, n = unread + me
+        return tab(BRIDGES_PAGE, t.bridges.tab, n ? html`<span class="pbadge" title=${[unread ? t.bridges.unread(unread) : null, me ? `${t.a2a.kpi.me}: ${me}` : null].filter(Boolean).join(', ')}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
+      ${inBar(A2A_TRAFFIC_PAGE) ? (() => { const n = a2aTabCount(s)
         return tab(A2A_TRAFFIC_PAGE, t.a2a.tab, n ? html`<span class="pbadge" title=${t.a2a.kpi.me}><span class="mono">${n}</span></span>` : null, n ? 'warning' : null) })() : null}
-      ${reviewHomeOf(s) || checkInFlow(s) ? null : tab(CHECK_PAGE, t.reviewTab, s.model?.review?.running ? html`<${Spinner} />`
+      ${!inBar(CHECK_PAGE) ? null : tab(CHECK_PAGE, t.reviewTab, s.model?.review?.running ? html`<${Spinner} />`
         : toClose > 0 ? html`<span class="pbadge"><span class="mono">${toClose}</span></span>` : null)}
-      ${s.jev?.enabled && !jevInWork(s) ? tab(JEV_PAGE, 'Jev', s.jev.ready ? null : html`<${Dot} token="warning" />`, s.jev.ready ? null : 'warning') : null}
       ${pages.map(p => { const b = tabBadgeOf(s, p); return tab(p.id, p.title, html`<${PageBadge} badge=${b} title=${badgeTitle(p)} />`, b?.kind === 'bad' ? 'danger' : null) })}
       ${(() => { const b = settingsBadgeOf(s.model)   // a finding of the setup checks shows without opening Settings
         return tab(SETTINGS_PAGE, t.settings.title, b ? html`<${PageBadge} badge=${b} title=${t.settings.section.setup.title} />` : null,
@@ -451,7 +450,7 @@ export function FolderBar({ s, c }) {
   const folder = folderOf(s)
   const places = folder ? folderPlaces(s, folder) : []
   if (!places.length) return null
-  const title = (s.model?.pages ?? []).find(p => p.id === folder)?.title ?? ''
+  const title = (s.model?.pages ?? []).find(p => p.id === folder)?.title ?? places[0].label
   return html`<nav class="folderbar fbar-chips" aria-label=${t.folderLabel(title)}>
     ${places.map(x => html`<button key=${x.id} type="button" class=${`fchip folder-chip${x.id === s.ui.page ? ' is-on' : ''}`}
       aria-current=${x.id === s.ui.page ? 'page' : undefined} title=${x.title} onClick=${() => c.setPage(x.id)}><${FolderPlace} x=${x} /></button>`)}

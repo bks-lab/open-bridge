@@ -9,6 +9,7 @@ import {
 } from '../logic.js'
 import { flash, flowAlpha, flowPoints, nowSec } from '../motion.js'
 import { T, language } from '../text.js'
+import { FolderBar } from './header.js'
 import { Segmented } from './detail.js'
 import { KindTag, OriginTag, SettleMenu, StartMany } from './day.js'
 import { Btn, CountNum, Dot, Empty, PrioChip, StateLine, useClock, useHits, useTween } from './parts.js'
@@ -151,7 +152,7 @@ export function ReviewBlock({ row, s, c, bare = false }) {
           ${rv.kept ? html`<span class="chip">${t.keptMark}</span>` : null}
           ${rv.changed && rv.previous_verdict ? html`<span class="chip chip-active">${t.changedMark(t.verdictName[rv.previous_verdict] ?? rv.previous_verdict)}</span>` : null}
         </div>
-        ${rv.reason ? html`<p class="review-reason">${rv.reason}</p>` : null}
+        ${rv.reason ? html`<p class="review-reason">${reasonOf(rv)}</p>` : null}
         ${(rv.closed_refs ?? []).length ? html`<p class="small"><${StateLine} token="success" word=${t.signalClosed(rv.closed_refs.join(', '))} /></p>` : null}
         ${(rv.chips ?? []).length ? html`<div class="chip-row">${rv.chips.map((ch, i) => html`<span class="chip" key=${i}>${t.chip(ch)}</span>`)}</div>` : null}
       </div>`
@@ -167,10 +168,14 @@ export function ReviewBlock({ row, s, c, bare = false }) {
   </div>`
 }
 
+/** A verdict's sentence: the model's own, or in the page's words that it gave none (task.py writes that one itself) */
+const reasonOf = rv => (rv.reason === 'no answer from the model' ? T().reviewNoAnswer : rv.reason)
+
 /** The overview of the last check: filter per verdict, sort, select, act on many at once (reads only the last run) */
 export function ReviewPage({ s, c }) {
   const t = T()
   return html`<div class="col col-page">
+    <${FolderBar} s=${s} c=${c} />
     <header class="page-head">
       <h2 class="detail-title">${t.reviewTitle}</h2>
       <${CheckButton} s=${s} c=${c} variant="primary" />
@@ -243,7 +248,7 @@ export function ReviewBody({ s, c, inline = false, intro = null, compact = false
               ${r.review.changed && r.review.previous_verdict ? html`<span class="chip chip-active">${t.changedMark(t.verdictName[r.review.previous_verdict] ?? r.review.previous_verdict)}</span>` : null}</td>
             <td class="c-quiet mono">${t.rvDays(r.review.days_since_activity)}</td>
             <td><span class="chip-row">${(r.review.chips ?? []).map((ch, i) => html`<span class="chip" key=${i}>${t.chip(ch)}</span>`)}</span></td>
-            <td class="c-reason">${r.review.reason}</td>
+            <td class="c-reason">${reasonOf(r.review)}</td>
           </tr>`)}</tbody>
         </table>
       </div>`}

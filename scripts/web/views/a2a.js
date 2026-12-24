@@ -10,6 +10,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { T } from '../text.js'
+import { FolderBar } from './header.js'
 import { useRoving } from './parts.js'
 
 const A2HOURS = [24, 48, 168, 720]
@@ -665,6 +666,7 @@ export function A2ATrafficPage({ s, c }) {
     : html`<${A2List} rows=${rows} counts=${counts} seg=${seg} setSeg=${setSeg} sel=${sel} select=${select} a=${a} now=${now} />`
   const md = ['a2md', view === 'log' ? 'is-log' : '', sel ? 'has-sel' : '', drawer && narrowNow ? 'drawer' : ''].filter(Boolean).join(' ')
   return html`<div class="col col-page a2t" onKeyDown=${e => { if (e.key === 'Escape' && drawer) setDrawer(false) }}>
+    <${FolderBar} s=${s} c=${c} />
     <header class="page-head"><h2 class="detail-title">${a.title}</h2>
       ${data ? html`<span class="muted small">${a.levelLine(data.overview.level, data.overview.share)}</span>` : null}
       <div class="seg a2-views" role="tablist" aria-label=${a.viewLabel} ref=${viewKeys.ref} onKeyDown=${viewKeys.onKeyDown}>${['overview', 'log', 'health'].map(v => html`<button

@@ -273,12 +273,10 @@ test('the bucket strip of By source counts every row of the page: the rows not s
 
 // ---------------------------------------------------------------- Jev
 
-test('Jev after a failed daily order says so on every visit that day, in plain words, never "nothing to rate"', async () => {
+test('the Jev view of a page nobody ordered says so, never "nothing to rate", and a refusal in plain words', async () => {
   const { jevAnswer, jevErrorText } = (await loadCockpit()).jev
-  const failed = jevAnswer({ ok: true, data: { order: null, failed_today: true, today: null } })
-  assert.equal(failed.ok, false)
-  assert.equal(failed.failedToday, true)
-  assert.equal(jevAnswer({ ok: true, data: { order: null, today: null } }).data.empty, true, 'no order and no failure: empty')
+  const never = jevAnswer({ ok: true, data: { order: null, today: null } })
+  assert.deepEqual([never.ok, never.data.stale, never.data.empty], [true, true, undefined])
   // a refusal names its status in words, never the API's JSON
   const raw = 'Jev refused the request (401): {"detail":{"error_type":"authentication_error","message":"Cannot authenticate"}}'
   for (const lang of ['de', 'en']) {

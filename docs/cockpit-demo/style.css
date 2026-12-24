@@ -1093,14 +1093,14 @@ kbd {
 /* the Chat tab: kept chats on the left, the open one on the right */
 .chatpage .page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .chat-grid { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.chat-list { display: grid; gap: 2px; padding: 8px; max-height: calc(100dvh - 220px); overflow-y: auto; }
+.chat-list { display: grid; gap: 2px; padding: 8px; max-height: calc(100dvh - 220px - var(--folderbar, 0px)); overflow-y: auto; }
 .chat-item { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-md); background: none; color: var(--ink); font: inherit; cursor: pointer; }
 .chat-item:hover { background: var(--surface-raised); }
 .chat-item.is-on { border-color: var(--secondary); background: var(--accent-subtle); }
 .chat-item-q { overflow-wrap: anywhere; }
 .chat-new { color: var(--secondary); font-weight: 600; }
 .chat-none { padding: 8px 10px; }
-.chat-main { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: calc(100dvh - 220px); min-height: 360px; padding: 0; }
+.chat-main { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: calc(100dvh - 220px - var(--folderbar, 0px)); min-height: 360px; padding: 0; }
 .chat-main .quick-body { overflow-y: auto; padding: 16px; }
 
 /* the chat as cmux (chat_layout: workspaces): the sidebar of workspaces, tabs, Bridges, agents; the pane on the right */
@@ -1111,11 +1111,11 @@ kbd {
 .rooms-area .seg-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .rooms-agents { padding: 8px; }
 .agent-mark { display: inline-flex; align-items: center; }
-.rooms-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px; max-height: calc(100dvh - 180px); overflow-y: auto; align-content: start; }
+.rooms-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px; max-height: calc(100dvh - 180px - var(--folderbar, 0px)); overflow-y: auto; align-content: start; }
 /* the switch above the sidebar takes 40px of its height, only where it stands (a peer); the A2A list names both
    classes, since .agents-list further down would win at the same weight. Narrow pages keep their 260px */
 @media (min-width: 900px) {
-  .rooms-left:has(> .rooms-area) > .rooms-side, .rooms-agents.agents-list { max-height: calc(100dvh - 220px); }
+  .rooms-left:has(> .rooms-area) > .rooms-side, .rooms-agents.agents-list { max-height: calc(100dvh - 220px - var(--folderbar, 0px)); }
 }
 .rooms-side > .room-item { padding-left: 12px; }
 .room-group { margin: 12px 10px 4px; }
@@ -1179,7 +1179,7 @@ kbd {
 .room-item.has-from { flex-wrap: wrap; row-gap: 0; }
 .room-from { flex: 1 0 100%; min-width: 0; padding-left: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qoutcome { display: grid; gap: 4px; padding: 6px 12px; border-left: 3px solid var(--border-strong); }
-.rooms-main { height: calc(100dvh - 180px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.rooms-main { height: calc(100dvh - 180px - var(--folderbar, 0px)); grid-template-rows: auto minmax(0, 1fr) auto; }
 .rooms-main.rooms-agent { display: block; }
 .rooms-main > .tabview-body { overflow-y: auto; padding: 12px 16px; }
 .room-ws-pane { border-top: 3px solid var(--ws-color, var(--border)); }
@@ -1580,6 +1580,8 @@ kbd {
   position: sticky; top: 0; z-index: 5; flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
   margin: -4px 0 0; padding: 4px 0 8px; background: var(--surface);
 }
+/* the pages with a fixed height (Chat, agents) give the bar its line */
+.col-page:has(> .folderbar) { --folderbar: 54px; }
 .folder-chip { flex: none; padding: 6px 12px; font-size: var(--text-sm); }
 .folder-name { font-weight: 600; }
 .folder-note { color: var(--on-surface-muted); }
@@ -1857,7 +1859,7 @@ kbd {
 
 /* A2A agents: the agents as cards on the left, the conversation with one on the right */
 .agents-grid { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.agents-list { display: grid; gap: 8px; max-height: calc(100dvh - 200px); overflow-y: auto; }
+.agents-list { display: grid; gap: 8px; max-height: calc(100dvh - 200px - var(--folderbar, 0px)); overflow-y: auto; }
 .agent-card {
   display: grid; gap: 8px; padding: 12px 14px; color: var(--on-surface);
   background: var(--surface-raised); border: 1px solid var(--border); border-left: 4px solid var(--border-strong); border-radius: var(--radius-lg);

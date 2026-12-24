@@ -3560,7 +3560,7 @@ test('R6B 1a: a view not on offer falls back to Work through where it is on, and
   assert.equal(logic.reviewHome(pages, kinds, ['due', 'area', 'dossier', 'flow']), null)
   const off = { model: { pages }, work: { flow: { enabled: false }, views: ['files'] }, ui: { page: 'briefing', workView: 'dossier' } }
   assert.equal(views.nav.reviewHomeOf(off), null)
-  assert.ok(views.nav.pageOrder(off).includes('@check'), 'the check tab is back')
+  assert.equal(views.nav.parentOf(off, '@check'), '@files', 'the check stands under the Files')
   assert.equal(views.nav.reviewHomeOf({ ...off, work: { flow: { enabled: false } } })?.page, 'work')
   // every way of the controller that names a view goes through workViewGo, so none stores a view switched off
   for (const head of ['setPage(id) {', 'setWorkView:', 'openReview() {']) assert.match(method(head), /workViewGo\(/, head)
@@ -3660,7 +3660,7 @@ test('R6B 1e: the task check speaks on the point: close, stale and waiting sugge
   assert.equal(strong.getAttribute('title'), `The guide is merged · ${en.flow.list.from.check(day)}`)
 })
 
-test('R6B 1f, 2c and 2d: Jev\'s daily order and the themes are asked in every order of the left column, Jev never anew by itself', async () => {
+test('R6B 1f, 2c and 2d: the kept order and the themes are asked in every order of the left column, Jev never anew by itself', async () => {
   const base = mock.buildState(NOW, { workPage: true })
   const themes = themesState({ assign: {} })
   for (const flowMode of ['themes', 'areas', 'prio']) {
@@ -3677,9 +3677,9 @@ test('R6B 1f, 2c and 2d: Jev\'s daily order and the themes are asked in every or
     await tick()
     assert.ok(!held.calls.some(x => x[0] === 'flowPrioOrder'), flowMode)
   }
-  // the controller's daily order asks without force (the server: the day's first ask orders, every later one reads)
-  assert.match(method('async flowPrioOrder(page) {'), /const daily = jevReady\(s\) && prioLoaded\(s\)/)
-  assert.match(method('async flowPrioOrder(page) {'), /daily \? \{ page, daily, rows: prioRows\(s\) \} : \{ page \}/)
+  // the controller reads the kept order and sends no rows with it: nothing orders without a click
+  assert.match(method('async flowPrioOrder(page) {'), /api\.post\('\/api\/jev\/rank', \{ page \}\)/)
+  assert.doesNotMatch(method('async flowPrioOrder(page) {'), /daily|prioRows/)
   assert.ok(!/force: true/.test(method('async flowPrioOrder(page) {')))
 })
 
@@ -3851,7 +3851,7 @@ test('round 6 b S1: where Work through lists the sessions, every way to the Sess
   assert.deepEqual(logic.flowPageFor('@flow', on), { page: 'briefing', view: 'flow' })
   // a note or a status item of the band that names the tab keeps the name, so setPage leads it there
   assert.equal(logic.tickerPage(on, '@sessions', views.nav.pageOrder(on)), '@sessions')
-  assert.equal(logic.tickerPage(off, '@sessions', views.nav.pageOrder(off)), '@sessions')
+  assert.equal(logic.tickerPage(off, '@sessions', views.nav.openPages(off)), '@sessions')
   // the area jumps and the tour name the tab as before: the controller leads them (app.js setPage)
   assert.deepEqual(logic.areaJump('running', {}), { page: '@sessions' })
   assert.ok(logic.tourSteps({ ...on, layout: 'wide' }).some(x => x.page === '@sessions'))
@@ -3860,21 +3860,25 @@ test('round 6 b S1: where Work through lists the sessions, every way to the Sess
   assert.equal(views.nav.sessionsName(off), en.sessionsTab)
 })
 
-test('round 6 b S2 S6: no Sessions tab and no AI badge where Running now lists the sessions; without Work through both stay', () => {
+test('round 6 b S2 S6: no Sessions page and no AI badge where Running now lists the sessions; without Work through both stand under the Chat', () => {
   const on = cockpitState(NOW, { ui: { page: 'briefing' } })
   const off = cockpitState(NOW, { work: { ...on.work, flow: { enabled: false } }, ui: { page: 'briefing' } })
   assert.ok(!views.nav.pageOrder(on).includes('@sessions'))
-  assert.ok(views.nav.pageOrder(off).includes('@sessions'))
-  assert.ok(views.nav.morePages(off).has('@sessions'))
+  assert.ok(!views.nav.pageOrder(off).includes('@sessions'))
+  assert.equal(views.nav.parentOf(on, '@sessions'), null)
+  assert.equal(views.nav.parentOf(off, '@sessions'), '@chat')
   // the demo leaves the AI something to look at, so the badge would show on the tab
   assert.ok(logic.aiWaiting(on.model.returns, on.tabs.tabs, NOW) > 0)
   const tabsOf = s => mount(html`<${views.header.PageBar} s=${s} c=${recorder()} />`).$$('[role=tab]')
   const named = (list, word) => list.find(b => b.text().startsWith(word)) ?? null
   assert.ok(!named(tabsOf(on), en.sessionsTab), 'no Sessions tab')
   assert.ok(!tabsOf(on).some(b => b.$$('.pbadge').some(x => x.text().startsWith(en.aiBadge))), 'no AI badge anywhere')
-  const kept = named(tabsOf(off), en.sessionsTab)
-  assert.ok(!!kept, 'the Sessions tab stays without Work through')
-  assert.match(kept.text(), new RegExp(`${en.aiBadge}`))
+  assert.ok(!named(tabsOf(off), en.sessionsTab), 'no tab of its own')
+  // the Chat's bar opens them, on both pages, with what the AI left as its count
+  for (const page of ['@chat', '@sessions']) {
+    const bar = mount(html`<${views.header.FolderBar} s=${{ ...off, ui: { ...off.ui, page } }} c=${recorder()} />`)
+    assert.match(bar.text(), new RegExp(`${en.sessionsTab}.*${logic.aiWaiting(on.model.returns, on.tabs.tabs, NOW)}`, 's'), page)
+  }
 })
 
 test('round 6 b: the tour shows Running now where it lists the sessions, the Sessions tab elsewhere, in both languages', () => {
@@ -3974,11 +3978,12 @@ test('round 6 c P2: where Work through is on, the check has no tab and every way
   assert.equal(logic.flowPageFor('@check'), null)
   assert.equal(logic.tickerPage(on, '@check', views.nav.pageOrder(on)), '@check')
   assert.ok(!views.nav.pageOrder(on).includes('@check'), 'no tab of its own')
-  assert.ok(views.nav.pageOrder(off).includes('@check'), 'without Work through the tab stays')
+  assert.equal(views.nav.parentOf(off, '@check'), '@files', 'without Work through it stands under the Files')
   const tabsOf = s => mount(html`<${views.header.PageBar} s=${s} c=${recorder()} />`).$$('[role=tab]')
   assert.ok(!tabsOf(cockpitState(NOW, { ui: { page: 'briefing' } })).some(b => b.text().startsWith(en.reviewTab)))
   const demoOff = cockpitState(NOW, { work: { flow: { enabled: false }, views: ['files'] }, ui: { page: 'briefing' } })
-  assert.ok(tabsOf(demoOff).some(b => b.text().startsWith(en.reviewTab)), 'the tab, named Check tasks')
+  assert.ok(!tabsOf(demoOff).some(b => b.text().startsWith(en.reviewTab)))
+  assert.deepEqual(views.nav.folderPlaces(demoOff, '@files').map(x => x.label), [en.filesTab, en.reviewTab])
   // the ticker and the start page go through openReview, which falls to setPage(CHECK_PAGE) where no page holds the
   // check, and setPage leads the id through flowPageFor; a stored @check without its tab goes the same way (fixPage)
   assert.match(method('openReview() {'), /if \(!home\) return ctl\.setPage\(CHECK_PAGE\)/)

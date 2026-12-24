@@ -15,6 +15,7 @@ import {
 } from '../logic.js'
 import { T, language } from '../text.js'
 import { Segmented } from './detail.js'
+import { FolderBar } from './header.js'
 import { A2A_TRAFFIC_PAGE, BRIDGES_PAGE, a2aTrafficOn } from './nav.js'
 import { Btn, Icon, Spinner, StateLine } from './parts.js'
 import { Prose } from './prose.js'
@@ -152,7 +153,7 @@ function Directory({ s, c, dir, one, now, t }) {
       <p class="muted small">${b.bareHow} <code>${'a2a: [<way>/<id>]'}</code> ${b.bareIn} <code>infra/instances/</code>${b.bareWay}</p>
       <ul class="brg-list">${bare.map(e => html`<${Row} key=${e.key} e=${e} now=${now} t=${t} />`)}</ul></details>` : null}
     ${old.map(x => html`<p class="brg-warn small" key=${x.name} title=${x.error || undefined}>${x.at ? b.sourceOld(x.name, now - Date.parse(x.at)) : b.sourceNone(x.name)}</p>`)}
-    ${(dir?.warnings ?? []).map((w, i) => html`<p class="brg-warn small" key=${i}>${w}</p>`)}</section>`
+    ${(dir?.warnings ?? []).map((w, i) => html`<p class="brg-warn small" key=${i} title=${w}>${b.warning(w)}</p>`)}</section>`
 }
 
 function NobodyYet({ b }) {
@@ -338,7 +339,7 @@ export function BridgesPage({ s, c }) {
     c.roundFocused()
   }, [to, s.roundDraft, data])
   if (!data) {
-    return html`<div class="col col-page brg"><section class="panel panel-pad" role="status">${status === 'error' ? html`<p>${b.failed} ${error}</p>
+    return html`<div class="col col-page brg"><${FolderBar} s=${s} c=${c} /><section class="panel panel-pad" role="status">${status === 'error' ? html`<p>${b.failed} ${error}</p>
       <${Btn} onClick=${() => c.loadRounds()}>${t.retry}<//>` : html`<p class="muted"><${Spinner} /> ${b.loading}</p>`}</section></div>`
   }
   const dir = data.directory
@@ -350,6 +351,7 @@ export function BridgesPage({ s, c }) {
   const noBridge = data.error?.code === 'no_bridge'
   const pane = s.ui.roundPane === 'rounds' ? 'rounds' : 'ask'
   return html`<div class="col col-page brg" data-pane=${pane}>
+    <${FolderBar} s=${s} c=${c} />
     <div class="page-head"><h2 class="sec-title">${b.title}</h2><span class="muted small">${b.sub}</span></div>
     <${Needs} data=${data} c=${c} b=${b} />
     ${noBridge ? html`<p class="brg-warn">${b.noBridge}</p>` : data.error || status === 'error' ? html`<p class="brg-warn">${b.listOld}</p>` : null}

@@ -361,28 +361,6 @@ def test_a_failed_jev_click_runs_haiku_when_the_fallback_says_so(tmp_path):
         assert called == []
 
 
-def test_the_daily_order_never_falls_back_and_fails_once_a_day(tmp_path):
-    app = rank_app(tmp_path, prio_cfg={"fallback": "haiku"})
-    calls, runs = [], []
-
-    def failing(payload, key):
-        calls.append(1)
-        raise jev.JevError(502, "jev_upstream", "down")
-    with pytest.raises(jev.JevError):
-        jev.rank(app, {"page": "arbeit", "daily": True, "rows": ROWS}, call=failing, key=lambda: "k",
-                 prio_call=lambda *a: runs.append(a))
-    assert runs == [] and len(calls) == 1
-    # a reload the same day reads what there is and calls nothing, and says the day's order failed
-    again = jev.rank(rank_app(tmp_path, prio_cfg={"fallback": "haiku"}, now=NOW + 60_000),
-                     {"page": "arbeit", "daily": True, "rows": ROWS}, call=failing, key=lambda: "k")
-    assert len(calls) == 1 and again["order"] is None and again["failed_today"] is True
-    # a click still orders; the next day the daily order tries again
-    with pytest.raises(jev.JevError):
-        jev.rank(rank_app(tmp_path, now=NOW + 86_400_000), {"page": "arbeit", "daily": True, "rows": ROWS}, call=failing,
-                 key=lambda: "k")
-    assert len(calls) == 2
-
-
 def test_a_haiku_click_is_never_answered_by_a_fresh_jev_order(tmp_path):
     app = rank_app(tmp_path)
     jev.rank(app, {"page": "arbeit", "force": True, "rows": ROWS}, call=jev_answers, key=lambda: "k")
@@ -392,8 +370,6 @@ def test_a_haiku_click_is_never_answered_by_a_fresh_jev_order(tmp_path):
     st.orders["arbeit"] = {**kept, "at_ms": kept["at_ms"] + 1}
     out = jev.rank(app, {"page": "arbeit", "force": True, "ranker": "haiku", "rows": ROWS}, prio_call=run_haiku)
     assert out["order"]["ranker"] == "haiku"
-    assert jev._fresh_fits({"ranker": "jev"}, "haiku", True, TODAY) is False
-    assert jev._fresh_fits({"ranker": "haiku"}, "haiku", True, TODAY) is True
 
 
 def test_the_newest_order_wins_whichever_ranker_made_it(tmp_path):

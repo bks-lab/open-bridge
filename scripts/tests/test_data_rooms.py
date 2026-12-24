@@ -48,7 +48,9 @@ def test_the_template_is_valid_and_never_a_room():
 
 
 @pytest.mark.parametrize("over", [{}, {"url": "https://data.example.org/a1b2c3/"}, {"url": "https://data.example.org:8443/x"},
-                                  {"status": "planned"}, {"scope": "private"}, {"sign_in": []}])
+                                  {"status": "planned"}, {"scope": "private"}, {"sign_in": []},
+                                  {"items": {"skill": "pages", "api": "https://api.example.org/v1", "auth": "sso"}},
+                                  {"skill": "pages", "items": {"api": "https://api.example.org", "auth": "keychain://team-pages"}}])
 def test_schema_and_reader_take_the_same(tmp_path, over):
     write(tmp_path, "team.yaml", good(**over))
     assert schema_ok(good(**over))
@@ -61,6 +63,12 @@ def test_schema_and_reader_take_the_same(tmp_path, over):
     {"url": "https://pages.example.org/s?token=x"}, {"url": "https://pages.example.org/#x"}, {"url": "https://pages.example.org\\@evil.example"},
     {"url": "https://pages.example.org/a b"}, {"url": "https://localhost"}, {"url": None}, {"title": ""}, {"title": "x" * 61},
     {"scope": "core"}, {"scope": None}, {"audience": "everyone"}, {"status": "off"}, {"sign_in": ["magic"]}, {"sign_in": "sso"},
+    *({"skill": "pages", "items": x} for x in (
+        "x", {}, {"api": "https://api.example.org"}, {"api": "http://api.example.org", "auth": "sso"},
+        {"api": "https://api.example.org/?key=1", "auth": "sso"}, {"api": "https://api.example.org", "auth": "Bearer abc123"},
+        {"api": "https://api.example.org", "auth": "s3cretvalue"}, {"api": "https://api.example.org", "auth": "sso", "skill": "../x"},
+        {"api": "https://api.example.org", "auth": "sso", "token": "x"})),
+    {"items": {"api": "https://api.example.org", "auth": "sso"}},
 ])
 def test_schema_and_reader_refuse_the_same(tmp_path, over):
     write(tmp_path, "team.yaml", good(**over))
@@ -72,6 +80,21 @@ def test_schema_and_reader_refuse_the_same(tmp_path, over):
 @pytest.mark.parametrize("extra", ["members", "token", "share_link"])
 def test_the_schema_has_no_place_for_members_or_secrets(extra):
     assert not schema_ok(good(**{extra: "x"}))
+
+
+def test_a_room_is_asked_only_where_it_is_active_and_its_skill_can(tmp_path):
+    items = {"skill": "pages", "api": "https://api.example.org/v1", "auth": "keychain://team-pages"}
+    write(tmp_path, "team.yaml", good(items=items))
+    room = data_rooms.read(tmp_path)["rooms"][0]
+    assert data_rooms.items_argv(tmp_path, room) is None
+    script = tmp_path / "skills" / "pages" / "scripts" / "cockpit_items.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("", encoding="utf-8")
+    assert data_rooms.items_argv(tmp_path, room) == [
+        "python3", "skills/pages/scripts/cockpit_items.py", "--base", "https://api.example.org/v1",
+        "--view", "https://pages.example.org", "--auth", "keychain://team-pages"]
+    assert data_rooms.items_argv(tmp_path, {**room, "status": "planned"}) is None
+    assert data_rooms.items_argv(tmp_path, {**room, "items": None}) is None
 
 
 def test_one_bad_file_does_not_hide_the_others(tmp_path):

@@ -26,7 +26,7 @@ import { FlowPage } from './views/flow.js'
 import { FolderBar, Header, PageBadge, PageBar } from './views/header.js'
 import { AreaBar, HomePage, jumpToTab, useHomeTitle } from './views/home.js'
 import {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, FLOW_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, onPageOf, reviewHomeOf,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, FLOW_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsInChat, onPageOf, reviewHomeOf,
   headBadgeOf, parentOf, workViewNow,
 } from './views/nav.js'
 import {
@@ -46,7 +46,7 @@ export { useHomeTitle } from './views/home.js'
 export { ROUND_DRAFT, roundActions } from './views/bridges.js'
 export { quickLive } from './views/chat.js'
 export {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, FLOW_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, FLOW_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsInChat, agentsLanding, chatAreaActions, chatAsWorkspaces,
   morePages, pageOrder, parentOf, workTabOn, workViewNow,
 } from './views/nav.js'
 
@@ -77,13 +77,13 @@ export function PageView({ s, c }) {
   if (s.ui.page === CHAT_PAGE) return s.rooms?.layout === 'workspaces' ? html`<${RoomsPage} s=${s} c=${c} />` : html`<${ChatPage} s=${s} c=${c} />`
   if (s.ui.page === SETTINGS_PAGE) return html`<${SettingsPage} s=${s} c=${c} />`
   if (s.ui.page === A2A_TRAFFIC_PAGE) return html`<${A2ATrafficPage} s=${s} c=${c} />`
-  if (s.ui.page === DATA_ROOMS_PAGE) return html`<${DataRoomsPage} s=${s} />`
+  if (s.ui.page === DATA_ROOMS_PAGE) return html`<${DataRoomsPage} s=${s} c=${c} />`
   if (s.ui.page === BRIDGES_PAGE) return html`<${BridgesPage} s=${s} c=${c} />`
   // the files tab (round 6c): its search first, a record or the walk through the active ones on a click; it needs
   // no work page, it walks the tasks of the model
   if (s.ui.page === FILES_PAGE) return html`<${DossierView} s=${s} c=${c} />`
-  // as cmux the agents live in the Chat (its A2A area): a stored or stray @agents shows the Chat until the controller moves it there
-  if (s.ui.page === AGENTS_PAGE && (s.agents?.peers ?? []).length) return s.rooms?.layout === 'workspaces' ? html`<${RoomsPage} s=${s} c=${c} />` : html`<${AgentsPage} s=${s} c=${c} />`
+  // as cmux without a Bridges page the agents live in the Chat (its A2A area): a stored or stray @agents shows the Chat until the controller moves it there
+  if (s.ui.page === AGENTS_PAGE && (s.agents?.peers ?? []).length) return agentsInChat(s) ? html`<${RoomsPage} s=${s} c=${c} />` : html`<${AgentsPage} s=${s} c=${c} />`
   const view = workViewNow(s)
   // Work through (cockpit.flow.enabled) needs none either: it walks every open point of the model
   if (view === 'flow') return html`<${FlowPage} s=${s} c=${c} />`

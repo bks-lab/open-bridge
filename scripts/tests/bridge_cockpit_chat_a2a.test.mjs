@@ -29,6 +29,25 @@ const conv = (over = {}) => ({ id: 'g0000000001', peer: 'team-bridge', started_m
   running: false, turns: [{ q: 'Hello?', mode: 'question', a: null, waiting: false, at_ms: NOW, error: null }], ...over })
 const withConvs = (convs, over = {}) => { const s0 = state(); return state({ agents: { ...s0.agents, convs }, ...over }) }
 
+test('with a Bridges page the agents and the A2A traffic stand under it, in either layout of the Chat', () => {
+  for (const layout of ['workspaces', 'classic']) {
+    const s = state({ rooms: { layout }, agents: { peers: [{ id: 'a' }], convs: [] }, boot: { status: 'ok', config: { bridges: true, a2a_traffic: true } }, ui: { page: '@bridges' } })
+    const order = nav.pageOrder(s)
+    assert.ok(order.includes('@bridges') && !order.includes('@agents') && !order.includes('@a2a-traffic'), layout)
+    assert.deepEqual(nav.folderPlaces(s, '@bridges').map(x => x.id), ['@bridges', '@agents', '@a2a-traffic'])
+    assert.equal(nav.parentOf(s, '@agents'), '@bridges')
+    assert.equal(nav.agentsInChat(s), false)
+    assert.deepEqual(nav.agentsLanding(s), { page: '@agents' })
+    const c = recorder()
+    const bar = mount(html`<${views.header.FolderBar} s=${s} c=${c} />`)
+    bar.$$('button').find(b => b.text().includes(en.folderTraffic)).click()
+    assert.deepEqual(c.calls.at(-1), ['setPage', '@a2a-traffic'])
+  }
+  // without a Bridges page each keeps its own place
+  const alone = state({ rooms: { layout: 'classic' }, agents: { peers: [{ id: 'a' }], convs: [] }, boot: { status: 'ok', config: { a2a_traffic: true } } })
+  assert.ok(nav.pageOrder(alone).includes('@agents') && nav.pageOrder(alone).includes('@a2a-traffic'))
+})
+
 test('pages: the workspaces layout has no Agents tab, the classic one keeps it behind More', () => {
   const peers = { agents: { peers: [{ id: 'a' }] } }
   assert.ok(!nav.pageOrder({ ...peers, rooms: WS }).includes(nav.AGENTS_PAGE))
@@ -278,11 +297,11 @@ test('the heights: the switch takes its room only where it stands, and the A2A l
   const css = read('style.css')
   const rule = sel => css.match(new RegExp(`(?:^|\\n)\\s*${sel.replace(/[.()>:]/g, '\\$&')} \\{([^}]*)\\}`))?.[1]
   // the work sidebar without a switch (no peer) keeps its height as before
-  assert.match(rule('.rooms-side'), /max-height: calc\(100dvh - 180px\)/)
+  assert.match(rule('.rooms-side'), /max-height: calc\(100dvh - 180px - var\(--folderbar, 0px\)\)/)
   // with the switch above it, it gives up the switch's room; on a wide page only (narrow keeps 260px)
   const wide = css.match(/@media \(min-width: 900px\) \{([\s\S]*?)\n\}/g)?.find(b => b.includes('.rooms-area'))
   assert.ok(wide, 'a wide-page block for the switch')
-  assert.match(wide, /\.rooms-left:has\(> \.rooms-area\) > \.rooms-side,\s*\.rooms-agents\.agents-list \{ max-height: calc\(100dvh - 220px\); \}/)
+  assert.match(wide, /\.rooms-left:has\(> \.rooms-area\) > \.rooms-side,\s*\.rooms-agents\.agents-list \{ max-height: calc\(100dvh - 220px - var\(--folderbar, 0px\)\); \}/)
   // .agents-list comes later and would win at the same weight: the A2A list names both classes, and no dead rule is left
   assert.doesNotMatch(rule('.rooms-agents') ?? '', /max-height/)
 })

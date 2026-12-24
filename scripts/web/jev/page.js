@@ -36,20 +36,20 @@ const EMPH = { w: 16, zeta: 1 }
 const TEXT = {
   de: {
     tab: 'Jev', title: 'Jev bewertet deinen Tag', reading: n => `Jev liest ${n} Aufgaben`, rereading: 'Jev liest neu',
-    sub: 'Was gerade im Dashboard steht, geht an die Jev-API: Dringlichkeit, Wirkung, Aufwand und „nur du“ je Aufgabe, dazu eine Wahl, womit du anfängst.',
-    subWork: 'Posteingang und Aufgaben gehen an die Jev-API, nur Titel, Kurzfassung, Etikett und Priorität. Privates, ausgenommene Bereiche und was ein Agent erledigt bleiben hier. Jev ordnet einmal am Tag von selbst.',
+    sub: 'Ein Klick schickt an die Jev-API, was im Dashboard steht: Dringlichkeit, Wirkung, Aufwand und „nur du“ je Aufgabe, dazu eine Wahl, womit du anfängst. Privates und ausgenommene Bereiche der Arbeitsseite bleiben hier.',
+    subWork: 'Posteingang und Aufgaben gehen an die Jev-API, nur Titel, Kurzfassung, Etikett und Priorität. Privates, ausgenommene Bereiche und was ein Agent erledigt bleiben hier. Erst ein Klick schickt etwas.',
     rerun: 'Neu bewerten', replay: 'Abspielen', urgency: 'Dringlichkeit →', impact: 'Wirkung →',
     quads: { now: 'Jetzt selbst', plan: 'Einplanen', hand: 'Abgeben', drop: 'Loslassen' },
     first: t => `Jev sagt: zuerst „${t}“`, plan: 'Fahrplan', me: 'du', delegate: 'abgeben',
     effort: ['Minuten', '< 1 h', '½ Tag', 'Tage'], tasks: 'Aufgaben', judgments: 'Urteile', ms: 'ms',
     cached: 'aus dem Zwischenspeicher', empty: 'Im Dashboard steht gerade nichts, was Jev bewerten könnte.',
     error: 'Jev hat nicht geantwortet', legendSize: 'Größe = Priorität', legendRing: 'Ring = Sicherheit',
-    failedToday: 'Die heutige Bewertung ging schief. „Neu bewerten“ fragt Jev noch einmal.',
+    never: 'Noch nicht bewertet. Erst ein Klick auf „Bewerten“ schickt Einträge an Jev.', firstRun: 'Bewerten', held: n => `${n} zurückgehalten`,
     status: code => (code === '401' || code === '403' ? `Jev lehnt den Schlüssel ab (${code}). Bitte den Jev-Schlüssel in den Einstellungen prüfen.`
       : code === '429' ? `Jev ist gerade ausgelastet (${code}). Später noch einmal versuchen.` : `Jev hat mit einem Fehler geantwortet (${code}).`),
     unreachable: 'Jev war nicht erreichbar.',
     quick: n => `${n} schnelle Gewinne`, mine: n => `${n} nur für dich`, give: n => `${n} abgebbar`, sure: 'sicher',
-    stale: 'seither geändert', staleTitle: 'Das Dashboard hat sich seit dieser Bewertung geändert. Jev bewertet von selbst einmal am Tag, neu bewerten geht jederzeit.',
+    stale: 'seither geändert', staleTitle: 'Das Dashboard hat sich seit dieser Bewertung geändert. Neu bewerten geht jederzeit.',
     gone: 'Nichts aus dieser Bewertung steht noch im Dashboard.', from: 'von', tokens: 'Tokens', today: 'heute',
     ratings: n => (n === 1 ? '1 Bewertung' : `${n} Bewertungen`), noPrice: 'Kosten: von der API nicht genannt',
     noPriceTitle: 'Die Jev-API meldet nur Tokens (usage.input_tokens, usage.output_tokens), keinen Preis. Hier wird nichts geschätzt.',
@@ -57,20 +57,20 @@ const TEXT = {
   },
   en: {
     tab: 'Jev', title: 'Jev rates your day', reading: n => `Jev is reading ${n} tasks`, rereading: 'Jev is reading again',
-    sub: 'What the dashboard holds right now goes to the Jev API: urgency, impact, effort and "only you" per task, plus a choice of where to start.',
-    subWork: 'Inbox and tasks go to the Jev API, only title, gist, label and priority. Private rows, skipped sections and what an agent does stay here. Jev orders once a day by itself.',
+    sub: 'A click sends what the dashboard holds to the Jev API: urgency, impact, effort and "only you" per task, plus a choice of where to start. Private rows and skipped sections of the work page stay here.',
+    subWork: 'Inbox and tasks go to the Jev API, only title, gist, label and priority. Private rows, skipped sections and what an agent does stay here. Only a click sends anything.',
     rerun: 'Rate again', replay: 'Replay', urgency: 'Urgency →', impact: 'Impact →',
     quads: { now: 'Do it now', plan: 'Schedule', hand: 'Hand off', drop: 'Let go' },
     first: t => `Jev says: start with "${t}"`, plan: 'Plan', me: 'you', delegate: 'hand off',
     effort: ['minutes', '< 1 h', '½ day', 'days'], tasks: 'tasks', judgments: 'judgments', ms: 'ms',
     cached: 'from cache', empty: 'The dashboard holds nothing Jev could rate right now.',
     error: 'Jev did not answer', legendSize: 'size = priority', legendRing: 'ring = confidence',
-    failedToday: 'Today\'s rating failed. "Rate again" asks Jev once more.',
+    never: 'Not rated yet. Only a click on "Rate" sends rows to Jev.', firstRun: 'Rate', held: n => `${n} held back`,
     status: code => (code === '401' || code === '403' ? `Jev refuses the key (${code}). Please check the Jev key in the settings.`
       : code === '429' ? `Jev is busy right now (${code}). Try again later.` : `Jev answered with an error (${code}).`),
     unreachable: 'Jev could not be reached.',
     quick: n => `${n} quick wins`, mine: n => `${n} only you`, give: n => `${n} to hand off`, sure: 'sure',
-    stale: 'changed since', staleTitle: 'The dashboard changed since this rating. Jev rates by itself once a day; rating again works any time.',
+    stale: 'changed since', staleTitle: 'The dashboard changed since this rating. Rating again works any time.',
     gone: 'Nothing from this rating is on the dashboard any more.', from: 'from', tokens: 'tokens', today: 'today',
     ratings: n => (n === 1 ? '1 rating' : `${n} ratings`), noPrice: 'Cost: not given by the API',
     noPriceTitle: 'The Jev API reports tokens only (usage.input_tokens, usage.output_tokens), no price. Nothing is estimated here.',
@@ -87,13 +87,12 @@ export function jevErrorText(message, lang = language()) {
   return code ? t.status(code) : t.unreachable
 }
 
-/** What the work tab's Jev view makes of the server's answer (POST /api/jev/rank with daily): its order as the plan,
- *  an empty plan where nothing was ordered, and a failure where today's daily order failed: then every visit that day
- *  says so, never "nothing to rate" over a full dashboard (round 2) */
+/** What the work tab's Jev view makes of the server's answer (POST /api/jev/rank): its order as the plan,
+ *  or `stale` where nothing was ordered yet, never "nothing to rate" over a full dashboard (round 2) */
 export function jevAnswer(res) {
   if (!res.ok) return res
-  if (!res.data?.order && res.data?.failed_today) return { ok: false, failedToday: true }
-  const data = orderPlan(res.data.order) ?? { ok: true, empty: true, plan: { items: [], first: null } }
+  const data = orderPlan(res.data.order)
+  if (!data) return { ok: true, data: { ok: true, stale: true, today: res.data.today } }
   return { ok: true, data: { ...data, today: res.data.today } }
 }
 
@@ -366,9 +365,8 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
       : { mode: 'intro', t0: nowSec(), from: new Map(), nums: null, firstChanged: true, firstKey }
   }
 
-  /** Ask the server for the rating. It rates by itself at most once a day and otherwise answers
-   *  the kept one (also after a restart), so the page can ask on every visit and every new model;
-   *  force is the button. "Reading" shows at once for the button; a background check leaves a drawn
+  /** Ask the server for the rating. Without force it answers the kept one (also after a restart) or says there is
+   *  none (stale) and sends nothing, so the page can ask on every visit and every new model; force is the button. "Reading" shows at once for the button; a background check leaves a drawn
    *  picture exactly as it stands (logic.js readingFor) and never cancels a click's rating (checkWins).
    *  What the answer plays is logic.js playFor: nothing for the kept rating, a glide for a changed one */
   const run = async (force = false) => {
@@ -382,7 +380,8 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
     clearTimeout(slow)
     if (my === seq.current) inflight.current = null
     if (!live.current || my !== seq.current) return   // a newer request or a page change won
-    if (res.ok && res.data) {
+    if (res.ok && res.data?.stale) setSt(x => ({ ...x, reading: false, never: true }))
+    else if (res.ok && res.data) {
       const prev = dataRef.current
       const mode = playFor(prev, res.data)
       if (mode === 'intro' || mode === 'update') startPlay(res.data, mode)
@@ -391,11 +390,11 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
       setSt({ reading: false, err: null, data: keptBy[store] })
     } else {
       const msg = res.data?.error?.message || res.error?.message || ''
-      setSt(x => ({ ...x, reading: false, err: res.failedToday ? t.failedToday : jevErrorText(msg) }))
+      setSt(x => ({ ...x, reading: false, err: jevErrorText(msg) }))
     }
   }
 
-  // every visit and every new model asks; the server spends a request only on the first of a day
+  // every visit and every new model asks; the server only reads what it kept
   useEffect(() => { if (s.model) run() }, [s.model?.seq ?? 0])
   useEffect(() => () => { live.current = false }, [])
 
@@ -646,6 +645,8 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
 
   // reading shows only while Jev reads: beside an error the picture rests (round 2: "Jev liest 20 Aufgaben" spun on)
   const thinking = !plan && st.reading
+  const never = !plan && st.never && !st.reading && !st.err
+  const held = (st.data?.skipped?.private ?? 0) + (st.data?.skipped?.section ?? 0)
   const calmNow = still()
   return html`<div class="col col-page jev-page">
     <header class="page-head jev-top">
@@ -656,10 +657,10 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
       <div class="jev-actions">
         ${plan && items.length && !calmNow ? html`<button type="button" class="btn btn-ghost btn-sm" onClick=${replay}>${t.replay}</button>` : null}
         <button type="button" class="btn btn-primary btn-sm" disabled=${st.reading} aria-busy=${String(st.reading)}
-          onClick=${() => run(true)}><span class="btn-label">${t.rerun}</span></button>
+          onClick=${() => run(true)}><span class="btn-label">${plan ? t.rerun : t.firstRun}</span></button>
       </div>
     </header>
-    ${st.data?.empty && !st.err ? html`<div class="panel panel-pad muted">${t.empty}</div>` : html`
+    ${never ? html`<div class="panel panel-pad muted">${t.never}</div>` : st.data?.empty && !st.err ? html`<div class="panel panel-pad muted">${t.empty}</div>` : html`
     <div class="jev-grid">
       <div class="jev-stage panel">
         ${st.err ? html`<div class="jev-error" role="alert">${t.error}: ${st.err}</div>` : null}
@@ -677,6 +678,7 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
           <span><i class="jev-swatch jev-me"></i>${words.me}</span><span><i class="jev-swatch jev-delegate"></i>${words.delegate}</span>
           <span>${t.legendSize}</span><span>${t.legendRing}</span>
           ${plan.model ? html`<span class="mono">· ${plan.model}</span>` : null}
+          ${held ? html`<span>${t.held(held)}</span>` : null}
           ${st.reading ? html`<span class="jev-note">· ${t.rereading}</span>`
             : !items.length ? html`<span class="jev-note">· ${t.gone}</span>`
             : st.data.changed ? html`<span class="jev-note" title=${t.staleTitle}>· ${t.stale}</span>` : null}
@@ -691,8 +693,8 @@ export function JevPage({ s, c, ask = null, extra = null, pageItems = null, stor
   </div>`
 }
 
-/** The Jev view of the work tab: the same picture, fed by the order of the work page (POST /api/jev/rank
- *  with daily), so the page's private filter applies and Jev orders once a day by itself. `extra` are the
+/** The Jev view of the work tab: the same picture, fed by the order of the work page (POST /api/jev/rank),
+ *  so the page's private filter applies; only the button orders. `extra` are the
  *  keys of rows only the work page holds, so they stay in the picture; `top` is the tab's view switch */
 export function JevWork({ s, c, page, extra, top }) {
   const ask = async force => jevAnswer(await c.jevWork(page.id, force))

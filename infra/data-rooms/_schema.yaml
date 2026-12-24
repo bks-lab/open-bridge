@@ -15,6 +15,12 @@ description: |
 type: object
 required: [name, scope, title, url, audience]
 additionalProperties: false
+# what is open in a room needs a skill that asks: its own or the room's
+dependentSchemas:
+  items:
+    anyOf:
+      - required: [skill]
+      - properties: {items: {required: [skill]}}
 
 properties:
   name:
@@ -56,6 +62,27 @@ properties:
     type: string
     pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
     description: "The skill that writes into the room, if there is one."
+  items:
+    type: object
+    required: [api, auth]
+    additionalProperties: false
+    description: |
+      How the cockpit asks what is open in the room (docs/data-rooms.md, What is open in a room).
+      Without it the room is a tile and nothing contacts it.
+    properties:
+      skill:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
+        description: "The skill whose scripts/cockpit_items.py asks; left out, the room's `skill`."
+      api:
+        type: string
+        maxLength: 300
+        pattern: "^https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"
+        description: "The address of the room's API, under the same rules as `url`."
+      auth:
+        type: string
+        pattern: "^([a-z][a-z-]{0,19}|[a-z][a-z0-9-]{1,19}://[A-Za-z0-9._/-]{1,120})$"
+        description: "How the script signs in: a word it knows, or a reference (keychain://<service>). Never the secret."
   account_ref:
     type: string
     pattern: "^[a-z0-9][a-z0-9-]*$"

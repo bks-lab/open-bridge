@@ -25,6 +25,9 @@ AUDIENCES = ("team", "customer", "project", "partner", "household", "owner")
 SIGN_IN = ("sso", "mail-code", "password", "passkey")
 STATUSES = ("active", "planned", "retired")
 SCOPES = ("org", "user", "private")
+SKILL_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+AUTH_RE = re.compile(r"[a-z][a-z-]{0,19}|[a-z][a-z0-9-]{1,19}://[A-Za-z0-9._/-]{1,120}")
+ITEMS_SCRIPT = "cockpit_items.py"
 
 
 def _entry(stem: str, data: object) -> tuple[dict | None, str | None]:
@@ -45,9 +48,21 @@ def _entry(stem: str, data: object) -> tuple[dict | None, str | None]:
     sign_in = data.get("sign_in") or []
     if not isinstance(sign_in, list) or any(x not in SIGN_IN for x in sign_in):
         return None, f"sign_in must list only {', '.join(SIGN_IN)}"
+    items = data.get("items")
+    if items is not None:
+        if not isinstance(items, dict) or set(items) - {"skill", "api", "auth"}:
+            return None, "items must be a mapping of skill, api and auth"
+        skill = items.get("skill") or text["skill"]
+        if not isinstance(skill, str) or not SKILL_RE.fullmatch(skill):
+            return None, "items needs a skill, its own or the room's"
+        if not isinstance(items.get("api"), str) or len(items["api"]) > 300 or not URL_RE.fullmatch(items["api"]):
+            return None, "items.api must be https without a user name, query or fragment"
+        if not isinstance(items.get("auth"), str) or not AUTH_RE.fullmatch(items["auth"]):
+            return None, "items.auth must be a word or a reference, never a value"
+        items = {"skill": skill, "api": items["api"], "auth": items["auth"]}
     return {"id": stem, "title": text["title"], "summary": text["summary"][:200] or None, "url": text["url"],
             "host": urlsplit(text["url"]).netloc, "audience": data["audience"], "sign_in": sign_in,
-            "status": status, "scope": data["scope"], "skill": text["skill"] or None}, None
+            "status": status, "scope": data["scope"], "skill": text["skill"] or None, "items": items}, None
 
 
 def read(root: Path) -> dict:
@@ -68,6 +83,18 @@ def read(root: Path) -> dict:
             rooms.append(entry)
     rooms.sort(key=lambda r: (r["title"].casefold(), r["id"]))
     return {"rooms": rooms, "warnings": warnings}
+
+
+def items_argv(root: Path, room: dict) -> list | None:
+    """The command that lists what is open in a room (docs/data-rooms.md, What is open in a room), or None: the room
+    names no `items`, it is not active, or its skill is not in this Bridge or has no such script."""
+    items = room.get("items")
+    if not items or room["status"] != "active":
+        return None
+    script = Path("skills") / items["skill"] / "scripts" / ITEMS_SCRIPT
+    if not (Path(root) / script).is_file():
+        return None
+    return ["python3", script.as_posix(), "--base", items["api"], "--view", room["url"], "--auth", items["auth"]]
 
 
 def write_catalog(root: Path, found: dict | None = None) -> bool:

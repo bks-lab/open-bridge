@@ -5,6 +5,7 @@
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { short, chatStamp, listedChats, a2aTrouble, a2aHost } from '../logic.js'
 import { T, language } from '../text.js'
+import { FolderBar } from './header.js'
 import { SendBox, Thinking, useStickToEnd } from './chat.js'
 import { Btn, Dot, Icon, Spinner, StateLine, useRoving } from './parts.js'
 import { Prose } from './prose.js'
@@ -223,7 +224,7 @@ export function AgentsPage({ s, c, embedded = false }) {
   }
   const listHidden = embedded || !!s.ui.agentsListHidden
   return html`<div class=${embedded ? 'agentspage is-embedded' : 'col col-page agentspage term'}>
-    ${embedded ? null : html`<header class="page-head"><h2 class="detail-title">${t.agentsTab}</h2>
+    ${embedded ? null : html`<${FolderBar} s=${s} c=${c} /><header class="page-head"><h2 class="detail-title">${t.agentsTab}</h2>
       <span class="muted small">${t.agentsIntro}</span></header>`}
     <div class=${`agents-grid${listHidden ? ' is-wide' : ''}`}>
       ${listHidden ? null : html`<nav class="agents-list" id="agents-list" aria-label=${t.agentsTab}>

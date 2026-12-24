@@ -3203,7 +3203,7 @@ export function homeCatalog(model, { workers = true } = {}) {
     if (id !== 'c:workers' || workers) out.push({ id, kind: 'count' })
   }
   // a page of the settings group (the Setup page) is no page of its own: it stands in Settings, Setup
-  for (const p of model?.pages ?? []) if (p.group !== 'settings') out.push({ id: `p:${p.id}`, kind: 'page', label: p.title, page: p })
+  for (const p of model?.pages ?? []) if (p.group !== 'settings' && p.group !== 'rooms') out.push({ id: `p:${p.id}`, kind: 'page', label: p.title, page: p })
   for (const x of HOME_SHELVES) out.push({ id: `s:${x}`, kind: 'shelf' })
   for (const x of HOME_OPTIONS) out.push({ id: `o:${x}`, kind: 'option' })
   for (const x of HOME_CORE) out.push({ id: `k:${x}`, kind: 'core' })

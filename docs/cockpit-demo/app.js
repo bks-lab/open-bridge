@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, agentsInChat, JEV_PAGE, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -17,7 +17,7 @@ import {
   applyQuickLive, quickLiveSnapshot, whenShown, pruneAnswered, organizeGroups, organizeTicks, roomsOf, askContext,
   tabWalkView, walkRefs, inProject, areasOff, areaKey, workspacesOn, AREA_PAGES, areaScope, scopeKeep, scopeRow, escapeStep, keyScope, fileClick, scopedFileQueue, TOUR_VERSION, settingsAreaOf, tourIndex, tourOffered, tourSteps, queueLiveKeys, queueView, dayQueue, workViewIn, flowPageFor, flowMode,
   focusIndex, liveDescribeAfter, homeChosen, homeListParts, homeQueue, homeView, openStream, mergePages, commandSearch, workViewWrites, focusStep,
-  canTab, flowArm, flowSettings, prepRunner, themesAsker, flowEarlyKept, prioOn, prioRows, prioLoaded, jevReady, workViewGo, workViewsIn, dayPagesOnWork, ghFilterKept,
+  canTab, flowArm, flowSettings, prepRunner, themesAsker, flowEarlyKept, prioOn, prioRows, workViewGo, workViewsIn, dayPagesOnWork, ghFilterKept,
   FILES_PAGE, filesMoved, ASK_ARCHIVE_DAYS, roomKept, USAGE_FLUSH_MS, createUsageLog, usageArea, usageControl, usagePlace, infoPoint, pointOpen, pointViewOn, flowBucketsOn,
   roundDraftOf,
   pointBack, pointList, ghWalkAt, flowOpenKey, machineModel, restartStep, RESTART_SLOW_MS, lostRestart, helloReload, savableSettings,
@@ -503,11 +503,11 @@ function fixPage() {
     setUi({ workView: moved.view })
     if (moved.page) ctl.setPage(moved.page)
   } else if (s.model && s.ui.page === CHECK_PAGE && !pageOrder(s).includes(CHECK_PAGE)) ctl.openReview()   // the check moved onto a page
-  else if (s.ui.page === AGENTS_PAGE && chatAsWorkspaces(s)) ctl.setPage(AGENTS_PAGE)   // as cmux the agents live in the Chat
+  else if (s.ui.page === AGENTS_PAGE && agentsInChat(s)) ctl.setPage(AGENTS_PAGE)   // as cmux without a Bridges page the agents live in the Chat
   // the page @flow of an older cockpit: the work tab in its view; a Sessions page stored before round 6, where Running
   // now lists the sessions: Running now (meant for one release; after it the fallback below opens Today)
   else if (flowPageFor(s.ui.page, s)) ctl.setPage(s.ui.page)
-  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing') setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
+  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing' && !(s.ui.page === JEV_PAGE && s.jev?.enabled)) setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
 }
 
 // the code this page runs, as the first hello named it (server.py web_stamp); a later other one is newer code
@@ -1238,6 +1238,8 @@ const ctl = {
     // a page of group day has no tab: a tile or link to it opens Today, where its sections stand, or without Due the
     // start page, whose last shelves they are
     if ((s.model?.pages ?? []).some(p => p.id === id && p.group === 'day')) id = dayPagesOnWork(workViewsIn(s)) ? 'briefing' : START_PAGE
+    // what is open in the data rooms stands on the Data Rooms page
+    if ((s.model?.pages ?? []).some(p => p.id === id && p.group === 'rooms')) id = DATA_ROOMS_PAGE
     // a page of group settings (the Setup page) has none either: it opens Settings at its area
     const area = settingsAreaOf(s.model, id)
     if (area) {
@@ -1655,17 +1657,14 @@ const ctl = {
   },
   // Merge in a batch: the kept task takes the others in, one undo per merged task (task_unmerge), under the bar it came from
   flowMerge: (keep, keys, from = 'overview') => ctl.flowBatch([{ verb: 'flow_merge', args: { keep, keys } }], from),
-  // Prio: the order of the work page, asked once per page load. With Jev the day's first ask orders by itself with the
-  // points of the view (the round 2 Jev view's daily rule: nothing leaves the machine twice a day); with Haiku alone it
-  // reads the kept order only: Haiku never reads in by itself
+  // Prio: the order of the work page, asked read once per page load. Only the kept order: neither
+  // Jev nor Haiku reads in by itself, a click does (flowPrioRead)
   async flowPrioOrder(page) {
     if (!page || prioAsked.has(page)) return
     prioAsked.add(page)
     const s = store.get()
     store.set(st => ({ ...st, jevOrder: { ...st.jevOrder, [page]: { ...(st.jevOrder[page] ?? {}), order: st.jevOrder[page]?.order ?? null, running: true, ranker: 'jev', error: null } } }))
-    // the day's order only from a page that read what it shows (prioLoaded); before that only the kept order
-    const daily = jevReady(s) && prioLoaded(s)
-    const res = await api.post('/api/jev/rank', daily ? { page, daily, rows: prioRows(s) } : { page })
+    const res = await api.post('/api/jev/rank', { page })
     store.set(st => ({ ...st, jevOrder: { ...st.jevOrder, [page]: res.ok ? { order: res.data.order, error: null, running: false }
       : { order: st.jevOrder[page]?.order ?? null, error: res?.error?.message ?? 'error', running: false, ranker: 'jev' } } }))
   },
@@ -1871,9 +1870,9 @@ const ctl = {
     if (r?.ok) setUi({ suggest: null })
     return !!r?.ok
   },
-  // the Jev view of the work tab: the first request of a day orders by itself (daily), the button orders anew
+  // the Jev view of the work tab: the kept order, only the button orders anew
   jevWork: async (page, force) => {
-    const res = await api.post('/api/jev/rank', { page, force: !!force, daily: !force })
+    const res = await api.post('/api/jev/rank', { page, force: !!force })
     if (res.ok) store.set(s => ({ ...s, jevOrder: { ...s.jevOrder, [page]: { order: res.data.order, error: null, running: false } } }))
     return res
   },

@@ -124,10 +124,12 @@ test('mockRating answers in the server shape with the real row keys, tokens and 
   assert.equal(logic.mockRating({ sections: [] }).empty, true)
 })
 
-test('the mock server rates by itself once a day, the button always, and sums the day', () => {
+test('the mock server rates only on the button and sums the day', () => {
   let now = new Date(2026, 9, 10, 9, 0).getTime()
   const run = logic.createMockJev(() => now)
-  const a = run(MODEL)
+  const none = run(MODEL)
+  assert.deepEqual([none.paid, none.result.stale], [false, true], 'nothing rated yet: says so, spends nothing')
+  const a = run(MODEL, { force: true })
   assert.equal(a.paid, true)
   assert.equal(a.result.today.ratings, 1)
   const b = run(MODEL)
@@ -137,17 +139,16 @@ test('the mock server rates by itself once a day, the button always, and sums th
   const other = { sections: [{ rows: [{ key: 'task:z', title: 'Neu' }] }] }
   now += 3600e3
   const c = run(other)
-  assert.equal(c.paid, false, 'later the same day: no second automatic rating')
+  assert.equal(c.paid, false, 'other rows: the kept rating, never a new one by itself')
   assert.equal(c.result.changed, true)
   assert.equal(c.result.at_ms, a.result.at_ms)
-  assert.equal(run(other, { cacheOnly: true }).paid, false)
   const f = run(other, { force: true })
   assert.equal(f.paid, true)
   assert.equal(f.result.today.ratings, 2)
   assert.equal(f.result.today.input_tokens, a.result.usage.input_tokens + f.result.usage.input_tokens)
   now += 86400e3
-  const d = run(other)
-  assert.equal(d.paid, true, 'the first request of a new day rates')
+  assert.equal(run(other).paid, false, 'a new day rates nothing by itself')
+  const d = run(other, { force: true })
   assert.equal(d.result.today.ratings, 1)
 })
 

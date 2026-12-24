@@ -13,5 +13,8 @@ audience: team                   # team | customer | project | partner | househo
 sign_in: [sso, mail-code]        # sso | mail-code | password | passkey
 status: active                   # active | planned | retired
 # skill: example-artifacts       # the skill that writes into it
+# items:                         # what is open in it, shown in the cockpit (docs/data-rooms.md)
+#   api: "https://data.example.org/v1"
+#   auth: "keychain://example-room"   # a word the skill knows or a reference, never the secret
 # account_ref: example-cloud     # a slug of identity/accounts/
 # repo: example-org/example-data # the repository that deploys it

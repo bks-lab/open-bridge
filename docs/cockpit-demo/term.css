@@ -149,7 +149,7 @@
 }
 
 /* the fields of the Chat (views/fields.js): the page is the frame, each field a terminal of its own */
-.fields-wrap { min-width: 0; height: calc(100dvh - 180px); display: flex; flex-direction: column; gap: 8px; }
+.fields-wrap { min-width: 0; height: calc(100dvh - 180px - var(--folderbar, 0px)); display: flex; flex-direction: column; gap: 8px; }
 .fields { position: relative; flex: 1; min-height: 0; display: grid; gap: 8px; }
 .fields[data-layout="1"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .fields[data-layout="2h"] { grid-template: minmax(0, 1fr) / minmax(0, calc(var(--split) - 4px)) minmax(0, 1fr); }

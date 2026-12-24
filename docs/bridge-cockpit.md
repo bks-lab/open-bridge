@@ -330,19 +330,28 @@ tabs of every day: "Start" (a new visit opens on it, a reload stays where it
 was), "Today" (the briefing), "Files" (the records, a search first, see [The Files
 tab](#the-files-tab)), "Chat", then the profile's pages with the
 default `group: main` (Work and Operations in a typical profile). Behind them
-come Sessions (only without Work through: with it, Running now lists the
-sessions, see below), Background jobs (unless the profile places it under a page,
-see Sub pages), A2A connections (only with the classic chat: with
-`chat_layout: workspaces` the agents are an area of the Chat, see [The chat as
-cmux](#the-chat-as-cmux)), Bridges (where the Bridge knows a peer, a broker or another
-Bridge, see [Bridges](#bridges)), A2A traffic (where the Bridge declares a peer, runs an agent
-or already has a journal, see [A2A traffic](#a2a-traffic)), Check tasks (only without Work through: with it, the
-check is a row under Not now, see [Today](#today-the-briefing), Checking and closing tasks), Jev and every profile page with `group: more`. While the bar is wide enough every tab stands in it; when
+come Background jobs (unless the profile places it under a page,
+see Sub pages), Data Rooms (where there is a room, see [Data Rooms](#data-rooms)), Bridges (where the
+Bridge knows a peer, a broker or another Bridge, see [Bridges](#bridges)) and every profile page with
+`group: more`.
+
+**Pages under another page.** What belongs together shares one tab, with a bar on top of each of
+its pages and the same list under the tab: **Bridges** holds Ask, Conversations (`@agents`, with a
+peer) and Traffic (`@a2a-traffic`); **Chat** holds Sessions (only without Work through: with it,
+Running now lists the sessions, see below); **Files** holds Check tasks (only without Work through,
+where the check is a row under Not now, and without a work page that shows it, see
+[Today](#today-the-briefing), Checking and closing tasks). The Bridges tab counts what is unread
+and what waits on you in the traffic. Where there is no Bridges page the two A2A pages keep their
+own place, and with `chat_layout: workspaces` the agents are then an area of the Chat, see [The chat
+as cmux](#the-chat-as-cmux). Jev has no tab: Settings, Models leads to it. Every link, note and
+key that named one of these pages still opens it.
+
+While the bar is wide enough every tab stands in it; when
 they would overflow, that second group folds, from the last tab forward,
 behind a last tab, "More", which carries the name of the page open behind it,
 else a dot in the strongest colour a tab behind it wears for a reason: red for
 a finding or a background job that is down, amber for a warning (an A2A agent
-waiting, Jev not ready). A grey count, a green ok or a running agent is no
+waiting). A grey count, a green ok or a running agent is no
 reason. Alt 1 to Alt 9 follow the same order; a tooltip names them only while
 the shortcuts are on. A page with `group: day` has no tab: its sections stand under "What
 happened today" in the middle of the Today page.
@@ -356,7 +365,7 @@ on the server, and is never stored.
 **By source** is the work page itself, its sections as labels. **By Jev** is the
 Jev picture (the matrix and the plan) fed by the work page's order, and it
 stands only where that page has `jev:` and Jev is on. With such a page the Jev
-tab goes too: it is the By Jev view now, and an old link to it or to the work
+page is the By Jev view, and an old link to it or to the work
 page opens the matching view. The day moves to Start as well: dates, status,
 what is clear, the small fixes and the workplace stand there as cards in a shelf
 "The day", above the areas and the project chips since those do not filter it, and the pages of
@@ -725,8 +734,8 @@ sections of STATUS.md.
 Before the first state arrives the middle shows the loading or warning block
 Due shows, never "All decided". A click on a tab's name (the tab column, the
 Chat) opens what it works on here: its point, its entry under Running now or
-its row of Not now in the same view. Jev's daily order and the themes are asked for in every
-mode, once a load; "Ask Jev again" stays a click. The pill "Only pinned" does
+its row of Not now in the same view. The kept order and the themes are asked for in every
+mode, once a load; a new order takes a click. The pill "Only pinned" does
 not stand here, it filters nothing in this view. **Next point** follows the
 order of the overview.
 
@@ -867,12 +876,12 @@ sentence), each through the verb above. Unread, a run leaves the group by itself
 `flow.read_days` days (default 3) after its item ended; it stays in the item's
 Activity. Without a terminal driver the group still lists what a run came to.
 
-**No Sessions tab beside it.** Where the work tab offers Work through
-(`cockpit.flow.enabled`, kept by `cockpit.work_views`) the bar has no Sessions
-tab and no "AI n" badge: every way to the Sessions page (a link, a note, the
+**No Sessions page beside it.** Where the work tab offers Work through
+(`cockpit.flow.enabled`, kept by `cockpit.work_views`) the Chat has no Sessions
+page under it and there is no "AI n" badge: every way to the Sessions page (a link, a note, the
 band, the tour, an area's number, the header chip, a page an older cockpit
 stored) opens Running now. What the badge counted stands here as points already.
-A Bridge without Work through keeps the tab and its page.
+A Bridge without Work through keeps the page, under the Chat.
 
 **Not now.** At the foot of the left column, every open row that is no point
 and does not run here, in four groups and one line, in this order: **Running
@@ -985,10 +994,8 @@ same; a point left without urgency or impact gets no square and stands under
 Not rated yet. The order names its ranker: the foot reads "Haiku, 29 Oct 14:10,
 18 points", and the newest order wins whichever ranker made it. With
 `flow.prio.fallback: haiku` a Jev read-in on a click that fails runs Haiku
-instead and the foot says so. Without a click Jev orders once a day by itself
-(the first view of the day once the tabs, sessions and triage are read, as the
-Jev view does); it never falls back, and when it fails no reload asks again that
-day, only a click. Haiku never runs by itself. An order counts
+instead and the foot says so. Without a click the page reads the kept order;
+neither Jev nor Haiku runs by itself. An order counts
 only while it is younger than `flow.rank_max_age_days`. The ranker also feeds
 the suggestions, after the triage and the themes: Let AI do it for a point that
 is urgent and not important, and Drop for one that is neither, but never for a
@@ -1953,7 +1960,7 @@ next one instead of closing the drawer. With the keyboard shortcuts on, `n` and
 `p` walk the list, in the drawer too. On a phone the bar sits at the bottom of
 the screen and shows the next title on its own line.
 
-**With AI on the Sessions tab.** The Sessions tab leads with what the AI was
+**With AI on the Sessions page.** The Sessions page leads with what the AI was
 handed, in five groups: **Done, please check** (a start that left an answer or a
 result, or whose tab went quiet), **Settled, the tab can go** (a start whose
 item closed or whose task moved to `work/done/`, only while its tab is still
@@ -1963,9 +1970,8 @@ of the cockpit naming it; a settled start without a tab stands nowhere),
 item is closed. The tab can go.") and offers **Close tab** as its one next step,
 the same on its session card, in the agent tab column and on its return card.
 Since round 6d every tab that neither works nor asks can be closed (see **One
-close for every tab** below). The Sessions tab badge reads "AI n" while
-something done or a question waits there, else the session count, grey either
-way. Each session card now carries its tab's last line and its next step instead
+close for every tab** below). Its place in the bar of the Chat carries the
+number of what is done or asks there. Each session card now carries its tab's last line and its next step instead
 of only "Go to tab". The workplace keeps a tab named after its item once the
 item is closed (and a tab named after a task once the task moved to
 `work/done/`, two month folders back), which is what lets the cockpit see that
@@ -2033,7 +2039,7 @@ command never started, or the agent ended) blocks nothing: its row offers
 Restart beside "Go to tab".
 
 **Checking and closing tasks.** "⟳ Check tasks" (in Work through the button
-of Check tasks, where Work through is on; else on the Check tasks tab; in the
+of Check tasks, where Work through is on; else on the Check tasks page under Files; in the
 header of Your tasks, and on every page that lists tasks) runs
 `task.py review` in the background: a small model reads every task in doing or
 review (steps, log, commits, linked issues resolved in one GitHub call) and
@@ -2489,8 +2495,7 @@ or a task by its page key. More rows than one request holds (60) go in batches,
 at most three. Prio's read-in on Work through sends the points of its view
 instead (see Prio above). The strip names how many
 were left out and why, and the tokens the order took. A work page of `group:
-work` has no strip: its By Jev view asks with `daily`, so the first look of a
-day orders by itself and every later one that day shows the kept order, and its
+work` has no strip: its By Jev view shows the kept order, and its
 button orders anew. The same filter applies to both.
 
 A page holding inbox and task rows together also filters by kind: one chip
@@ -2521,21 +2526,21 @@ token), Azure through the `az` CLI logged in there. Declared is never shown as l
 host, which page: the instance's briefing profile. Each listing also lands in
 `.bridge/resources/`, where a question to Claude reads it.
 
-**Jev, switched on.** The Jev tab (typed judgments from api.typesafe.ai: urgency,
+**Jev, switched on.** The Jev page (typed judgments from api.typesafe.ai: urgency,
 impact, effort, "only you", a first pick) exists only when `bridge-config.yaml`
 says `integrations.typesafe: {enabled: true, key_ref: keychain://<service>/<account>}`.
-Without it there is no tab and `POST /api/jev/run` answers 404 `jev_off`;
-everything else works the same. Switched on without a key, the tab says what
+Without it there is no such page and `POST /api/jev/run` answers 404 `jev_off`;
+everything else works the same. It has no tab, Settings leads to it. Switched on without a key, it says what
 is missing. The model carries `jev: {enabled, ready, reason}`, so any other
-place that wants Jev asks the same switch. It rates by itself at most once a
-day (kept in `jev.json`), "Rate again" always; the API reports tokens, not a
+place that wants Jev asks the same switch. It rates only on a click
+(the last rating is kept in `jev.json` and stands until the next); the API reports tokens, not a
 price, and the page says so.
 
 Requests name a versioned model, `jev-1.14.0` by default, never an alias such as
 `jev-latest`: an alias moves when TypeSafe ships a release, and the answers move
 with it without any change here. `integrations.typesafe.model` picks another
 version (`jev-<major>.<minor>[.<patch>]`); anything else keeps the default. A new
-answer set invalidates the day's cached rating, because the model is part of
+answer set makes the kept rating count as changed, because the model is part of
 what `jev.json` keys on.
 
 **What leaves the machine when Jev is on.** Nothing goes out while
@@ -2544,10 +2549,12 @@ carries today's date, the name from `cockpit.person_name` (else "the user"),
 the sentence `integrations.typesafe.person`, and rows of the dashboard, never a
 detail text, a file, a path, a log line or an inbox event:
 
-- **The Jev tab** sends up to 60 rows it shows (briefing sections first, then
+- **The Jev page** sends, on a click, up to 60 rows it shows (briefing sections first, then
   tasks) with only these fields where a row has them: title, why, priority,
-  urgency, due, area, gate, bucket, section, task type, inbox state. It sends
-  every such row; it has no private filter.
+  urgency, due, area, gate, bucket, section, task type, inbox state. What a work
+  page with `jev:` holds back stays here too: the rows of its `skip_sections` and
+  every row with one of its `private` words, also in who filed it. The page says
+  how many it held back. Without such a page nothing is held back.
 - **A work page with `jev:`** sends only a row's title, kind, status, the
   triage's one-line gist, its section and its priority. It leaves out the
   sections in `skip_sections` and every row whose title, detail, task, source
@@ -2559,8 +2566,8 @@ detail text, a file, a path, a log line or an inbox event:
 - **Auto for the model of a start** (`cockpit.launch_model`, below) sends
   only an item's title, kind and priority.
 
-Keep rows that must not leave the machine off the Jev tab's dashboard, or
-leave Jev off.
+Name what must not leave the machine in `private` or `skip_sections`, or leave
+Jev off.
 
 **The model an agent starts with (off by default).** `cockpit.launch_model`
 lets a start pick Haiku, Sonnet or Opus and an effort, by hand or by a
@@ -3833,10 +3840,16 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
 
-### Data rooms
+### Data Rooms
 
-The tab Data rooms (`@data-rooms`, behind More) shows the rooms of `infra/data-rooms/` as tiles; a click
-opens the room in a new tab, where it asks for its own sign-in ([data-rooms.md](data-rooms.md)). The tab
+The tab Data Rooms (`@data-rooms`, behind More) shows the rooms of `infra/data-rooms/` as tiles; a click
+opens the room in a new tab, where it asks for its own sign-in ([data-rooms.md](data-rooms.md)).
+Under the tiles stands what is open in the rooms that say how to ask them
+([What is open in a room](data-rooms.md#what-is-open-in-a-room)), over all of them with one search: first
+**Waits on you** (the rows a room marks `warn` or `bad`, also the number on the tab and on the room's tile),
+then the rest under the headings the rooms give, each row with its room and its steps. A room that could not
+be asked says so on its tile. These rows come with the briefing (`cockpit-rooms` in
+[briefings.md](briefings.md)), have no tab of their own and are in no briefing. The tab
 stands as soon as there is one entry, without a switch, so a team gets it with the rooms its org overlay
 ships. An entry with an error is left out and named on the page. The list is read when the page loads:
 reload after a change. The same load refreshes the [catalog file](data-rooms.md#the-catalog-for-a-desktop-app) of a desktop app. The people of a served cockpit (`served.access`) do not get the page or the list. `?page=data-rooms` opens it.
@@ -3901,11 +3914,11 @@ every source again, `n` finished rounds, `round` one that comes along whatever i
 
 ### A2A traffic
 
-The tab A2A traffic (`@a2a-traffic`, behind More) draws this Bridge's A2A journal
+The page A2A traffic (`@a2a-traffic`, under Bridges as Traffic) draws this Bridge's A2A journal
 ([a2a-journal.md](a2a-journal.md)): what went in and out over A2A, to whom, how it ended
 and what still waits on whom. It follows the approved design of PR 719 (a clickable mockup);
 its rules live in `scripts/web/a2a.css`, all under `.a2t`, every colour a token or a
-`color-mix()` of tokens. The bootstrap says whether the tab stands (`config.a2a_traffic`: a
+`color-mix()` of tokens. The bootstrap says whether the page stands (`config.a2a_traffic`: a
 peer in `infra/a2a-peers/`, an agent under `agents/`, or a journal folder already there); its
 tab in the bar carries the count of what waits on you.
 
@@ -4639,7 +4652,7 @@ markup, it shows as the characters it is (`scripts/web/markdown.js`, drawn by
 `views/prose.js`).
 
 **A2A connections** (`scripts/lib/bridge_cockpit/agents.py`). Where `infra/a2a-peers/` holds
-a peer, the A2A connections tab lists each with what its public agent card says (name,
+a peer, the A2A connections page (under Bridges as Conversations) lists each with what its public agent card says (name,
 skills, protocol version; fetched in the background, kept five minutes, never a
 token) and opens a conversation with it. A message goes out only on a click,
 as a question (as typed) or a task (wrapped with what is expected back),
@@ -4650,7 +4663,7 @@ owner's approval answers with a state that is not final: the turn shows as
 held, the tab wears a dot, and "look again" reads the task with `a2a.py get`
 without sending anything new. Conversations are kept in `agents.json` in the
 state dir, and one that leaves the list goes to the archive (see the Chat).
-Without a peer there is no tab. With `chat_layout: workspaces` there is no tab
+Without a peer there is no such page. With `chat_layout: workspaces` and no Bridges page there is no tab
 either: the same page stands in the Chat as its A2A area (see [The chat as
 cmux](#the-chat-as-cmux)). The quick chat's system text names
 `infra/a2a-peers/` too, so it can suggest asking an agent; it sends nothing
@@ -4984,7 +4997,7 @@ a Bridge go further.
    Sort again stands at the foot of Work through's left column, the band's
    notes on a source, the pass or the triage open the day's status on Start, and
    Explain on the switch names only the views it offers.
-2. **Sessions.** With Work through on there is no Sessions tab, and every way to
+2. **Sessions.** With Work through on there is no Sessions page, and every way to
    it opens Running now. A tab waiting at its prompt and not quiet yet is a
    point (A tab asks); a quiet one (`idle`) stays under Running now as finished.
 3. **The header.** As the menu decision has it: no theme or reload button,

@@ -22,9 +22,9 @@ from .text import EN
 ALSO_MAX = 20
 
 try:
-    from ..briefing_view import art_of_kind, aside_of_record, asks_you, meter_of
+    from ..briefing_view import art_of_kind, aside_of_record, asks_you, meter_of, weighs
 except ImportError:      # bridge_cockpit loaded as a top-level package, scripts/lib itself on the path
-    from briefing_view import art_of_kind, aside_of_record, asks_you, meter_of  # type: ignore[no-redef]
+    from briefing_view import art_of_kind, aside_of_record, asks_you, meter_of, weighs  # type: ignore[no-redef]
 try:
     from ..inbox_verbs import verdict_only
 except ImportError:
@@ -420,7 +420,7 @@ def parse_pages(data: dict, tx: dict = EN) -> list[dict]:
         # the Setup page (briefing_view SETUP_GROUP) stands in Settings, Setup: only a page of the setup sections alone
         setup_only = bool(sections) and all(x["id"] in SETUP_SECTIONS for x in sections)
         page = {"id": as_text(p.get("id")), "title": as_text(p.get("title")), "sections": sections,
-                "group": p.get("group") if p.get("group") in ("more", "work", "day") or (p.get("group") == "settings" and setup_only)
+                "group": p.get("group") if p.get("group") in ("more", "work", "day", "rooms") or (p.get("group") == "settings" and setup_only)
                 else "main", "overview": p.get("overview") is True,
                 # a search field above the sections (views/timeline.js PageSearch, profile `search: true`)
                 "search": p.get("search") is True,

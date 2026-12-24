@@ -1488,8 +1488,9 @@ class Handler(BaseHTTPRequestHandler):
                                             "a2a_traffic": a2a_traffic.available(app.root, cfg.a2a_sources),
                                             # the Bridges page: where there is a peer, a broker or another Bridge
                                             "bridges": app.rounds.on(),
-                                            # the Data rooms page: the entries of infra/data-rooms/, read anew with every load
-                                            "data_rooms": rooms}})
+                                            # the Data Rooms page: the entries of infra/data-rooms/, read anew with every load; how a room
+                                            # is asked (items) stays on the server
+                                            "data_rooms": {**rooms, "rooms": [{k: v for k, v in r.items() if k != "items"} for r in rooms["rooms"]]}}})
         elif path == "/api/state":
             self.send_json(200, app.state_payload())
         elif path == "/api/events":

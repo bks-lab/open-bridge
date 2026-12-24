@@ -61,6 +61,7 @@ import {
   personOf,
 } from '../logic.js'
 import { T, language } from '../text.js'
+import { FolderBar } from './header.js'
 import { ItemCard, cardOf, describeOf } from './card.js'
 import { KindTag, OriginTag } from './day.js'
 import { FlowAside } from './flowside.js'
@@ -668,6 +669,7 @@ export function DossierView({ s, c }) {
   // nothing open and no search from elsewhere to show: the search and its list take the whole width, as before 6d
   const home = !some && !(s.find && s.find.from !== 'start')
   return html`<div class="col col-page flow dz">
+    <${FolderBar} s=${s} c=${c} />
     <div class=${`flow-grid dz-grid${point || px ? '' : ' no-aside'}${some ? ' is-open' : ''}${home ? ' is-home' : ''}`}>
       <${FilesList} s=${s} c=${c} queue=${queue} list=${list} shown=${shown} open=${open} walked=${x?.slug ?? null} busy=${some} />
       ${home ? null : html`<section class=${`flow-main dz-main${px ? ' is-point' : ''}`} aria-label=${d.label}>

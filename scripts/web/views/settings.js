@@ -13,6 +13,7 @@ import {
 import { T, language } from '../text.js'
 import { Segmented } from './detail.js'
 import { catalogLabel } from './home.js'
+import { JEV_PAGE } from './nav.js'
 import { Btn, Chip, Empty, Icon, StateLine, useRoving } from './parts.js'
 import { GuideSettings } from './guide.js'
 import { TickerSettings } from './ticker.js'
@@ -604,7 +605,8 @@ function LaunchArea({ s, c }) {
         ${st.router !== 'jev' ? html`
           <${LRow} k="haiku_map" l=${l} wide><${HaikuTable} map=${st.haiku_map ?? []} models=${models} efforts=${efforts} busy=${busy} save=${save} /><//>` : null}
       ` : null}
-    <//>`
+    <//>
+    ${s.jev?.enabled ? html`<${Card} title="Jev" intro=${w.jevPageIntro}><${Btn} size="sm" variant="secondary" onClick=${() => c.setPage(JEV_PAGE)}>${w.jevPageOpen}<//><//>` : null}`
 }
 
 /** The Jev model by name, saved with the button once it reads like jev-1.14.0 */

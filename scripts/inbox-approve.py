@@ -54,6 +54,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# the item is read by the owner, so it speaks the Bridge's language
+WORDS = {"en": {"summary": "Answer to {peer} waits for your release", "question": "Question", "answer": "Drafted answer"},
+         "de": {"summary": "Antwort an {peer} wartet auf deine Freigabe", "question": "Frage", "answer": "Entworfene Antwort"}}
+
+
+def _words(root: Path) -> dict:
+    """The item's words in the language of bridge-config.yaml; English when it cannot be read."""
+    try:
+        import yaml
+        sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+        from bridge_language import fixed_code
+        cfg = yaml.safe_load((root / "bridge-config.yaml").read_text(encoding="utf-8"))
+        return WORDS.get(fixed_code(cfg if isinstance(cfg, dict) else {}), WORDS["en"])
+    except Exception:      # noqa: BLE001  a held answer must reach its owner in any language
+        return WORDS["en"]
+
+
 def _load_inbox():
     spec = importlib.util.spec_from_file_location("inbox", Path(__file__).with_name("inbox.py"))
     if spec is None or spec.loader is None:  # pragma: no cover
@@ -176,10 +193,11 @@ def main(argv=None) -> int:
                 box.close(earlier[-1].id, note="answer released to the agent")
             print(json.dumps(decided, ensure_ascii=False))
             return 0
+    words = _words(args.root)
     item_id = earlier[-1].id if earlier else box.add(
         source=f"agent-approval/{peer}", kind="draft", gate="only-you", urgency="now",
-        summary=f"Answer to {peer} waits for your release: {_clip(str(request.get('question') or ''), 80)}",
-        detail=f"Question:\n{request.get('question') or ''}\n\nDrafted answer:\n{answer}",
+        summary=f"{words['summary'].format(peer=peer)}: {_clip(str(request.get('question') or ''), 80)}",
+        detail=f"{words['question']}:\n{request.get('question') or ''}\n\n{words['answer']}:\n{answer}",
         # A notifier offers exactly these, and shows until when: the runtime gives up after timeout_sec.
         actions=["approve", "reject"],
         expires_at=(dt.datetime.now().astimezone() + dt.timedelta(seconds=timeout)).isoformat(timespec="seconds"),
