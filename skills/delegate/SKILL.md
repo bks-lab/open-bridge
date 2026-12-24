@@ -111,7 +111,7 @@ the list:
 | before the agent starts | `task.py part <slug> <id> --state building --branch <branch>` |
 | its report is in, the check starts | `task.py part <slug> <id> --state checking` |
 | checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<what the second agent ran>"` |
-| a later finding hits it | `task.py part <slug> <id> --state building` |
+| a later finding hits it (its old check ends) | `task.py part <slug> <id> --state building` |
 | landed | `task.py part <slug> <id> --state done` |
 
 Without a pull request (a repository that is not on GitHub, a file) `--result` says what

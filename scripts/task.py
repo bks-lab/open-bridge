@@ -125,7 +125,7 @@ from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 from lib.parts import STATES as PART_STATES
 from lib.parts import block as parts_block
-from lib.parts import live_notes, overview, unmet
+from lib.parts import live_notes, overview, shaky, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
 PRIORITIES = ("P0", "P1", "P2", "P3")      # work/templates/_schema.status.yaml: priority.enum
@@ -795,15 +795,17 @@ def _set_part(root: Path, path: Path, part_id: str, changes: dict | None, today:
     else:
         changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
         new = {k: v for k, v in {"id": part_id, "state": "open", **(was or {}), **changes}.items() if v}
+        if changes.get("state") in ("open", "building"):
+            new.pop("checked", None)            # what is built again has not been checked
         parts = [new if p is was else p for p in parts] if was else [*parts, new]
         file = new.get("result") or ""
         # a name with an ending is a file and has to be there; anything else says in words where it landed
-        if new.get("state") == "done" and not new.get("pr") and (re.fullmatch(r"\S+\.\w+|[./\\]+", file)) \
+        if new.get("state") == "done" and not new.get("pr") and (re.fullmatch(r"(?!\w+://)\S+\.[A-Za-z]{1,5}|[./\\]+", file)) \
                 and not any((base / file).is_file() for base in (path.parent, root)):
             raise ValueError(f"{part_id}: no file {file} in the task's folder or the repository")
     if errors := part_problems(parts):
         raise ValueError("; ".join(errors))
-    if changes and ("state" in changes or "needs" in changes) and (wait := unmet(parts, part_id)):
+    if changes and {"state", "needs", "checked"} & set(changes) and (wait := unmet(parts, part_id)):
         raise ValueError(f"{part_id}: needs {', '.join(wait)} first, checked")
     lines = set_fields(old, [("last_updated", today, None)]).splitlines(keepends=True)
     start, end = _front_bounds(lines)
@@ -848,7 +850,7 @@ def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
         heads = {p["id"]: _heads(p, ask) for p in parts if p.get("branch") and "/" in (p.get("repo") or "")
                  and not p.get("pr") and p["state"] != "dropped"}
         notes = live_notes(parts, resolve_refs(list(dict.fromkeys(refs)), ask), heads)
-    return {"slug": slug, "parts": parts, **overview(parts), "live": notes}
+    return {"slug": slug, "parts": parts, **overview(parts), "shaky": shaky(parts), "live": notes}
 
 
 def mark_brief_edited(root: Path, slug: str) -> dict:

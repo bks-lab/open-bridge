@@ -241,6 +241,26 @@ def test_a_part_goes_back_while_another_builds_on_it_and_the_list_says_so(repo):
     assert "b builds on a" in ok(repo, "parts", "alpha")
 
 
+def test_going_back_ends_the_old_check(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "first check")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a", "--state", "building")
+    ok(repo, "part", "alpha", "a", "--state", "building")
+    assert "checked" not in front(repo)["parts"][0]
+    assert "--checked" in refused(repo, "part", "alpha", "a", "--state", "done", "--result", "merged")
+    assert json.loads(ok(repo, "parts", "alpha", "--json"))["shaky"] == ["b builds on a, which is not checked"]
+
+
+def test_a_check_alone_waits_for_what_the_part_needs_too(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a", "--state", "decision")
+    assert "needs a" in refused(repo, "part", "alpha", "b", "--checked", "ran it")
+
+
+@pytest.mark.parametrize("where", ["release/2.0", "merged-as-v1.2", "https://example.org/page.html"])
+def test_a_branch_a_version_and_an_address_are_no_missing_file(repo, where):
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "done", "--checked", "ran it", "--result", where)
+
+
 def test_a_hash_inside_a_text_is_no_comment(repo):
     ok(repo, "part", "alpha", "a", "--what", 'Fix # in "names"')
     ok(repo, "part", "alpha", "a", "--state", "building")
