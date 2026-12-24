@@ -138,7 +138,7 @@ properties:
           enum: [open, building, checking, decision, done, dropped]
           description: "decision: it waits for the person, the question is an inbox item of this task"
         needs: {type: array, items: {type: string}, description: "ids of the parts it needs first"}
-        repo: {type: string, pattern: "^[\\w.-]+/[\\w.-]+$"}
+        repo: {type: string, description: "owner/repo, or the folder name of one that is not on GitHub"}
         branch: {type: string}
         pr: {type: string, pattern: "^[\\w.-]+/[\\w.-]+#\\d+$"}
         result: {type: string, description: "The file it made, when there is no pull request"}

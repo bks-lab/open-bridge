@@ -71,7 +71,7 @@ true in a block a person changed by hand (the cockpit's describe pass finds thos
 list in the frontmatter (lib/parts.py: id, what, state, needs, repo, branch, pr, result, checked); an empty value takes
 a field away. A list that would not hold is refused without writing: a part that starts before what it needs, two that
 work on one branch, a done part without a check or without anything to show. ``parts`` prints the list, what can start
-now and what waits for the person; ``--live`` asks GitHub for the pull requests in one call and says where the list and
+now and what waits for the person; ``--live`` asks GitHub for the pull requests, by number or by branch, and says where the list and
 GitHub differ. It never corrects the list itself.
 
 ``log`` writes one row into today's block of work/log.md, for a decision on a row that has no task or
@@ -718,24 +718,58 @@ def _parts_span(lines: list, start: int, end: int) -> tuple | None:
     if first is None:
         return None
     past = i = first + 1
-    while i < end and (lines[i][:1] in (" ", "\t") or lines[i].startswith("- ") or not lines[i].strip()):
+    while i < end and (lines[i][:1] in (" ", "\t") or lines[i].startswith("-") and not lines[i].startswith("---") or not lines[i].strip()):
         i += 1
         if lines[i - 1].strip():
             past = i
     return first, past
 
 
+def _strict_front(text: str) -> dict:
+    """The frontmatter, or a refusal: one that cannot be read must never look like one without parts"""
+    lines = text.splitlines(keepends=True)
+    start, end = _front_bounds(lines)
+    try:
+        front = yaml_load("".join(lines[start + 1:end]))
+    except Exception as exc:  # noqa: BLE001 - whatever YAML makes of it, the list is not known
+        raise ValueError(f"the frontmatter of STATUS.md cannot be read: {' '.join(str(exc).split())[:200]}") from None
+    if not isinstance(front, dict):
+        raise ValueError("the frontmatter of STATUS.md cannot be read: no mapping")
+    return front
+
+
 def read_parts(root: Path, slug: str) -> list:
     """The parts of an open task as they stand, unchecked; [] without any"""
-    front, _ = _front_and_body(find_status(root, slug).read_text(encoding="utf-8"))
-    return front.get("parts") or []
+    return _strict_front(find_status(root, slug).read_bytes().decode("utf-8")).get("parts") or []
+
+
+@contextlib.contextmanager
+def _one_writer(folder: Path):
+    """One writer of a task's parts at a time (POSIX; elsewhere there is no lock, as in workspace_registry.py)"""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def set_part(root: Path, slug: str, part_id: str, changes: dict | None, *, today: str | None = None) -> list:
     """Add or change one part (`changes`: field to value, an empty one goes), or take it out (None); see the module doc"""
-    today = today or dt.date.today().isoformat()
     path = find_status(root, slug)
-    parts = read_parts(root, slug)
+    with _one_writer(path.parent):
+        return _set_part(root, path, part_id, changes, today or dt.date.today().isoformat())
+
+
+def _set_part(root: Path, path: Path, part_id: str, changes: dict | None, today: str) -> list:
+    old = path.read_bytes().decode("utf-8")
+    front = _strict_front(old)
+    parts = front.get("parts") or []
     if not isinstance(parts, list) or not all(isinstance(p, dict) for p in parts):
         raise ValueError("parts: not a list of parts")
     was = next((p for p in parts if p.get("id") == part_id), None)
@@ -744,17 +778,43 @@ def set_part(root: Path, slug: str, part_id: str, changes: dict | None, *, today
             raise ValueError(f"no part {part_id}")
         parts = [p for p in parts if p is not was]
     else:
-        new = {"id": part_id, "state": "open", **(was or {}), **changes}
-        new = {k: v for k, v in new.items() if v}
+        changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
+        new = {k: v for k, v in {"id": part_id, "state": "open", **(was or {}), **changes}.items() if v}
         parts = [new if p is was else p for p in parts] if was else [*parts, new]
+        if new.get("state") == "done" and not new.get("pr") and (file := new.get("result")) \
+                and not any((base / file).exists() for base in (path.parent, root)):
+            raise ValueError(f"{part_id}: no file {file} in the task's folder or the repository")
     if errors := part_problems(parts):
         raise ValueError("; ".join(errors))
-    lines = set_fields(path.read_bytes().decode("utf-8"), [("last_updated", today, None)]).splitlines(keepends=True)
+    lines = set_fields(old, [("last_updated", today, None)]).splitlines(keepends=True)
     start, end = _front_bounds(lines)
     first, past = _parts_span(lines, start, end) or (end, end)
+    if any(re.search(r"(^|\s)#", re.sub(r"\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'", "", ln)) for ln in lines[first:past]):
+        raise ValueError("a comment stands in the parts list and would be lost: move it into the text below first")
     nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
-    _replace_file(path, "".join(lines[:first]) + parts_block(parts, nl) + "".join(lines[past:]))
+    text = "".join(lines[:first]) + parts_block(parts, nl) + "".join(lines[past:])
+    # read back before it is written: the list as meant, every other field as it was
+    rest = lambda f: {k: v for k, v in f.items() if k not in ("parts", "last_updated")}  # noqa: E731
+    try:
+        back = _strict_front(text)
+    except ValueError:
+        back = {}
+    if (back.get("parts") or []) != parts or rest(back) != rest(front):
+        raise ValueError("the parts list is written in a shape this command cannot change: write it as one line per part, "
+                         "`  - {id: \"a\", what: \"...\", state: open}`")
+    _replace_file(path, text)
     return parts
+
+
+def _heads(part: dict, run) -> list | None:
+    """The pull requests GitHub has for a part's branch, the newest first; None without an answer"""
+    done = run(["gh", "pr", "list", "--repo", part["repo"], "--head", part["branch"], "--state", "all", "--json", "number,state"],
+               timeout=20)
+    try:
+        found = json.loads(done.stdout) if done.returncode == 0 else None
+    except ValueError:
+        return None
+    return found if isinstance(found, list) else None
 
 
 def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
@@ -765,7 +825,10 @@ def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
     notes = []
     if live:
         refs = [(r, int(n)) for r, n in (p["pr"].split("#") for p in parts if p.get("pr"))]
-        notes = live_notes(parts, resolve_refs(list(dict.fromkeys(refs)), run or default_run))
+        ask = run or default_run
+        heads = {p["id"]: _heads(p, ask) for p in parts if p.get("branch") and "/" in (p.get("repo") or "")
+                 and not p.get("pr") and p["state"] != "dropped"}
+        notes = live_notes(parts, resolve_refs(list(dict.fromkeys(refs)), ask), heads)
     return {"slug": slug, "parts": parts, **overview(parts), "live": notes}
 
 
@@ -2160,7 +2223,7 @@ def main(argv=None) -> int:
     pa.add_argument("--what", help="what it delivers, one line")
     pa.add_argument("--state", choices=PART_STATES)
     pa.add_argument("--needs", help="the parts it needs first, comma separated ('' for none)")
-    pa.add_argument("--repo", help="owner/repo")
+    pa.add_argument("--repo", help="owner/repo, or the folder name of a repository that is not on GitHub")
     pa.add_argument("--branch")
     pa.add_argument("--pr", help="owner/repo#number")
     pa.add_argument("--result", help="the file it made, when there is no pull request")

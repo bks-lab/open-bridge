@@ -112,6 +112,8 @@ def test_two_parts_never_build_on_the_same_branch(repo):
 
 
 def test_the_list_says_what_can_start_and_what_waits_for_the_person(repo):
+    (repo / "work" / "tasks" / "alpha" / "deliverables").mkdir()
+    (repo / "work" / "tasks" / "alpha" / "deliverables" / "a.md").write_text("x")
     ok(repo, "part", "alpha", "a", "--what", "first", "--state", "done", "--result", "deliverables/a.md", "--checked", "read it")
     ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a")
     ok(repo, "part", "alpha", "c", "--what", "third", "--needs", "b")
@@ -152,3 +154,96 @@ def test_the_schema_knows_the_same_fields_and_states():
     item = schema["properties"]["parts"]["items"]
     assert item["additionalProperties"] is False
     assert tuple(item["properties"]) == P.FIELDS and tuple(item["properties"]["state"]["enum"]) == P.STATES
+
+
+# ---------------------------------------------------------------- what the first independent check broke
+
+HAND = "parts:\n  - id: a\n    what: first\n    state: open\n"
+
+
+def write(repo, block, body=STATUS):
+    (repo / "work" / "tasks" / "alpha" / "STATUS.md").write_text(body.replace("related:", block + "related:"), encoding="utf-8")
+
+
+def test_an_unreadable_frontmatter_never_reads_as_no_parts(repo):
+    write(repo, HAND + "origin: mail from Kim: please\n")
+    assert "cannot be read" in refused(repo, "part", "alpha", "c", "--what", "third")
+    r = run(repo, "parts", "alpha")
+    assert r.returncode == 1 and "cannot be read" in r.stderr
+
+
+@pytest.mark.parametrize("name", ["1", "2026-12-24", "no", "null", "1e3"])
+def test_an_id_stays_text_whatever_yaml_would_make_of_it(repo, name):
+    ok(repo, "part", "alpha", name, "--what", "first")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", name)
+    ok(repo, "part", "alpha", name, "--state", "building")
+    assert [p["id"] for p in front(repo)["parts"]] == [name, "b"]
+    write(repo, HAND.replace("id: a", f"id: {name}"))
+    r = run(repo, "parts", "alpha")
+    assert r.returncode in (0, 1) and "Traceback" not in r.stderr
+
+
+@pytest.mark.parametrize("block", [
+    "parts:\n  - {id: a, what: first, state: open}\n# between\n  - {id: b, what: second, state: open}\n",
+    "parts:\n  - {id: a, what: first, state: open}   # Kim asked for it\n",
+    "parts:\n  -\n    id: a\n    what: first\n    state: open\n  # inside\n",
+    "parts: [\n  {id: a, what: first, state: open}\n]\n"])
+def test_a_list_written_in_a_shape_it_cannot_keep_is_refused_not_mangled(repo, block):
+    write(repo, block)
+    refused(repo, "part", "alpha", "a", "--state", "building")
+
+
+def test_a_dash_alone_on_its_line_is_kept(repo):
+    write(repo, "parts:\n-\n  id: a\n  what: first\n  state: open\n-\n  id: b\n  what: second\n  state: open\n")
+    ok(repo, "part", "alpha", "a", "--state", "building")
+    assert [p["state"] for p in front(repo)["parts"]] == ["building", "open"] and front(repo)["related"] == ["a.md"]
+
+
+def test_done_and_checked_wait_for_what_they_need_too(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a")
+    done = ("--checked", "ran it", "--pr", "acme/app#7")
+    assert "needs a" in refused(repo, "part", "alpha", "b", "--state", "done", *done)
+    assert "needs a" in refused(repo, "part", "alpha", "b", "--state", "decision", *done)
+    ok(repo, "part", "alpha", "b", "--state", "decision")   # a question may come up before the work does
+
+
+def test_blank_words_and_a_missing_file_are_no_proof(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first")
+    assert "--checked" in refused(repo, "part", "alpha", "a", "--state", "done", "--checked", " ", "--pr", "acme/app#7")
+    assert "no file" in refused(repo, "part", "alpha", "a", "--state", "done", "--checked", "read it", "--result", "x.md")
+    (repo / "work" / "tasks" / "alpha" / "x.md").write_text("x")
+    ok(repo, "part", "alpha", "a", "--state", "done", "--checked", "read it", "--result", "x.md")
+
+
+def test_the_same_branch_is_the_same_whatever_its_repository_is_written_like(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first", "--repo", "Acme/App", "--branch", "feat/x", "--state", "building")
+    b = ("part", "alpha", "b", "--what", "second", "--branch", "feat/x", "--state", "building")
+    assert "feat/x" in refused(repo, *b, "--repo", "acme/app")
+    assert "--repo" in refused(repo, *b)
+    ok(repo, *b, "--repo", "shoplist")      # a repository without a GitHub name has one too
+
+
+@pytest.mark.parametrize("bad", ["a\x7fb", "a\u2028b", "a\u0085b", "a\x00b".replace("\x00", "\x1b")])
+def test_invisible_characters_are_refused(repo, bad):
+    assert "invisible" in refused(repo, "part", "alpha", "a", "--what", bad)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no advisory lock there")
+def test_writers_at_the_same_time_lose_nothing(repo):
+    jobs = [subprocess.Popen([sys.executable, str(SCRIPT), "--root", str(repo), "part", "alpha", f"p{i}", "--what", "x"],
+                             stdout=subprocess.DEVNULL) for i in range(6)]
+    assert [j.wait() for j in jobs] == [0] * 6
+    assert {p["id"] for p in front(repo)["parts"]} == {f"p{i}" for i in range(6)}
+
+
+def test_live_names_a_pull_request_the_list_does_not_know_and_what_it_did_not_ask():
+    parts = [{"id": "a", "what": "x", "state": "building", "repo": "acme/app", "branch": "feat/a"},
+             {"id": "b", "what": "x", "state": "building", "branch": "feat/b"},
+             {"id": "c", "what": "x", "state": "building", "repo": "acme/app", "branch": "feat/c"},
+             {"id": "d", "what": "x", "state": "building", "repo": "acme/app", "branch": "feat/d"},
+             {"id": "e", "what": "x", "state": "building", "pr": "acme/app#5"}, {"id": "f", "what": "x", "state": "open"}]
+    said = P.live_notes(parts, {"acme/app#5": {"kind": "issue", "state": "OPEN"}},
+                        {"a": [{"number": 8, "state": "MERGED"}], "c": [], "d": None})
+    assert [n.split(":")[0] for n in said] == ["a", "b", "d", "e"]
+    assert "acme/app#8 is merged" in said[0] and "not asked" in said[1] and "unknown" in said[2] and "issue" in said[3]

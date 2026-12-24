@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 #: open: nobody works on it; building; checking: somebody other than its author looks at it; decision: it waits for the
 #: person; done: checked, and landed where it had to land; dropped: not wanted any more
@@ -16,13 +17,17 @@ STATES = ("open", "building", "checking", "decision", "done", "dropped")
 FIELDS = ("id", "what", "state", "needs", "repo", "branch", "pr", "result", "checked")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 PR_RE = re.compile(r"[\w.-]+/[\w.-]+#\d+")
-REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
+REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")     # on GitHub; any other repository goes by its folder name
 WORKING = ("building", "checking")
+
+
+def _said(part: dict, key: str) -> bool:
+    return bool(str(part.get(key) or "").strip())
 
 
 def ground(part: dict) -> bool:
     """Whether another part may build on this one: done, or checked and only waiting for the person's yes"""
-    return part.get("state") == "done" or (part.get("state") == "decision" and bool(part.get("checked")))
+    return part.get("state") == "done" or (part.get("state") == "decision" and _said(part, "checked"))
 
 
 def _circle(parts: dict) -> bool:
@@ -40,9 +45,10 @@ def problems(parts) -> list[str]:
         return ["parts: not a list of parts"]
     out, by_id, branches = [], {}, {}
     for p in parts:
-        i = str(p.get("id") or "")
-        if not ID_RE.fullmatch(i):
-            out.append(f"id {i!r}: small letters, digits and hyphens, at most 40")
+        i = p.get("id")
+        if not isinstance(i, str) or not ID_RE.fullmatch(i):
+            out.append(f"id {i!r}: small letters, digits and hyphens, at most 40, in quotes where YAML reads a number or date")
+            continue
         elif i in by_id:
             out.append(f"{i}: there twice")
         by_id[i] = p
@@ -53,29 +59,36 @@ def problems(parts) -> list[str]:
             out.append(f"{i}: say what it delivers in one line of at most 140 characters (--what)")
         if p.get("state") not in STATES:
             out.append(f"{i}: state {p.get('state')!r} is none of {', '.join(STATES)}")
-        if not isinstance(p.get("needs", []), list):
+        needs = p.get("needs", [])
+        if not isinstance(needs, list) or not all(isinstance(n, str) for n in needs):
             out.append(f"{i}: needs is a list of ids")
+        for k in ("what", "repo", "branch", "pr", "result", "checked"):
+            v = p.get(k)
+            if v is not None and not isinstance(v, str):
+                out.append(f"{i}: {k} is a line of text")
+            elif v and any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in v):
+                out.append(f"{i}: {k} holds a line break or an invisible character")
         if p.get("pr") and not PR_RE.fullmatch(str(p["pr"])):
             out.append(f"{i}: pr {p['pr']!r} is not owner/repo#number")
-        if p.get("repo") and not REPO_RE.fullmatch(str(p["repo"])):
-            out.append(f"{i}: repo {p['repo']!r} is not owner/repo")
     if out:
         return out
     for i, p in by_id.items():
         needs = p.get("needs") or []
         out += [f"{i}: needs {n}, which is no part of this task" for n in needs if n not in by_id]
         state = p["state"]
-        if state in WORKING and (wait := [n for n in needs if n in by_id and not ground(by_id[n])]):
+        if (state in WORKING or state == "done" or (state == "decision" and _said(p, "checked"))) and (wait := [n for n in needs if n in by_id and not ground(by_id[n])]):
             out.append(f"{i}: needs {', '.join(wait)} first, checked")
-        if state == "done" and not p.get("checked"):
+        if state == "done" and not _said(p, "checked"):
             out.append(f"{i}: done takes a check by somebody other than its author (--checked: what they ran or read)")
-        if state == "done" and not (p.get("pr") or p.get("result")):
+        if state == "done" and not (_said(p, "pr") or _said(p, "result")):
             out.append(f"{i}: done takes something to show (--pr or --result)")
         if state in WORKING and p.get("branch"):
-            where = (p.get("repo"), p["branch"])
-            if where in branches:
-                out.append(f"{i}: {branches[where]} works on the branch {p['branch']} already")
-            branches[where] = i
+            repo = (p.get("repo") or "").lower()
+            for other, there in branches.get(p["branch"], []):
+                if not repo or not there or repo == there:
+                    out.append(f"{i}: {other} works on the branch {p['branch']} already"
+                               + ("" if repo and there else " (say --repo for both when these are two repositories)"))
+            branches.setdefault(p["branch"], []).append((i, repo))
     if _circle(by_id):
         out.append("needs: the parts wait for each other in a circle")
     return out
@@ -89,15 +102,27 @@ def overview(parts: list[dict]) -> dict:
             "waits_for_you": [p["id"] for p in parts if p["state"] == "decision"]}
 
 
-def live_notes(parts: list[dict], states: dict) -> list[str]:
-    """Where GitHub (`states`: {"owner/repo#n": {state, merged}}) says something else than the list"""
+def live_notes(parts: list[dict], states: dict, heads: dict | None = None) -> list[str]:
+    """Where GitHub says something else than the list, and what could not be asked. `states`: {"owner/repo#n": {kind,
+    state, merged}}; `heads`: for a part with a branch and no pull request, the ones GitHub has for that branch
+    ({id: [{number, state}]}, None without an answer)"""
     out = []
     for p in parts:
         if not p.get("pr"):
+            if not p.get("branch") or p["state"] == "dropped":
+                continue
+            if not REPO_RE.fullmatch(p.get("repo") or ""):
+                out.append(f"{p['id']}: not asked, --repo names no GitHub repository")
+            elif (found := (heads or {}).get(p["id"])) is None:
+                out.append(f"{p['id']}: pull request of {p['branch']} unknown, GitHub did not answer")
+            else:
+                out += [f"{p['id']}: {p['repo']}#{x['number']} is {str(x['state']).lower()}, the list has no --pr" for x in found[:1]]
             continue
         got = states.get(p["pr"]) or {}
         state, word = str(got.get("state") or "unknown").upper(), p["state"]
-        if got.get("merged") or state == "MERGED":
+        if got.get("kind") == "issue":
+            out.append(f"{p['id']}: {p['pr']} is an issue, no pull request")
+        elif got.get("merged") or state == "MERGED":
             if word != "done":
                 out.append(f"{p['id']}: {p['pr']} is merged, the list says {word}")
         elif state == "CLOSED":
@@ -116,7 +141,7 @@ def block(parts: list[dict], nl: str = "\n") -> str:
     if not parts:
         return ""
     def value(key, v):
-        if key in ("id", "state"):
+        if key == "state":
             return v
         return json.dumps(v, ensure_ascii=False)
     lines = ["  - {" + ", ".join(f"{k}: {value(k, p[k])}" for k in FIELDS if p.get(k)) + "}" for p in parts]
