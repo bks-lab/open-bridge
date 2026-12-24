@@ -19,9 +19,11 @@ Targets: a local directory, or `owner/repo` read through `gh api` (contents
 and labels; `--ref` picks a branch, tag or SHA for a remote target only).
 
 It also names what an agent would need there and does not find: a skill that says
-how to prove a change in the running program (`verify`). `--readiness` prints only
-that. It is an offer for the repository's owner (skill `repo-readiness`), never a
-reason not to work there, and a tree that cannot be read counts as unknown.
+how to prove a change in the running program (`verify`), and the principles to
+check a proposal against (security model, product, design). `--readiness` prints
+only that. It is an offer for the repository's owner (skill `repo-readiness`),
+never a reason not to work there. A tree or a file that cannot be read counts as
+unknown, never as missing.
 
 Output: a summary by default, `--print` adds every file's text, `--json` is
 the machine form (with the text when `--print` is also given).
@@ -47,6 +49,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 EXIT_FOUND = 0
 EXIT_NONE = 3
@@ -80,14 +83,53 @@ DOC_PATH = re.compile(
 URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
 
 
-# What an agent needs in a repository to work there on its own: (piece, the path
-# that shows it is there, what it is for). A skill lives in `<root>/<name>/SKILL.md`,
-# the root may sit in a subfolder of a monorepo.
-PIECES: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    ("verify skill",
-     re.compile(r"(?:^|/)skills/[^/]*verify[^/]*/SKILL\.md$", re.IGNORECASE),
-     "how to start the program, prove a change in it and try to break it"),
+class Piece(NamedTuple):
+    """Something an agent needs in a repository to work there on its own.
+
+    `shows`: a path that settles it by its name. `unsure`: a path whose name also
+    stands for something else, so the file is read and counts only when one of its
+    headings matches `says`.
+    """
+
+    name: str
+    why: str
+    shows: re.Pattern[str]
+    unsure: re.Pattern[str] | None = None
+    says: re.Pattern[str] | None = None
+
+
+def _doc(names: str, where: str = r"(?:docs?/)?") -> re.Pattern[str]:
+    """A text document of one of these names, at the root or directly in docs/."""
+    return re.compile(rf"^{where}(?:{names})\.(?:md|markdown|mdx|rst|adoc|txt)$", re.IGNORECASE)
+
+
+# In the order they pay off. A skill lives in `<root>/<name>/SKILL.md`, the root may
+# sit in a subfolder of a monorepo. The principles are one file per repository.
+PIECES: tuple[Piece, ...] = (
+    Piece("verify skill",
+          "how to start the program, prove a change in it and try to break it",
+          shows=re.compile(r"(?:^|/)skills/[^/]*verify[^/]*/SKILL\.md$", re.IGNORECASE)),
+    # SECURITY.md is the name GitHub gives the policy for reporting a vulnerability;
+    # the model is often a chapter of the architecture document.
+    Piece("security model",
+          "what is protected, who may do what, what is an incident, what is accepted",
+          shows=_doc(r"(?:security|threat)[-_ ]?model", r"(?:docs?/(?:[^/]+/)*)?"),
+          unsure=_doc("security|architecture", r"(?:docs?/|\.github/)?"),
+          says=re.compile(r"\b(?:security|threat) model\b|\btrust boundar|\baccepted risks?\b",
+                          re.IGNORECASE)),
+    Piece("product principles",
+          "for whom it is, what for, and what it deliberately does not do",
+          shows=_doc(r"product(?:[-_ ]?(?:principles|vision))?|vision")),
+    # DESIGN.md is either brand tokens (`scripts/designs.py`) or a software design.
+    Piece("design principles",
+          "how it looks, feels and behaves",
+          shows=_doc(r"(?:design|ux|ui)[-_ ]?principles"),
+          unsure=_doc("design"),
+          says=re.compile(r"\blooks?\b.*\b(?:feels?|behaves?)\b|\b(?:ux|ui|interface|interaction) principles\b",
+                          re.IGNORECASE)),
 )
+
+HEADING = re.compile(r"^#{1,6}[ \t]+(.+)$|^={1,6}[ \t]+(.+)$|^(\S.*)\n(?:=|-){3,}[ \t]*$", re.MULTILINE)
 
 
 class AccessError(Exception):
@@ -146,12 +188,34 @@ def extract_links(text: str, entry: str) -> list[str]:
     return out
 
 
-def readiness(paths: list[str] | None) -> list[dict] | None:
-    """The PIECES no path shows, or None when the tree is unknown."""
+def headings(text: str) -> list[str]:
+    return [next(h for h in m if h) for m in HEADING.findall(text)]
+
+
+def readiness(paths: list[str] | None, read) -> list[dict] | None:
+    """The PIECES that are not there, or None when the tree is unknown.
+
+    `read(path)` gives a file's text or raises AccessError. A piece is `missing`,
+    or `unknown` when a file that may hold it could not be read.
+    """
     if paths is None:
         return None
-    return [{"piece": piece, "why": why} for piece, shows, why in PIECES
-            if not any(shows.search(p) for p in paths)]
+    gaps: list[dict] = []
+    for piece in PIECES:
+        if any(piece.shows.search(p) for p in paths):
+            continue
+        state = "missing"
+        for path in paths:
+            if not (piece.unsure and piece.unsure.search(path)):
+                continue
+            try:
+                if any(piece.says.search(h) for h in headings(read(path))):
+                    break
+            except AccessError:
+                state = "unknown"
+        else:
+            gaps.append({"piece": piece.name, "why": piece.why, "state": state})
+    return gaps
 
 
 def collect(source, with_content: bool = False) -> dict:
@@ -196,7 +260,7 @@ def collect(source, with_content: bool = False) -> dict:
         "files": files,
         "dangling": dangling,
         "labels": source.labels(),
-        "gaps": readiness(source.tree()),
+        "gaps": readiness(source.tree(), source.read),
     }
 
 
@@ -329,6 +393,8 @@ class RemoteSource:
         data = self._get(path)
         if not isinstance(data, dict) or "content" not in data:
             raise AccessError(f"{self.repo}/{path}: no file content returned")
+        if data.get("encoding") == "none":  # above 1 MB: the text is empty, the file is not
+            raise AccessError(f"{self.repo}/{path}: too large for the contents API")
         return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
 
     def tree(self) -> list[str] | None:
@@ -394,6 +460,10 @@ def _report_one(target: str, ref: str | None, with_content: bool) -> dict:
     return entry
 
 
+def _pieces(entry: dict, state: str) -> str:
+    return ", ".join(g["piece"] for g in entry["gaps"] or [] if g["state"] == state)
+
+
 def _human(entry: dict, with_content: bool) -> str:
     ref = f" @ {entry['ref']}" if entry["ref"] else ""
     lines = [f"== {entry['target']}{ref}"]
@@ -416,9 +486,9 @@ def _human(entry: dict, with_content: bool) -> str:
     else:
         names = ", ".join(lbl["name"] for lbl in labels) or "none"
         lines.append(f"labels ({len(labels)}): {names}")
-    if entry["gaps"]:
-        names = ", ".join(g["piece"] for g in entry["gaps"])
-        lines.append(f"not in place: {names}. Offer it once to the user: /repo-readiness")
+    missing = _pieces(entry, "missing")
+    if missing:
+        lines.append(f"not in place: {missing}. Offer it once to the user: /repo-readiness")
     if with_content:
         for f in entry["files"]:
             lines.append(f"\n----- {f['path']} -----")
@@ -433,7 +503,8 @@ def _readiness_line(entry: dict) -> str:
         return f"{entry['target']}: unknown, the file tree could not be read"
     if not entry["gaps"]:
         return f"{entry['target']}: nothing missing"
-    return f"{entry['target']}: missing: " + ", ".join(g["piece"] for g in entry["gaps"])
+    states = [f"{state}: {names}" for state in ("missing", "unknown") if (names := _pieces(entry, state))]
+    return f"{entry['target']}: " + "; ".join(states)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -109,6 +109,7 @@ exists** — don't teach it, wire into it. Walk the `SPEC.md` §9 checklist:
   confirm the relevant ones load.
 - **Can the build be proven by running it?** No `verify` skill in the target repository
   (`python3 scripts/repo-rules.py --readiness <path>`) → offer `/repo-readiness` as slice 0.
+  If it has a security model or product principles, check the `SPEC.md` against them.
 - **Reusable?** If you'll do this repeatedly, make it a skill (skill-creator).
 - **Guardrails for the new build:** bucket risky ops into **always-do** (`/permissions`
   allowlist) · **ask-first** (auto-mode / default prompt) · **never-do** (PreToolUse hook,

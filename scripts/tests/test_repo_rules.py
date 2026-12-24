@@ -203,6 +203,23 @@ def test_collect_with_content_includes_text():
 # ---------------------------------------------------------------- readiness
 
 
+def _gaps(paths, texts=None):
+    """{piece: state} for a tree; `texts` answers the reads, anything else fails."""
+    def read(path):
+        if path not in (texts or {}):
+            raise rr.AccessError(path)
+        return texts[path]
+    return {g["piece"]: g["state"] for g in rr.readiness(paths, read)}
+
+
+EVERYTHING = {
+    ".claude/skills/verify/SKILL.md": "x",
+    "docs/security-model.md": "x",
+    "PRODUCT.md": "x",
+    "docs/design-principles.md": "x",
+}
+
+
 @pytest.mark.parametrize("path", [
     ".claude/skills/verify/SKILL.md",
     ".agents/skills/verify/SKILL.md",
@@ -211,7 +228,7 @@ def test_collect_with_content_includes_text():
     ".github/skills/Verify/SKILL.md",
 ])
 def test_readiness_finds_a_verify_skill_wherever_skills_live(path):
-    assert rr.readiness(["README.md", path]) == []
+    assert "verify skill" not in _gaps(["README.md", path])
 
 
 @pytest.mark.parametrize("paths", [
@@ -222,15 +239,121 @@ def test_readiness_finds_a_verify_skill_wherever_skills_live(path):
     ["skills/deploy/references/verify/SKILL.md"],
 ])
 def test_readiness_names_a_missing_verify_skill(paths):
-    assert [g["piece"] for g in rr.readiness(paths)] == ["verify skill"]
+    assert _gaps(paths)["verify skill"] == "missing"
+
+
+def test_readiness_names_the_pieces_in_the_order_they_pay_off():
+    assert list(_gaps([])) == [
+        "verify skill", "security model", "product principles", "design principles"]
+    assert _gaps(list(EVERYTHING)) == {}
+
+
+@pytest.mark.parametrize("piece, path", [
+    ("security model", "SECURITY-MODEL.md"),
+    ("security model", "docs/security_model.md"),
+    ("security model", "docs/threat-model.md"),
+    ("security model", "ThreatModel.md"),
+    ("security model", "docs/security/threat-model.md"),
+    ("security model", "docs/architecture/threat-model.rst"),
+    ("product principles", "PRODUCT.md"),
+    ("product principles", "docs/product.md"),
+    ("product principles", "docs/product-principles.md"),
+    ("product principles", "docs/Product-Vision.md"),
+    ("product principles", "VISION.md"),
+    ("design principles", "DESIGN-PRINCIPLES.md"),
+    ("design principles", "docs/design-principles.md"),
+    ("design principles", "docs/ux-principles.md"),
+])
+def test_readiness_counts_a_principle_file_by_its_name(piece, path):
+    # No read is needed, and none is made: _gaps fails every one of them.
+    assert piece not in _gaps([path])
+
+
+@pytest.mark.parametrize("piece, path", [
+    ("security model", "src/security-model.md"),
+    ("security model", "skills/x/references/threat-model.md"),
+    ("security model", "docs/threat-model.png"),
+    ("security model", "docs/security-model-review-2024.md"),
+    ("product principles", "docs/api/product.md"),
+    ("product principles", "docs/products.md"),
+    ("product principles", "docs/supervision.md"),
+    ("design principles", "docs/design-system.md"),
+    ("design principles", "tests/fixtures/DESIGN.md"),
+])
+def test_readiness_does_not_count_a_lookalike(piece, path):
+    assert _gaps([path])[piece] == "missing"
+
+
+POLICY = "# Security Policy\n\n## Reporting a Vulnerability\nMail us.\n\n## Scope\n\n## Supported Versions\n"
+
+
+@pytest.mark.parametrize("path", ["SECURITY.md", ".github/SECURITY.md", "docs/security.md"])
+def test_readiness_a_reporting_policy_is_not_a_security_model(path):
+    assert _gaps([path], {path: POLICY})["security model"] == "missing"
+    # A mention in the prose is not a model either.
+    assert _gaps([path], {path: POLICY + "We have no threat model yet.\n"})["security model"] == "missing"
+
+
+@pytest.mark.parametrize("heading", [
+    "## Security model", "# Threat Model", "### Trust boundaries", "## Accepted risks",
+    "## 3. Threat model ##", "Threat model\n------------",
+])
+def test_readiness_a_policy_that_also_holds_the_model_counts(heading):
+    assert "security model" not in _gaps(["SECURITY.md"], {"SECURITY.md": f"{POLICY}\n{heading}\n\ntext\n"})
+
+
+def test_readiness_finds_the_model_as_a_chapter_of_the_architecture_document():
+    paths = ["docs/architecture.md"]
+    assert "security model" not in _gaps(paths, {paths[0]: "# Architecture\n\n## Security model of the viewer\n"})
+    assert _gaps(paths, {paths[0]: "# Architecture\n\n## Data flow\n"})["security model"] == "missing"
+
+
+TOKENS = "---\nname: x\ncolors:\n  primary: \"#111111\"\n---\n\n## Colors\n\n## Do's and Don'ts\n"
+
+
+def test_readiness_brand_tokens_and_software_design_are_not_design_principles():
+    assert _gaps(["DESIGN.md"], {"DESIGN.md": TOKENS})["design principles"] == "missing"
+    software = "# Design\n\n## Data model\n\n## Design principles of the parser\n"
+    assert _gaps(["docs/design.md"], {"docs/design.md": software})["design principles"] == "missing"
+
+
+def test_readiness_a_design_md_with_the_section_counts():
+    text = TOKENS + "\n## How it looks, feels and behaves\n"
+    assert "design principles" not in _gaps(["DESIGN.md"], {"DESIGN.md": text})
+
+
+def test_readiness_an_unreadable_file_is_unknown_unless_another_one_settles_it():
+    gaps = _gaps(["SECURITY.md"])
+    assert gaps["security model"] == "unknown"
+    assert gaps["product principles"] == "missing"
+    model = {"docs/security.md": "# Security model\n"}
+    assert "security model" not in _gaps(["SECURITY.md", "docs/security.md"], model)
+    assert "security model" not in _gaps(["SECURITY.md", "docs/threat-model.md"])
+    assert _gaps(["SECURITY.md", "docs/security.md"], {"docs/security.md": POLICY})["security model"] == "unknown"
+
+
+def test_the_shipped_templates_count_under_the_names_the_skill_gives_them():
+    assets = REPO_ROOT / "skills" / "repo-readiness" / "assets"
+    text = {n: (assets / n).read_text(encoding="utf-8") for n in ("security-model.md", "design.md", "product.md")}
+    assert "security model" not in _gaps(["SECURITY.md"], {"SECURITY.md": text["security-model.md"]})
+    assert "design principles" not in _gaps(["DESIGN.md"], {"DESIGN.md": text["design.md"]})
+    for name, body in text.items():
+        assert len(body.splitlines()) <= 50, f"{name} does not fit on one screen"
 
 
 def test_readiness_is_unknown_not_missing_when_the_tree_cannot_be_read():
-    assert rr.readiness(None) is None
+    assert rr.readiness(None, None) is None
 
 
 def test_collect_carries_the_gaps():
-    assert rr.collect(FakeSource({"AGENTS.md": "x"}))["gaps"][0]["piece"] == "verify skill"
+    gap = rr.collect(FakeSource({"AGENTS.md": "x"}))["gaps"][0]
+    assert (gap["piece"], gap["state"]) == ("verify skill", "missing")
+
+
+def test_collect_reads_at_most_the_ambiguous_files():
+    src = FakeSource({"SECURITY.md": "# Threat model", "docs/product.md": "x", "docs/guide.md": "x"})
+    assert "security model" not in [g["piece"] for g in rr.collect(src)["gaps"]]
+    assert src.reads == ["SECURITY.md"]
 
 
 # ---------------------------------------------------------------- remote seam
@@ -302,7 +425,28 @@ def test_remote_tree_is_read_once_recursively():
         {"path": ".claude/skills", "type": "tree"}]})
     src = rr.RemoteSource("example-org/example-repo", ref=None, run=FakeGh(table))
     assert src.tree() == [".claude/skills/verify/SKILL.md"]
-    assert rr.collect(src)["gaps"] == []
+    assert "verify skill" not in [g["piece"] for g in rr.collect(src)["gaps"]]
+
+
+def test_remote_security_md_is_read_and_unknown_when_github_does_not_give_the_text():
+    base = "repos/example-org/example-repo"
+    table = _remote_table()
+    table[f"{base}/git/trees/HEAD"] = json.dumps({"tree": [{"path": "SECURITY.md", "type": "blob"}]})
+
+    def state():
+        src = rr.RemoteSource("example-org/example-repo", run=FakeGh(table))
+        return {g["piece"]: g["state"] for g in rr.collect(src)["gaps"]}.get("security model")
+
+    assert state() == "unknown"  # the tree names it, the read answers 404
+    # Above 1 MB GitHub answers with an empty text and `encoding: none`.
+    table[f"{base}/contents/SECURITY.md"] = json.dumps({"type": "file", "content": "", "encoding": "none"})
+    assert state() == "unknown"
+    table[f"{base}/contents/SECURITY.md"] = json.dumps(
+        {"type": "file", "content": _b64(POLICY), "encoding": "base64"})
+    assert state() == "missing"
+    table[f"{base}/contents/SECURITY.md"] = json.dumps(
+        {"type": "file", "content": _b64("# Threat model"), "encoding": "base64"})
+    assert state() is None
 
 
 def test_remote_tree_cut_short_or_refused_is_unknown():
@@ -372,11 +516,24 @@ def test_cli_summary_offers_the_skill_once_and_readiness_is_short(tmp_path):
     assert short.returncode == 0
     assert "missing: verify skill" in short.stdout
     assert "AGENTS.md" not in short.stdout
-    skill = tmp_path / ".claude" / "skills" / "verify"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("x", encoding="utf-8")
+    offers = [line for line in _cli(str(tmp_path)).stdout.splitlines() if "security model" in line]
+    assert len(offers) == 1 and "design principles" in offers[0]
+    for path, text in EVERYTHING.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
     assert "/repo-readiness" not in _cli(str(tmp_path)).stdout
     assert "nothing missing" in _cli("--readiness", str(tmp_path)).stdout
+
+
+def test_cli_keeps_unknown_apart_from_missing(tmp_path):
+    for path, text in EVERYTHING.items():
+        if "security" not in path:
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / path).write_text(text, encoding="utf-8")
+    (tmp_path / "SECURITY.md").symlink_to(tmp_path / "gone.md")
+    short = _cli("--readiness", str(tmp_path)).stdout
+    assert "unknown: security model" in short and "missing" not in short
+    assert "/repo-readiness" not in _cli(str(tmp_path)).stdout
 
 
 def test_cli_readiness_without_rule_files_is_not_an_error_but_no_access_is(tmp_path):
