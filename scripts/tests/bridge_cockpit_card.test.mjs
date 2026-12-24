@@ -259,10 +259,10 @@ test('card: the demo task has the same title in the list, the drawer and the fil
   const file = mount(html`<${views.dossier.DossierView} s=${off} c=${recorder()} />`)
   assert.equal(file.$('.dz-title').text(), title)
   assert.equal(file.$('.card-goal-text').text(), row.card.goal)
-  // (the card of its point in Work through: here its tab asks, so the card is that tab's; the brief stands in Description)
+  // (the card of its point in Work through: here its tab asks, so the card is that tab's; its goal stands in the block under it)
   const point = mount(html`<${views.dossier.DossierView} s=${{ ...s, ui }} c=${recorder()} />`)
   assert.ok(point.$('.flow-card .fx-title'))
-  assert.equal(point.$('.flow-ptabs .card-goal-text').text(), row.card.goal)
+  assert.equal(point.$('.fo-goal').text(), row.card.goal)
 })
 
 test('card: the demo shows the four ways a brief stands: AI written, edited with a proposal, outdated, with gaps', () => {

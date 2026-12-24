@@ -271,6 +271,16 @@ export const FLOW = {
     // round 3: the tabs under the card of an open point, its one Activity, the fields on the right, the instruction line
     ptabs: { label: 'About this point', desc: 'Description', steps: 'Steps', activity: 'Activity', related: 'Related' },
     desc: { none: 'No goal, story or criteria written yet.', loading: 'Reading the task' },
+    // a task at a glance, between its card and its tabs (views/outcome.js)
+    outcome: { label: 'The task at a glance', goal: 'Goal', steps: 'Steps', results: 'Results', next: 'next', file: 'document',
+      stepsOf: (done, total) => `${done} of ${total}`, before: n => (n === 1 ? '1 step before it done' : `${n} steps before it done`),
+      moreSteps: n => (n === 1 ? '1 more open step' : `${n} more open steps`),
+      moreRefs: n => (n === 1 ? '1 more reference, not checked on GitHub' : `${n} more references, not checked on GitHub`),
+      moreDocs: n => (n === 1 ? '1 more document' : `${n} more documents`),
+      asking: 'Asking GitHub …', asOf: at => `GitHub as of ${at}`, stale: at => `GitHub did not answer, this is from ${at}`,
+      stand: { merged: 'merged', closed: 'closed', draft: 'draft', conflict: 'open, has conflicts', failing: 'open, checks failing',
+        changes: 'open, changes requested', review: 'open, needs a review', approved: 'open, approved', open: 'open',
+        unknown: 'state unknown', loading: 'asking' } },
     steps: { none: 'No steps in the file.', done: 'done', todo: 'open', page: title => `On the page ${title}` },
     related: { none: 'Nothing related.', rows: 'Other items of this task', paths: 'Named in STATUS.md' },
     activity: {
@@ -660,6 +670,15 @@ export const FLOW = {
     // round 3: the tabs under the card of an open point, its one Activity, the fields on the right, the instruction line
     ptabs: { label: 'Zu diesem Punkt', desc: 'Beschreibung', steps: 'Schritte', activity: 'Aktivität', related: 'Verwandt' },
     desc: { none: 'Noch kein Ziel, keine Story und keine Kriterien geschrieben.', loading: 'Aufgabe wird gelesen' },
+    outcome: { label: 'Die Aufgabe auf einen Blick', goal: 'Ziel', steps: 'Schritte', results: 'Ergebnisse', next: 'als Nächstes', file: 'Dokument',
+      stepsOf: (done, total) => `${done} von ${total}`, before: n => (n === 1 ? '1 Schritt davor erledigt' : `${n} Schritte davor erledigt`),
+      moreSteps: n => (n === 1 ? '1 weiterer offener Schritt' : `${n} weitere offene Schritte`),
+      moreRefs: n => (n === 1 ? '1 weiterer Verweis, bei GitHub nicht geprüft' : `${n} weitere Verweise, bei GitHub nicht geprüft`),
+      moreDocs: n => (n === 1 ? '1 weiteres Dokument' : `${n} weitere Dokumente`),
+      asking: 'Frage GitHub …', asOf: at => `Stand GitHub ${at}`, stale: at => `GitHub hat nicht geantwortet, Stand von ${at}`,
+      stand: { merged: 'gemergt', closed: 'geschlossen', draft: 'Entwurf', conflict: 'offen, mit Konflikten', failing: 'offen, Prüfungen rot',
+        changes: 'offen, Änderungen erbeten', review: 'offen, Freigabe fehlt', approved: 'offen, freigegeben', open: 'offen',
+        unknown: 'Stand unbekannt', loading: 'wird gefragt' } },
     steps: { none: 'Keine Schritte in der Akte.', done: 'erledigt', todo: 'offen', page: title => `Auf der Seite ${title}` },
     related: { none: 'Nichts Verwandtes.', rows: 'Andere Einträge dieser Aufgabe', paths: 'In STATUS.md genannt' },
     activity: {

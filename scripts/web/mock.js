@@ -1481,6 +1481,14 @@ function inboxDetail(id, state) {
 
 // an opened GitHub row (briefing.py detail): made up, in the shape the server sends
 function githubDetail(ref) {
+  if (/#18$/.test(ref ?? '')) {
+    const at = new Date(Date.now() - 2 * 86400000).toISOString()
+    return { ok: true, ref, type: 'pr', title: 'Docs: setup guide outline', url: 'https://example.org/repo/pull/18', state: 'merged', draft: false,
+      author: 'demo-user', created: at, updated: at, landed_at: at, body: 'The outline of the setup guide.', assignees: [], labels: [], milestone: null,
+      comments: { total: 0, items: [] }, boards: [], closes: [], fetched_at: new Date().toISOString(),
+      pr: { head: 'docs/outline', base: 'main', additions: 61, deletions: 4, files: 2, review: 'approved', mergeable: 'unknown', requested: [], reviews: [],
+        checks: { state: 'success', total: 6, failing: [], running: [] } } }
+  }
   const pr = /#14$/.test(ref ?? '')
   const ago = d => new Date(Date.now() - d * 86400000).toISOString()
   return {
@@ -2213,6 +2221,8 @@ function feedRows(row, now) {
         agent: { mode: 'go', stage: 'working', result: null }, links: [{ kind: 'tab', ref: 'surface:12' }] }),
       ago(19 * 60, { id: 'decision:1', kind: 'decision', filters: ['state'], change: { field: 'decision', old: null, new: 'later', until: isoIn(0, now) },
         undone_ms: now - 18 * 60 * MIN, by: { kind: 'batch', name: null } }),
+      ago(20 * 60, { id: 'code:0', kind: 'code', filters: ['code'], text: 'example/repo#14 Retry the flaky parser test', by: { kind: 'bridge', name: null },
+        links: [{ kind: 'web', href: 'https://example.org/repo/pull/14' }] }),
       ago(21 * 60, { id: 'code:1', kind: 'code', filters: ['code'], text: 'example/repo#15 Add a config switch for the report', by: { kind: 'bridge', name: null },
         links: [{ kind: 'web', href: 'https://example.org/repo/issues/15' }] }),
       ago(25 * 60, { id: 'note:1', kind: 'note', filters: ['notes'], text: 'Outline agreed with the team, screenshots come next' }),

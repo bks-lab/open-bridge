@@ -75,6 +75,47 @@
 .flow-point { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .flow-card .fx-screen { max-height: 260px; overflow: auto; }
 
+/* a task at a glance, between its card and its tabs (views/outcome.js): goal, steps, results */
+.fo { min-width: 0; margin-top: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.fo-toggle { display: flex; width: 100%; min-height: 44px; padding: 8px 18px; gap: 8px; align-items: center; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: left; cursor: pointer; }
+.fo-toggle::before { content: '›'; color: var(--on-surface-muted); transition: transform .15s; }
+.fo-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.fo-toggle .fo-goal { font-size: var(--text-sm); }
+.fo-toggle .fo-n { margin-left: auto; white-space: nowrap; }
+.fo-toggle + .fo-part { border-top: 1px solid var(--border); }
+.fo-part { min-width: 0; padding: 14px 18px; }
+.fo-part + .fo-part { border-top: 1px solid var(--border); }
+.fo-part > .label-caps { margin: 0 0 6px; }
+.fo-n { margin-left: 4px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.fo-goal { margin: 0; color: var(--ink); font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
+.fo-steps, .fo-list { margin: 0; padding: 0; list-style: none; }
+.fo-steps { display: grid; gap: 6px; font-size: var(--text-body); }
+.fo-step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
+.fo-step.is-done { color: var(--on-surface-muted); }
+.fo-step.is-next { color: var(--ink); font-weight: 600; }
+.fo-mark { align-self: start; width: 16px; height: 16px; margin-top: 3px; border: 1px dashed var(--border-strong); border-radius: 50%; font-size: 10px; line-height: 14px; text-align: center; }
+.fo-step.is-done .fo-mark { border-style: solid; }
+.fo-step.is-next .fo-mark { border: 2px solid var(--info); }
+.fo-tag { margin-left: 4px; color: var(--on-surface-muted); font-size: var(--text-label); font-weight: 500; white-space: nowrap; }
+.fo-fold { margin-bottom: 6px; color: var(--on-surface-muted); font-size: var(--text-sm); }
+.fo-fold summary { padding: 2px 0; cursor: pointer; }
+.fo-fold .fo-steps { padding: 6px 0 2px; }
+.fo-more { margin-top: 6px; font-size: var(--text-sm); }
+.fo-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 0; }
+.fo-row + .fo-row { border-top: 1px solid var(--border); }
+.fo-ic { display: inline-flex; color: var(--on-surface-muted); }
+.fo-main { display: grid; min-width: 0; }
+.fo-title { color: var(--ink); font-size: var(--text-body); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+a.fo-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fo-sub .mono { margin-right: 6px; }
+.fo-state { font-size: var(--text-sm); white-space: nowrap; }
+.fo-foot { margin: 6px 0 0; }
+@media (max-width: 700px) {
+  .fo-part { padding: 12px 14px; }
+  .fo-row { grid-template-columns: 18px minmax(0, 1fr); }
+  .fo-state { grid-column: 2; white-space: normal; }
+}
+
 /* the tabs under the card, as an issue tracker keeps them: one bar, the chosen tab underlined, a count beside a word */
 .flow-ptabs { display: flex; flex-direction: column; min-width: 0; margin-top: 18px; }
 .flow-ptabs-bar { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none; }

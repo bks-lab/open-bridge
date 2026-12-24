@@ -800,6 +800,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/views/flowleft.js",          # Work through: Not now, its groups and their lists
     "scripts/web/views/flowprio.js",          # Work through: Prio, the 2x2 grid of Jev's squares
     "scripts/web/views/flowpoint.js",         # Work through: the one point view, its card, tabs, line and walk
+    "scripts/web/views/outcome.js",           # Work through: goal, steps and results of a task at a glance
     "scripts/web/views/flowsimple.js",        # Work through, stage 4: the strong button, the four states, More and Order
     "scripts/web/views/flowmarks.js",         # Work through: the read marks in words (counts, why unread, Read mark, Active)
     "scripts/web/views/flowbuckets.js",       # Work through by the briefing's buckets: the buckets, the card, its answers
@@ -906,6 +907,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_hand_over.test.mjs",  # Hand over without Me, the Drop line, the batch
     "scripts/tests/bridge_cockpit_seen.test.mjs",       # read marks: unread and read, the folds, the walk, Revisit
     "scripts/tests/bridge_cockpit_simple.test.mjs",     # stage 4: the name, the stand, the step, the bands, More, the check-in
+    "scripts/tests/bridge_cockpit_outcome.test.mjs",    # a task at a glance: goal, steps, results and their state
     "scripts/tests/bridge_cockpit_reload.test.mjs",   # the page loads newer code once nobody types
     "scripts/tests/bridge_cockpit_card_buttons.test.mjs",   # the buttons of a card: Give it to the AI, a reminder's two, Out of date
     "scripts/tests/bridge_cockpit_settle.test.mjs",

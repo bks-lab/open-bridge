@@ -1577,12 +1577,14 @@ test('the card carries content only: no verbs, no source, no area, no who; the s
   // the screen up to twelve lines, in the card only
   assert.match(card.$('.fx-screen').text(), /one two three four five Running the tests/)
   // the tabs stand under the card, and no tab of the screen of its own
-  assert.ok(nextEl(card).hasClass('flow-ptabs'), 'the tab bar right under the card')
+  assert.ok(nextEl(card).hasClass('fo'), 'the task at a glance right under the card')
+  assert.ok(nextEl(nextEl(card)).hasClass('flow-ptabs'), 'then the tab bar')
   assert.ok(!el.$$('.flow-ptabs [role=tab]').some(b => /screen|tab/i.test(b.getAttribute('data-tab'))))
   // a question card: its title and the state, the source out of it, the verbs on the right
   const q = pointState({ rows: [ask('20261009-0900-a-q', { area: 'Ops', origin: { category: 'bot', detail: 'issue-radar' } })], feed: feedOf('inbox:20261009-0900-a-q'), detail: null })
   const qel = mount(html`<${FlowPage} s=${q} c=${recorder()} />`)
   assert.equal(qel.$('.flow-card .origin'), null)
+  assert.ok(nextEl(qel.$('.flow-card')).hasClass('flow-ptabs'), 'no task, no glance: the tab bar right under the card')
   assert.ok((await details(qel)).$('.flow-aside [data-field=source] .origin'), 'stage 4: the source in Details')
   assert.deepEqual(qel.$$('.flow-ptabs [role=tab]').map(b => b.getAttribute('data-tab')), ['desc', 'activity'])
 })
@@ -1607,10 +1609,11 @@ test('the tab bar: one tablist under the card, counts in it, the chosen tab kept
   assert.equal(mount(html`<${FlowPage} s=${r} c=${recorder()} />`).$('.flow-ptabs'), null)
 })
 
-test('Description: goal, story and criteria without the source; Steps n of m; Related: the other rows and the paths STATUS.md names', () => {
+test('the goal above the tabs, not twice; Description: story and criteria without the source; Steps n of m; Related: the other rows and the paths STATUS.md names', () => {
   const desc = mount(html`<${FlowPage} s=${pointState()} c=${recorder()} />`)
   const pane = desc.$('.flow-ptabs [role=tabpanel]')
-  assert.match(pane.text(), /A new member sets up the project in an hour/)
+  assert.match(desc.$('.fo-goal').text(), /A new member sets up the project in an hour/)
+  assert.doesNotMatch(pane.text(), /A new member sets up the project in an hour/)
   assert.match(pane.text(), /Every step is written down/)
   assert.equal(pane.$('.origin'), null, 'no source in the description')
   const steps = mount(html`<${FlowPage} s=${pointState({ ui: { flowTab: 'steps' } })} c=${recorder()} />`)
@@ -2232,7 +2235,7 @@ test('the instruction line: one row while empty, its scope above it, Send asks t
   assert.deepEqual(batch[1].map(x => x.verb), ['settle', 'do_it'])
   assert.equal(batch[2], 'instruct')
   p.button(en.flow.instruct.discard).click()
-  assert.deepEqual(c2.calls.at(-1), ['flowPlan', null])
+  assert.deepEqual(c2.calls.filter(x => !['docHref', 'github'].includes(x[0])).at(-1), ['flowPlan', null])
   // Change: the sentence back in the field, the plan gone
   const c3 = recorder()
   const ch = mount(html`<${FlowPage} s=${pointState({ tabs: [live], ui: { flowPlan: plan } })} c=${c3} />`)
@@ -2240,7 +2243,7 @@ test('the instruction line: one row while empty, its scope above it, Send asks t
   await tick()
   const ta = ch.$('.flow-instruct textarea')
   assert.equal(ta.value ?? ta.getAttribute('value'), plan.text)
-  assert.deepEqual(c3.calls.at(-1), ['flowPlan', null])
+  assert.deepEqual(c3.calls.filter(x => !['docHref', 'github'].includes(x[0])).at(-1), ['flowPlan', null])
   // nothing runnable: Run is off
   const empty = { ...plan, steps: [plan.steps[2]] }
   const off = mount(html`<${FlowPage} s=${pointState({ ui: { flowPlan: empty } })} c=${recorder()} />`)

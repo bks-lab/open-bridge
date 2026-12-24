@@ -195,6 +195,7 @@ const ICONS = {
   pencil: 'M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5zM15 5l4 4',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   file: 'M6 2h9l5 5v15H6zM14 2v6h6',
+  pull: 'M6 9v12M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 15V8a2 2 0 0 0-2-2h-4M14 3l-3 3 3 3',
 }
 
 export function Icon({ name, size = 16 }) {
