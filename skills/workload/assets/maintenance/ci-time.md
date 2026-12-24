@@ -11,7 +11,7 @@ Goal: make the checks of a pull request finish sooner, with the same checks.
 
 ## Prove it
 
-- Measure before you read the workflows: the last twenty successful runs, per workflow, job and step
+- Measure before you read the workflows: twenty successful runs of each workflow a pull request waits for, per job and step
   (`gh run list`, `gh run view`, with `--json`), medians, and the time spent queueing.
 - Only the longest chain of jobs decides how long a person waits. A change elsewhere saves minutes of
   machine time; say which of the two you save.

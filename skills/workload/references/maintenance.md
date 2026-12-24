@@ -77,9 +77,10 @@ declaration is `examples/portfolio/workflow/workloads/maintenance-docs-drift.yam
 | `May push: yes` | `git push origin HEAD`, `gh pr create -R <repo> --draft *`, `gh pr checks -R <repo> *`, `gh pr ready -R <repo> *` |
 
 `git push origin HEAD` stands there word for word, without a star: it pushes the branch the run is on
-under its own name. The only `git switch` on the list creates a `maintenance/` branch, so the
-run is never on the default branch, provided its clone starts without one: after cloning, once,
-`git -C <clone> switch --detach`.
+under its own name. A run that follows its order is on its own `maintenance/` branch by then. So that
+a slip does not push the default branch, let the clone start without one: after cloning, once,
+`git -C <clone> switch --detach`. **The list itself does not keep a run off a shared branch**: only
+branch protection does, on every branch others build on, not the default one alone.
 
 ### What the list does not hold back
 
@@ -87,6 +88,9 @@ The list prevents accidents. **It does not stop an agent that follows a text som
 the code, an issue or a log, because allowed commands reach further than their names:
 
 - **they run code**: tests and checks run what is in the clone, and so do git hooks the repository sets up;
+- **they can push any branch**: `git branch` and `git switch` have options that create or rename one to
+  `main` or `develop`, and `git push origin HEAD` pushes it. A pushed change of a workflow file then runs in CI,
+  with the rights CI has;
 - **they read and write outside the clone**: git has options that name any file (`--output`, `-F`);
 - **they reach further on the network**: a second `-R` names another repository;
 - **they leave something that runs later**: `inbox.py add` accepts a command as an action or as a probe,
@@ -95,7 +99,7 @@ the code, an issue or a log, because allowed commands reach further than their n
 More patterns do not change that. What does:
 
 - a repository where everybody who can write to it, and to its issues and logs, is trusted;
-- a login of its own that reaches this one repository and cannot merge, and a protected default branch;
+- a login of its own that reaches this one repository and cannot merge or change workflow files, and protection on every shared branch;
 - better, an account or a container of its own, with nothing in it but the clone and the Bridge;
 - a look at what the run filed, before anything executes it. An order files plain text: an item
   `from: maintenance/...` with an `action`, `closes_when` or `waits_for` did not come from the order.
