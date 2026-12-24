@@ -2,7 +2,7 @@
 name: delegate
 description: >-
   Takes a goal bigger than one change, splits it into parts, hands each to an agent
-  in its own worktree, has every result checked by another agent and opens the pull
+  in its own worktree, has the results checked as deep as the risk asks and opens the pull
   requests. Only decisions come back to the person. Trigger: "/delegate", "take this
   on", "split this up and do it", "hand this out", "you distribute, I decide".
 metadata:
@@ -28,7 +28,7 @@ STATUS.md, so that any later session can go on from there.
 
 **Did the person ask to split it or hand it out, then do so**, also when you could build it
 alone: the second pair of eyes is half of what they asked for. If it turns out to be a single
-part, that is no failure: one part, one agent, one check, and say so.
+part, that is no failure: one part, one agent, one check as deep as section 5 says, and say so.
 
 ## 1. Take it on
 
@@ -110,7 +110,7 @@ the list:
 |---|---|
 | before the agent starts | `task.py part <slug> <id> --state building --branch <branch>` |
 | its report is in, the check starts | `task.py part <slug> <id> --state checking` |
-| checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<what the second agent ran>"` |
+| checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<depth: who ran what>"` |
 | a later finding hits it (its old check ends) | `task.py part <slug> <id> --state building` |
 | landed | `task.py part <slug> <id> --state done` |
 
@@ -122,16 +122,34 @@ A part whose need is not checked yet does not start, and the command refuses it.
 An agent tab (`scripts/workplace.py launch`) instead of a sub-agent only when the person
 wants to talk to it or it has to outlive this session, and only after their yes.
 **Without sub-agents** do the parts one after the other in this session, each in its
-worktree, and hold the check in a fresh session.
+worktree, and hold each check in a fresh session, two for a deep part.
 
 While agents work, prepare the next part or the check. Do not redo their work, and do
 not guess what they will report.
 
 ## 5. Check
 
-A report is a claim. Before a part counts:
+A report is a claim. How deep the check goes depends on what a mistake would cost:
 
-1. **Read the diff yourself**, against the order: is everything there, and nothing else?
+| Depth | The change touches | Check |
+|---|---|---|
+| short | only text for people: a guide, a comment, a typo | steps 1 and 4, and prove the changed facts, commands and links in a scratch folder, never in the person's own settings. No second agent |
+| normal | everything else | steps 1 to 4 |
+| deep | what the program does, or what a text tells a person or an agent to do, about: rights, sign-in, secrets, money, personal data; deleting, sending or publishing for a user; CI, release, hooks and guards; what a run with nobody watching may do | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
+
+- **The change decides, never its size, its author or the hurry.** The highest row it touches counts.
+  In doubt take the deeper one.
+- **An instruction to an agent is not text for people**: a skill, a rule or an order is at least normal.
+  So is a command people paste into a shell that changes or deletes something.
+- A heading in a nightly report, or a dead file the change removes, is not deep by its place alone.
+- A repository may name its own deep places, in its security model or its contributor rules. They count.
+- When the diff touches more than the order meant, the depth goes up with it.
+- Depth says how to check. It gives nobody the right to merge.
+
+Before a part counts:
+
+1. **Read the diff yourself**, against the order: is everything there, and nothing else? Now settle
+   the depth, from the diff and not from the order.
 2. **A second agent tries to break it**, never the one that built it. It gets the order
    and the branch, not the author's report ([`assets/check-order.md`](assets/check-order.md)).
    It runs the program: the repository's `verify` skill, or whatever starts it when there
@@ -139,12 +157,18 @@ A report is a claim. Before a part counts:
 3. **Findings go back to the author**, who still knows the code, and are fixed on the
    part's own branch, also when the check of a later part found them: set that part back to
    `building`, fix it there, and bring the fix into the branches built on it. The checker
-   repeats its steps on the fix. After the second round,
-   decide yourself: fix it, cut the part smaller, or make it a question for the person.
+   repeats its steps on the fix and looks at what is new, not at everything again. After the
+   second round, decide yourself: fix it, cut the part smaller, or make it a question for the
+   person. When it still finds something serious then, question the approach, not the line.
+   A finding that was shown stands, also when another checker found nothing. What settles it:
+   the same steps with another result, a line of the order that asked for exactly this, or
+   the person.
 4. **Push, open the pull request, wait for CI on that commit.** Red is a finding too.
    Nobody repairs it by weakening the test.
 
-`done` is refused without `--checked` and something to show. That is on purpose.
+`done` is refused without `--checked` and something to show. That is on purpose. `--checked`
+starts with the depth and says who looked: `"short: read the diff, ran both commands"`,
+`"deep: two agents, two rounds; the last fix checked by the second"`.
 
 ## 6. Bring together
 
