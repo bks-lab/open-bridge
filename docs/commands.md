@@ -80,4 +80,5 @@ which ones is per-instance, so the live list is the skill listing itself.
 | `/bridge-audit` | | `bridge-audit` | Drift audit between docs and reality, reported as P0 to P3 findings with fix proposals |
 | `/bridge-curator` | | `bridge-curator` | Periodic consolidation pass over skills, proposals and user patterns; proposes, never applies |
 | `/bridge-learn` | | `bridge-learn` | Review pending learning-loop proposals: accept, reject, edit or defer each one |
+| `/verify-bridge` | | `verify-bridge` | Proves a change in a running Bridge with invented data and tries to break it, before it is called done |
 | `/onboard-sim` | | `onboard-sim` | Adversarial onboarding simulation in a sandbox that asserts no user data reached a would-be public upstream |
