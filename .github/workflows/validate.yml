@@ -142,8 +142,10 @@ jobs:
       - name: Run question-map test suite and check
         run: python3 -m pytest scripts/tests/test_where_things_live.py -q -rs && python3 scripts/check-where-things-live.py
 
-      - name: Run inbox, workplace, briefing-advice and briefing-profile test suites
-        run: bash scripts/tests/test-inbox.sh
+      # The rest of scripts/tests/test-inbox.sh (inbox, workplace, briefing
+      # profiles) lives in scripts/tests and runs in the script-tests job.
+      - name: Run briefing-advice and upstream-items test suites
+        run: python3 -m pytest -q -rs skills/briefing/tests/test_advise.py skills/briefing/tests/test_upstream_items.py
 
       # The cmux workplace driver (optional skill). Runs against a fake `cmux`
       # on PATH, never the real one, so it needs no cmux on the runner.
@@ -154,11 +156,8 @@ jobs:
       - name: Run cockpit-relay mod tests
         run: npx -y -p typescript@5.6.3 -c 'node mods/cockpit-relay/tests/pure.test.mjs'
 
-      # The Bridge cockpit (scripts/bridge-cockpit.py, docs/bridge-cockpit.md).
-      # Hermetic: the server suites run against a temp Bridge with a fake runner,
-      # the frontend suites are node:test without npm dependencies.
-      - name: Run bridge-cockpit server tests
-        run: python3 -m pytest scripts/tests/test_ai_services.py scripts/tests/test_bridge_cockpit*.py scripts/tests/test_cockpit_costs_contract.py scripts/tests/test_task.py scripts/tests/test_task_review.py scripts/tests/test_triage*.py scripts/tests/test_tracker_evidence.py scripts/tests/test_briefing_providers.py scripts/tests/test_bridge_resources.py scripts/tests/test_cloud_inventory.py scripts/tests/test_bridge_language.py -q -rs
+      # The Bridge cockpit (scripts/bridge-cockpit.py, docs/bridge-cockpit.md): the frontend
+      # suites are node:test without npm dependencies. Its server suites run in cockpit-tests.
       # The heap cap and the per-test timeout end a runaway view (a render loop, an unbounded list) in seconds
       # instead of filling the runner; the suites peak near 80 MB of heap and finish in seconds
       # (scripts/tests/cockpit_render.mjs § the runaway guard).
@@ -424,13 +423,13 @@ jobs:
           scripts/tests/test_push_guard_content_net.py
           scripts/tests/test_validators_coverage.py
 
-  # Every suite in scripts/tests, by directory. The steps above name their
-  # suites one by one, next to the check each one guards, and a list kept by
-  # hand leaves out the suite nobody remembered: twelve of them ran in no
-  # job until this one existed. The glob cannot forget a file. It does run
-  # the named suites a second time, which costs minutes and buys a list that
-  # stays complete. scripts/tests/test_ci_wiring.py holds every test_*.py in
-  # the tree to SOME job, this one or another.
+  # Every suite in scripts/tests, by directory, in two jobs that together take
+  # the whole of it: cockpit-tests names a glob, script-tests runs the directory
+  # without that glob. A new file matches the glob or it does not, so it lands in
+  # one of the two by itself. Some steps above name a suite a second time, next to
+  # the check it guards; the slow ones are not repeated there, they run only here.
+  # scripts/tests/test_ci_wiring.py holds every test_*.py in the tree to SOME job
+  # and fails when the two patterns drift apart.
   script-tests:
     name: Every scripts/tests Suite
     runs-on: ubuntu-latest
@@ -445,8 +444,25 @@ jobs:
           pip install pyyaml pytest "jsonschema>=4.18"
           pipx install check-jsonschema
 
-      - name: Run every suite in scripts/tests
-        run: python3 -m pytest scripts/tests -q -rs
+      - name: Run every suite in scripts/tests but the cockpit server's
+        run: python3 -m pytest scripts/tests -q -rs --ignore-glob='scripts/tests/test_bridge_cockpit*.py'
+
+  # The cockpit's server suites, about half of the time scripts/tests takes.
+  # Hermetic: they run against a temp Bridge with a fake runner.
+  cockpit-tests:
+    name: Cockpit Server Suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same packages as script-tests: one directory, one set of conditions.
+      - name: Install test dependencies
+        run: |
+          pip install pyyaml pytest "jsonschema>=4.18"
+          pipx install check-jsonschema
+
+      - name: Run bridge-cockpit server tests
+        run: python3 -m pytest scripts/tests/test_bridge_cockpit*.py -q -rs
 
   # Python 3.9 is the `python3` macOS ships, and docs/install.md points there.
   python-floor:
@@ -483,7 +499,7 @@ jobs:
   # imports its package by a short name (`engine`), and two of those in one
   # session would shadow each other.
   skill-pytest:
-    name: Skill Suites (board-pilot, html-canvas, html-slides, bridge-audit)
+    name: Skill Suites (board-pilot, html-canvas, bridge-audit)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -491,18 +507,14 @@ jobs:
       # Both suites import yaml (board-pilot's engine config, html-canvas's
       # design-to-css), so it is installed here like in every peer job rather
       # than left to whatever the runner image happens to ship.
-      - name: Install pytest and pyyaml
-        run: pip install pyyaml pytest
+      # Pillow is for html-canvas: its image tests measure the Pillow path, and
+      # skip it when the package is missing.
+      - name: Install pytest, pyyaml and pillow
+        run: pip install pyyaml pytest pillow
 
-      # html-slides' PowerPoint export (scripts/render-pptx.py) needs python-pptx.
-      # Its suite fails instead of skipping when CI is set, so a missing package
-      # shows up here rather than as a quietly skipped module.
-      - name: Install python-pptx
-        run: pip install python-pptx==1.0.2
-
-      # The html-canvas and html-slides browser tests open each page from an
-      # empty dir over file:// in headless chromium. Without it they skip, and
-      # a skipped browser test proves nothing about the offline contract.
+      # The html-canvas browser tests open each page from an empty dir over
+      # file:// in headless chromium. Without it they skip, and a skipped
+      # browser test proves nothing about the offline contract.
       # Same pin as the cockpit demo smoke job.
       - name: Install playwright and chromium
         run: |
@@ -516,11 +528,6 @@ jobs:
 
       - name: Run html-canvas suite
         run: python3 -m pytest skills/html-canvas/tests -q -rs
-
-      # Slide engine, deck assembler, stage and send checks. It consumes the
-      # html-canvas scripts by relative path, so it runs after that suite.
-      - name: Run html-slides suite
-        run: python3 -m pytest skills/html-slides/tests -q -rs
 
       # The audit's checker runner (Check 16). Hermetic: it runs fixture
       # checkers in a temp tree, never the repository's own.
@@ -541,6 +548,58 @@ jobs:
       # the check plan. Hermetic, no browser; the live test needs BROWSER_LIVE=1.
       - name: Run browser suite
         run: python3 -m pytest skills/browser/tests -q -rs
+
+  # The html-slides suite in two jobs, split like scripts/tests above: the first
+  # names the engine, module and design suites, the second runs the directory
+  # without them, so a new file lands in one of the two by itself. Most of the
+  # time is a chromium that opens each deck, and every deck the gate checks
+  # starts its own. The suite uses the html-canvas scripts by relative path.
+  slides-engine-tests:
+    name: Slides Engine, Modules, Designs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The PowerPoint export (scripts/render-pptx.py) needs python-pptx. Its
+      # suite fails instead of skipping when CI is set, so a missing package
+      # shows up here rather than as a quietly skipped module.
+      - name: Install pytest, pyyaml and python-pptx
+        run: pip install pyyaml pytest python-pptx==1.0.2
+
+      # Without chromium the browser tests skip and prove nothing.
+      - name: Install playwright and chromium
+        run: |
+          pip install playwright==1.64.0
+          python3 -m playwright install --with-deps chromium
+
+      - name: Run the html-slides engine, module and design suites
+        run: >-
+          python3 -m pytest -q -rs
+          skills/html-slides/tests/test_engine_*.py
+          skills/html-slides/tests/test_module_*.py
+          skills/html-slides/tests/test_design_*.py
+
+  slides-deck-tests:
+    name: Slides Decks, Presets, Export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same packages as slides-engine-tests.
+      - name: Install pytest, pyyaml and python-pptx
+        run: pip install pyyaml pytest python-pptx==1.0.2
+
+      - name: Install playwright and chromium
+        run: |
+          pip install playwright==1.64.0
+          python3 -m playwright install --with-deps chromium
+
+      - name: Run every other html-slides suite
+        run: >-
+          python3 -m pytest skills/html-slides/tests -q -rs
+          --ignore-glob='skills/html-slides/tests/test_engine_*.py'
+          --ignore-glob='skills/html-slides/tests/test_module_*.py'
+          --ignore-glob='skills/html-slides/tests/test_design_*.py'
 
   # The cockpit demo (docs/cockpit-demo/) in a real browser: every page of the
   # page bar opens, in en and de, without a console error. Its own job, so the
@@ -1054,8 +1113,11 @@ jobs:
       - okf-export
       - script-suites
       - script-tests
+      - cockpit-tests
       - python-floor
       - skill-pytest
+      - slides-engine-tests
+      - slides-deck-tests
       - cockpit-demo-smoke
       - workload-suites
       - secrets-suites

@@ -25,6 +25,7 @@ only evidence the reader works.
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import importlib.util
 import os
@@ -44,6 +45,8 @@ PREFIX = re.compile(r"\$\{?\w+\}?/|\$\([^)]*\)+[\"']?/")
 # Installing pytest is not running it: `pip install pytest` and
 # `uv run --with pytest` name the word and run nothing.
 INSTALL = re.compile(r"\b(pip3?|pipx|uv pip)\s+install\b[^;&|]*|--with\s+\S+")
+# What a pytest line leaves out of the directory it names.
+IGNORE = re.compile(r"""--ignore(?P<glob>-glob)?(?:=|\s+)["']?(?P<path>[^\s"']+)["']?""")
 TOKEN = re.compile(r"[A-Za-z0-9_.*\-][A-Za-z0-9_./*\-]*")
 
 
@@ -73,6 +76,15 @@ def _test_files(repo: Path) -> set[str]:
             if _is_test(name):
                 out.add((Path(root) / name).relative_to(repo).as_posix())
     return out
+
+
+def _ignored(rel: str, wd: Path, ignores: list[tuple[bool, str]]) -> bool:
+    """Would pytest, run in `wd`, leave `rel` out? A glob's `*` crosses `/` there too."""
+    for is_glob, path in ignores:
+        pattern = os.path.normpath((wd / path).as_posix())
+        if fnmatch.fnmatch(rel, pattern) if is_glob else (rel == pattern or rel.startswith(pattern + "/")):
+            return True
+    return False
 
 
 def _logical_lines(text: str, shell: bool) -> list[str]:
@@ -140,6 +152,11 @@ def _scan(repo: Path, text: str, wd: Path, here: Path | None, shell: bool,
         if not shell and not runs_tests:
             continue
         named = False
+        # An ignored path is a path on the line that is NOT run: taken off the
+        # line before its tokens are read, and off the directory it is under.
+        ignores = [(bool(m["glob"]), m["path"]) for m in IGNORE.finditer(line)] if runs_tests else []
+        if ignores:
+            line = IGNORE.sub(" ", line)
         # On a shell line that runs no tests (echo, ls, cat, a case arm) a
         # test path is only a mention. Such a line may still enter a wrapper
         # script, so scripts are followed from it and nothing else counts.
@@ -179,7 +196,12 @@ def _scan(repo: Path, text: str, wd: Path, here: Path | None, shell: bool,
                 # cds first is read from all the places it might have gone.
                 if (path.is_dir() and runs_tests and cand not in {".", ""}
                         and any("test" in part for part in Path(cand).parts)):
-                    covered_dirs.add(Path(cand).as_posix())
+                    if ignores:
+                        covered_files.update(
+                            t for t in _test_files(repo)
+                            if t.startswith(Path(cand).as_posix() + "/") and not _ignored(t, wd, ignores))
+                    else:
+                        covered_dirs.add(Path(cand).as_posix())
                     named = True
         if runs_tests and not named and re.search(r"(^|\s)(python3? -m )?pytest(\s*$|\s+-)", line):
             for p in _testpaths(repo, wd):
@@ -235,9 +257,23 @@ def core_only(repo: Path, paths: set[str]) -> set[str]:
         os.chdir(here)
 
 
+def left_out(repo: Path) -> set[str]:
+    """The test files a workflow line ignores. Where a directory is split, whatever one half leaves out the other has
+    to run, whoever the file belongs to: the whole directory ran it before the split. The two patterns do differ, the
+    shell's `*` stops at a folder and pytest's does not."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo / ".github" / "workflows").glob("*.y*ml")))
+    ignores = [(bool(m["glob"]), m["path"]) for m in IGNORE.finditer(text)]
+    return {t for t in _test_files(repo) if _ignored(t, Path("."), ignores)}
+
+
+def must_run(repo: Path) -> set[str]:
+    """The unreached test files somebody has to wire"""
+    _, unreached = wiring(repo)
+    return core_only(repo, unreached) | (unreached & left_out(repo))
+
+
 def test_every_test_file_is_run_by_a_ci_job():
-    _, unreached = wiring(REPO)
-    unreached = core_only(REPO, unreached)
+    unreached = must_run(REPO)
     assert not unreached, (
         "These test files are run by no CI job. Wire each into a job in "
         ".github/workflows/ (a path, a glob or its directory on a pytest line):\n  "
@@ -398,6 +434,52 @@ def test_bare_pytest_at_the_repo_root_claims_nothing(tmp_path):
             "skills/x/tests/test_a.py": ""})
     _, unreached = wiring(repo)
     assert unreached == {"skills/x/tests/test_a.py"}
+
+
+SPLIT = """
+    jobs:
+      a:
+        steps:
+          - run: python3 -m pytest scripts/tests/test_cockpit*.py -q
+      b:
+        steps:
+          - run: python3 -m pytest scripts/tests -q --ignore-glob='scripts/tests/test_cockpit*.py'
+    """
+SPLIT_FILES = {"scripts/tests/test_cockpit_a.py": "", "scripts/tests/test_other.py": "",
+               "scripts/tests/sub/test_new.py": ""}
+
+
+def test_a_directory_split_by_glob_and_its_complement_reaches_everything(tmp_path):
+    # One job names a glob, the other runs the directory without it: a new
+    # file matches the glob or it does not, so it always lands in one of them.
+    _, unreached = wiring(_repo(tmp_path, SPLIT, SPLIT_FILES))
+    assert unreached == set()
+
+
+def test_a_file_the_complement_ignores_and_nobody_else_runs_is_unreached(tmp_path):
+    # The glob of the first job is narrower than what the second one leaves out.
+    workflow = SPLIT.replace("pytest scripts/tests/test_cockpit*.py", "pytest scripts/tests/test_cockpit_b*.py")
+    _, unreached = wiring(_repo(tmp_path, workflow, SPLIT_FILES))
+    assert unreached == {"scripts/tests/test_cockpit_a.py"}
+
+
+def test_a_folder_whose_name_fits_the_glob_does_not_fall_between_the_halves(tmp_path):
+    # The first half's shell glob does not look into the folder, the second half's ignore does.
+    # The router calls such a file nobody's, which must not hide it.
+    lost = "scripts/tests/test_cockpit_dir/test_new.py"
+    assert must_run(_repo(tmp_path, SPLIT, {**SPLIT_FILES, lost: ""})) == {lost}
+
+
+def test_an_ignored_file_or_directory_is_not_reached(tmp_path):
+    repo = _repo(tmp_path, """
+        jobs:
+          a:
+            steps:
+              - run: python3 -m pytest scripts/tests --ignore=scripts/tests/test_one.py --ignore scripts/tests/sub
+        """, {"scripts/tests/test_one.py": "", "scripts/tests/test_two.py": "",
+              "scripts/tests/sub/test_three.py": ""})
+    reached, _ = wiring(repo)
+    assert reached == {"scripts/tests/test_two.py"}
 
 
 def test_only_a_core_test_file_has_to_be_wired(tmp_path):
