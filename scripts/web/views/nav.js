@@ -22,6 +22,8 @@ export const AGENTS_PAGE = '@agents'
 export const A2A_TRAFFIC_PAGE = '@a2a-traffic'
 // the Bridges page (views/bridges.js): who can be asked, one question to several, what came back
 export const BRIDGES_PAGE = '@bridges'
+// the page "Projects" (views/delegations.js): the tasks several agents build, part by part
+export const DELEGATIONS_PAGE = '@delegations'
 // the Data Rooms page (views/data-rooms.js): the rooms of infra/data-rooms/ and what is open in them
 export const DATA_ROOMS_PAGE = '@data-rooms'
 export const START_PAGE = '@start'     // the start screen: greeting, projects, cards that lead into the work
@@ -62,6 +64,9 @@ export const dataRoomsTabCount = s => (roomsPageOf(s)?.sections ?? []).reduce((n
 /** Whether the Chat is laid out as cmux (cockpit.chat_layout: workspaces) */
 export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
 
+/** Whether an open task has parts, and how many of their questions wait for the person (delegations.py state) */
+export const delegationsOn = s => !!s?.delegations?.on && !personOf(s)
+export const delegationsTabCount = s => s?.delegations?.waiting ?? 0
 /** Whether the A2A agents live in the Chat as cmux: only without a Bridges page, which else is their place */
 export const agentsInChat = s => chatAsWorkspaces(s) && !bridgesOn(s)
 
@@ -331,7 +336,7 @@ function pageList(s) {
   const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && p.group !== 'rooms' && !parentOf(s, p.id))
   // a fixed page behind More, unless it stands under another one (fixedSubs)
   const tab = (id, on) => (on && !parentOf(s, id) ? [{ id, more: true }] : [])
-  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
+  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(delegationsOn(s) ? [{ id: DELEGATIONS_PAGE }] : []), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...tab(AGENTS_PAGE, (s.agents?.peers ?? []).length && !agentsInChat(s)),
     ...(dataRoomsOn(s) ? [{ id: DATA_ROOMS_PAGE, more: true }] : []),

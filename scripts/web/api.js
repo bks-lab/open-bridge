@@ -6,9 +6,9 @@
 // the caller can treat 202 and 409 (relay offline) as answers. A network failure gives
 // status 0 and error code "network".
 
-const EVENTS = ['hello', 'state', 'view', 'view_pages', 'tabs', 'loading', 'note', 'relay', 'relay_state', 'alert', 'sessions', 'quick', 'quick_live', 'person_ask', 'agents', 'triage', 'home', 'launch', 'ticker', 'guide', 'workspaces', 'views', 'tour', 'describe', 'acks', 'seen', 'features', 'terminal', 'a2a', 'rounds']
+const EVENTS = ['hello', 'state', 'view', 'view_pages', 'tabs', 'loading', 'note', 'relay', 'relay_state', 'alert', 'sessions', 'quick', 'quick_live', 'person_ask', 'agents', 'delegations', 'triage', 'home', 'launch', 'ticker', 'guide', 'workspaces', 'views', 'tour', 'describe', 'acks', 'seen', 'features', 'terminal', 'a2a', 'rounds']
 // the pages the server wants to know on screen: what a broker marks as seen is read only while Bridges is (rounds.py)
-const TOLD_PAGES = new Set(['@bridges'])
+const TOLD_PAGES = new Set(['@bridges', '@delegations'])
 
 function failure(status, code, message) {
   return { status, ok: false, data: null, error: { code, message, field: null } }
@@ -171,6 +171,8 @@ export function createApi(line = httpTransport()) {
       ids ? `ids=${ids.join(',')}` : '', rev ? `rev=${encodeURIComponent(rev)}` : ''].filter(Boolean).join('&')}`),
     // the records of the files tab's start: every task, stream and closed task with its state, area and last change
     records: () => transport.get('/api/records'),
+    // the page "Projects" (delegations.py). fresh: read the inbox again, something was just answered
+    delegations: ({ fresh } = {}) => transport.get(`/api/delegations${fresh ? '?fresh=1' : ''}`),
     // the Bridges page: who can be asked and the rounds (rounds.py). fresh: ask every source again; n: how many finished
     // ones; round: one that comes along whatever its age
     rounds: ({ fresh, n, round } = {}) => transport.get(`/api/rounds?${new URLSearchParams({ ...(fresh ? { fresh: '1' } : {}), ...(n ? { n: String(n) } : {}), ...(round ? { round } : {}) })}`),

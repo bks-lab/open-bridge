@@ -994,8 +994,10 @@ test('the files are a tab of their own beside Work: off the switch, in the bar r
   assert.deepEqual(logic.workViews(null, null, false, ['files']), ['due'], 'only the files: every other view')
   const s = cockpitState(NOW)
   assert.equal(logic.filesOn(s), true)
-  const order = nav.pageOrder(s)
+  const order = nav.pageOrder({ ...s, delegations: { on: false, waiting: 0, rev: 0 } })
   assert.equal(order[order.indexOf('briefing') + 1], logic.FILES_PAGE)
+  // only the projects come between, where a task has parts
+  assert.deepEqual(nav.pageOrder(s).slice(order.indexOf('briefing'), order.indexOf('briefing') + 3), ['briefing', nav.DELEGATIONS_PAGE, logic.FILES_PAGE])
   // a Bridge whose work_views leave the files out has no tab, and its links open the item drawer as before
   const none = { ...s, work: { ...s.work, views: ['flow'] } }
   assert.equal(logic.filesOn(none), false)

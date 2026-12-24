@@ -279,6 +279,18 @@ const WORDS = {
     'Check every link of the index': 'Jeden Link des Index prüfen',
     'Read what is still open': 'Lesen, was noch offen ist', 'Do the work': 'Die Arbeit erledigen', 'Write the result into STATUS.md': 'Das Ergebnis in STATUS.md schreiben',
     'The outline of the guide, agreed with the team': 'Die Gliederung der Anleitung, mit dem Team abgestimmt',
+    'Guide for new team members': 'Anleitung für neue im Team',
+    'Reports as a file in the app': 'Berichte als Datei in der App',
+    'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.': 'Der Bericht ist auf Handy und Laptop geprüft. Empfehlung: ja. Ohne Antwort warten die Kapitel.',
+    'The file format, written down and agreed': 'Das Dateiformat, aufgeschrieben und abgestimmt',
+    'The job that writes the file every night': 'Der Lauf, der die Datei jede Nacht schreibt',
+    'A notice when a file is ready': 'Ein Hinweis, wenn eine Datei fertig ist',
+    'The page with every file and its age': 'Die Seite mit jeder Datei und ihrem Alter',
+    'The first file for a pilot group': 'Die erste Datei für eine Pilotgruppe',
+    'jobs: write the nightly job': 'jobs: den nächtlichen Lauf bauen',
+    'notice: check the text on a phone': 'notice: den Text am Handy prüfen',
+    'Look for a library that writes the format': 'Eine Bibliothek suchen, die das Format schreibt',
+    'screenshots: take the setup steps': 'screenshots: die Schritte der Einrichtung aufnehmen',
     'The demo report shows a new member where they stand': 'Der Demo-Bericht zeigt einem neuen Mitglied, wo es steht',
     'The example tests pass on a fresh machine': 'Die Beispieltests laufen auf einem frischen Rechner durch',
     'Screenshots of every setup step': 'Screenshots von jedem Einrichtungsschritt',
@@ -1313,6 +1325,7 @@ export function buildState(now = Date.now(), opts = {}) {
     agents: empty ? { peers: [], convs: [] } : agentsState(now),
     // the shared counts of the Bridges page (rounds.py state)
     rounds: { on: true, unread: empty ? 0 : 2, rev: 1, polling: false, sending: [] },
+    delegations: { on: !empty, waiting: empty ? 0 : 1, rev: 1 },
     triage: empty ? { running: null, error: null, last: null, items: {} } : triageState(now),
     launch: launchState(LAUNCH_CONFIG, !!createMockJev),
     ticker: tickerState(TICKER_CONFIG, now),
@@ -1682,6 +1695,41 @@ const DEMO_PARTS = { 'demo-task': { problem: null, done: 1, total: 5, can_start:
   { id: 'screenshots', what: 'Screenshots of every setup step', state: 'building', repo: 'example/repo', branch: 'docs/screenshots' },
   { id: 'chapters', what: 'The first two chapters, step by step', state: 'open', needs: ['outline', 'screenshots'] },
   { id: 'film', what: 'A short film of the setup', state: 'dropped' }] } }
+// the page "Projects" (GET /api/delegations), as delegations.py puts it together: the guide above, whose report waits for
+// the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before
+const DEMO_QUESTION = 'inbox:20261009-0900-review-demo-a1b2'
+function demoDelegations(now, answered = null) {
+  const agent = (id, description, min) => ({ id, type: 'general-purpose', description, since_ms: now - min * MIN, background: true })
+  const project = (over, list, agentsOf = {}, live = {}) => {
+    const by = new Map(list.map(p => [p.id, p]))
+    const holds = id => by.get(id)?.state === 'done'
+    const column = id => 1 + Math.max(-1, ...(by.get(id).needs ?? []).map(column))
+    const parts = list.map(p => ({ needs: [], ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
+      column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
+    const more = over.agents?.length ?? 0
+    return { stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, done: list.filter(p => p.state === 'done').length,
+      total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
+  }
+  const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
+  const url = n => `https://example.org/repo/pull/${n}`
+  const cards = [
+    project({ slug: 'demo-task', title: 'Guide for new team members', asks: answered ? 0 : 1, tab: { ref: 'surface:12', name: 'demo-task research', workspace: 'Demo', state: 'waiting' } }, guide,
+      { screenshots: [agent('p1', 'screenshots: take the setup steps', 6)] }, { outline: { github: 'merged' }, report: { asks: !answered }, tests: { github: 'open', ci: 'running' } }),
+    project({ slug: 'alpha-release', title: 'Reports as a file in the app', agents: [agent('p4', 'Look for a library that writes the format', 2)], tab: { ref: 'surface:7', name: 'alpha-release', workspace: 'Ops', state: 'working' },
+      contradictions: [{ kind: 'no_question', parts: ['pilot'], red: [], answered: [] }] }, [
+      { id: 'format', what: 'The file format, written down and agreed', state: 'done', repo: 'acme/app', pr: 'acme/app#21', url: url(21), checked: 'a second agent wrote and read a file' },
+      { id: 'jobs', what: 'The job that writes the file every night', state: 'building', needs: ['format'], repo: 'acme/app', branch: 'feat/export-job' },
+      { id: 'notice', what: 'A notice when a file is ready', state: 'checking', needs: ['format'], repo: 'acme/app', branch: 'feat/notice', pr: 'acme/app#22', url: url(22) },
+      { id: 'page', what: 'The page with every file and its age', state: 'open', needs: ['jobs', 'notice'] },
+      { id: 'pilot', what: 'The first file for a pilot group', state: 'decision', needs: ['format'], result: 'deliverables/first-file.csv', checked: 'opened it in two programs' }],
+    { jobs: [agent('p2', 'jobs: write the nightly job', 14)], notice: [agent('p3', 'notice: check the text on a phone', 3)] },
+    { format: { github: 'merged' }, notice: { github: 'open', ci: 'failing', shown: 'stuck' } })]
+  const loose = [{ id: '9f2c6a17', name: 'demo-bridge-notes', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0,
+    agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }]
+  return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
+    questions: answered ? [] : [{ key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
+      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report' }] }
+}
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],
   'alpha-release': ['CHANGELOG.md', 'work/tasks/release-polish/STATUS.md'], 'docs-refresh': ['docs/index.md'] }
@@ -2305,6 +2353,7 @@ export function createMockTransport(opts = {}) {
   let state = buildState(now(), opts)
   let handlers = {}
   let bridgeRounds = opts.empty ? [] : bridgesRounds(now())
+  let projectAnswer = null       // what the person said to the question of the page "Projects"
   const bridgeUnread = () => bridgeRounds.flatMap(r => r.recipients).filter(p => !p.read_at && BRIDGE_UNREAD.includes(p.status)).length
   const bridgesTell = () => {
     state.rounds = { ...state.rounds, unread: bridgeUnread(), rev: state.rounds.rev + 1 }
@@ -2816,6 +2865,10 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/history') return ok({ ok: true, entries: history })
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
+      if (url.pathname === '/api/delegations') {
+        const none = { cards: [], questions: [], loose: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
+        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer)), rev: state.delegations.rev })
+      }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
       if (url.pathname === '/api/rounds') return ok({ ok: true, rounds: bridgeRounds, unread: bridgeUnread(), next_due_at: null, unreadable: [], more: 0,
         directory: opts.empty ? { v: 1, at: null, warnings: [], entries: [], sources: [] } : bridgesDirectory(now()), error: null, sending: [], refused: [],
@@ -2967,6 +3020,11 @@ export function createMockTransport(opts = {}) {
         const keys = args.keys ?? (args.key ? [args.key] : [])
         const result = { ok: true, verb, note: MOCK_NOTES[verb] ?? `Mock: ${verb} ${keys.join(', ') || args.tab_ref || ''}`.trim(), steps: [], settled: [],
           reload: 'none', jump: null, relay: null, confirm: null }
+        if (keys.includes(DEMO_QUESTION) && ['do_it', 'settle', 'done', 'drop'].includes(verb)) {
+          projectAnswer = args.yes ? 'yes' : 'no'
+          state.delegations = { ...state.delegations, waiting: 0, rev: state.delegations.rev + 1 }
+          wait(() => emit('delegations', state.delegations), 60)
+        }
         if (verb === 'approve_all' && !args.confirm) return ok({ ...result, note: '', confirm: { count: keys.length } })
         if (verb.startsWith('round_')) return ok({ ...result, note: '', ...bridgesVerb(verb, args) })
         // "What bothers you here?": the window says itself that it was noted, the demo keeps no proposal

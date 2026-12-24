@@ -6,8 +6,8 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/ht
 import { nextTheme, personOf, serverCodeNotice, agentLoad, aiWaiting, attentionTabs, canTab, flowWaiting, tabsButtonCount, etaSeconds, jobCounts, pageWarnings, sessionCounts, sessionsInFlow, settingsBadgeOf, short, railOn, railShown } from '../logic.js'
 import { T } from '../text.js'
 import {
-  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, FILES_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
-  a2aTabCount, a2aTrafficOn, agentsInChat, bridgesOn, bridgesTabCount, dataRoomsOn, dataRoomsTabCount, folderOf, folderPlaces, litTab, morePages, pageOrder, tabBadgeOf,
+  A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, DELEGATIONS_PAGE, FILES_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle, chatAsWorkspaces,
+  a2aTabCount, a2aTrafficOn, agentsInChat, bridgesOn, bridgesTabCount, dataRoomsOn, dataRoomsTabCount, delegationsOn, delegationsTabCount, folderOf, folderPlaces, litTab, morePages, pageOrder, tabBadgeOf,
 } from './nav.js'
 import { AgentMark, agentBadge } from './agents.js'
 import { usePopover } from './pages.js'
@@ -360,6 +360,8 @@ export function PageBar({ s, c }) {
       ${box ? html`<${TabMarker} box=${box} />` : null}
       ${tab(START_PAGE, t.startTab, null)}
       ${tab('briefing', briefingTitle(s), n > 0 ? html`<span class="pbadge" title=${t.badgeWaiting(n, s.model?.counts?.give ?? 0)}><${Dot} token="warning" /><span class="mono">${n}</span></span>` : null)}
+      ${delegationsOn(s) ? (() => { const w = delegationsTabCount(s)
+        return tab(DELEGATIONS_PAGE, t.delegations.tab, w ? html`<span class="pbadge" title=${t.delegations.waiting(w)}><${Dot} token="warning" /><span class="mono">${w}</span></span>` : null, w ? 'warning' : null) })() : null}
       ${tab(FILES_PAGE, t.filesTab, null)}
       ${inBar(SESSIONS_PAGE) ? tab(SESSIONS_PAGE, t.sessionsTab, aiLeft > 0
         ? html`<span class="pbadge is-quiet" title=${t.aiWaitingTitle(aiLeft)}><span>${t.aiBadge}</span> <span class="mono">${aiLeft}</span></span>`

@@ -17,6 +17,7 @@ import { CHAT } from './text-chat.js'
 import { A2A } from './text-a2a.js'
 import { BRIDGES } from './text-bridges.js'
 import { DATA_ROOMS } from './text-data-rooms.js'
+import { DELEGATIONS } from './text-delegations.js'
 
 /** The CLI an error names ("the claude CLI is not available"), or null */
 const cliName = e => /\bthe (\S+) CLI\b/.exec(String(e?.message ?? ''))?.[1] ?? null
@@ -1313,6 +1314,7 @@ const en = {
   a2a: A2A.en,
   bridges: BRIDGES.en,
   dataRooms: DATA_ROOMS.en,
+  delegations: DELEGATIONS.en,
   agentsTab: 'A2A connections',
   agentsIntro: 'A2A agents this Bridge may ask. Nothing goes out without your click.',
   agentsListHide: 'Hide the list of agents for more room',
@@ -3244,6 +3246,7 @@ const de = {
   a2a: A2A.de,
   bridges: BRIDGES.de,
   dataRooms: DATA_ROOMS.de,
+  delegations: DELEGATIONS.de,
   agentsTab: 'A2A-Zugänge',
   agentsIntro: 'A2A-Agenten, die diese Bridge fragen darf. Nichts geht ohne deinen Klick hinaus.',
   agentsListHide: 'Liste der Agenten ausblenden, mehr Platz für das Gespräch',

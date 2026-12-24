@@ -9,7 +9,7 @@
 
 import { html, render } from './vendor/htm-preact-3.1.1.module.js'
 import { createApi } from './api.js'
-import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, agentsInChat, JEV_PAGE, chatAreaActions, chatAsWorkspaces, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
+import { A2A_TRAFFIC_PAGE, AGENTS_PAGE, App, BRIDGES_PAGE, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, DELEGATIONS_PAGE, ROUND_DRAFT, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, agentsLanding, agentsInChat, JEV_PAGE, chatAreaActions, chatAsWorkspaces, delegationsActions, pageOrder, parentOf, quickLive, roundActions, workTabOn } from './components.js'
 import {
   CONN_GRACE_MS, DAY, alertToasts, dismissState, giveTwin, notesOpenedState, pushNoteState, actionFailNote, replyRefusal, attentionTabs, createFailNote, createLoaders, displayedRows, errorText, freshMore, indexRows, invalidateDetails,
   isTypingTarget, isoDate, themeOverride, modalKeyAllowed, createWithBusy, createToastTimers, letterShortcut, planBusy, toastLinger, reviewHome, nextMonday, parseShortcut, planShortcut, railOn, railShown, rowByNumber, short, startRefusal,
@@ -202,6 +202,9 @@ const store = createStore({
   // which this browser keeps until its round is there
   bridges: { status: 'idle', data: null, error: null },
   rounds: null,
+  // the page "Projects" (views/delegations.js): GET /api/delegations, and what every tab holds of it (state.delegations)
+  projects: { status: 'idle', data: null, error: null },
+  delegations: null,
   roundDraft: roundDraftOf(load('bridge-cockpit.roundDraft', null)),
   costs: { status: 'idle', data: null, error: null },   // the cloud costs per account (cloud-costs.py, read by bridge-resources.py costs)
   noise: { status: 'idle', data: null, error: null },   // the loud inbox sources and the mute rules (inbox.py stats)
@@ -230,12 +233,15 @@ const store = createStore({
     page: params.get('sel') || ['overview', 'log', 'health'].includes(params.get('view')) ? A2A_TRAFFIC_PAGE
       : params.get('page') === 'bridges' ? BRIDGES_PAGE     // ?page=bridges, with &round=<id> one round open
       : params.get('page') === 'data-rooms' ? DATA_ROOMS_PAGE
+      : params.get('page') === 'delegations' ? DELEGATIONS_PAGE
       : reloaded() ? load('bridge-cockpit.page', START_PAGE) : START_PAGE, selectedKey: null,
     // the area Work, Chat and Sessions show (logic.js areaScope), Work's star filter, the news on the start page
     // one area filter: the project chosen on the start page before it was one carries over
     area: load('bridge-cockpit.area', '') || load('bridge-cockpit.homeProject', '') || null, pinnedOnly: load('bridge-cockpit.pinnedOnly', '0') === '1',
     tickerOnStart: load('bridge-cockpit.tickerOnStart', '0') === '1',
     roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundFind: '', roundsEarlier: false,
+    // Projects: tiles or flow, kept in this browser, and the part that is open ("task/part")
+    projectView: load('bridge-cockpit.projectView', 'tiles') === 'flow' ? 'flow' : 'tiles', projectPart: null,
     coreConv: null, coreBrief: false, focusKey: null, picked: [], expanded: {}, sent: [],
     // the view of the work tab (due, area, jev); a page with jev: outside it reads area and jev the same way
     workView: load('bridge-cockpit.workTab', 'due'),
@@ -423,6 +429,7 @@ function applyState(payload) {
     personAsk: payload.person_ask ?? s.personAsk,
     agents: payload.agents ?? s.agents,
     rounds: payload.rounds ?? s.rounds,
+    delegations: payload.delegations ?? s.delegations,
     triage: payload.triage ?? s.triage,
     jev: payload.jev ?? s.jev,
     // Prio's second ranker: whether Haiku can read in, its runs left today, the fallback (prio.py)
@@ -715,6 +722,10 @@ const handlers = {
   // a round changed, here, in another tab or in a terminal: the counts at once, the page reads the rest (views/bridges.js)
   rounds(r) {
     store.set(s => ({ ...s, rounds: r ?? s.rounds }))
+  },
+  // something on the page "Projects" changed: the tab's count at once, the open page reads the rest
+  delegations(d) {
+    store.set(s => ({ ...s, delegations: d ?? s.delegations }))
   },
   relay_state(rs) {
     store.set(s => ({ ...s, relay: { ...s.relay, ...rs, records: s.relay.records } }))
@@ -1935,6 +1946,8 @@ const ctl = {
       ctl.walkFrom(walkRefs((store.get().tabs?.tabs ?? []).filter(t => inProject(t, area))))
     }
   },
+  // the page "Projects": its reading, the view, the open part, an answer
+  ...delegationsActions({ get: store.get, set: store.set, setUi, save, act, read: q => api.delegations(q), problem: e => errorText(e, T()) }),
   // the Bridges page: its reading, the question being written and the one place it is sent from
   ...roundActions({ get: store.get, set: store.set, setUi, load, save, act, rounds: q => api.rounds(q), refusal: args => refusals.get(args)?.error, visible: () => document.visibilityState !== 'hidden', problem: e => errorText(e, T()) }),
   // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter
@@ -2372,6 +2385,7 @@ function onKey(e) {
     if (s.ui.organize) return s.ui.organize.applying ? undefined : ctl.organizeClose()
     if (s.ui.tabView) return setUi({ tabView: null })
     if (s.ui.drawer) return setUi({ drawer: null, item: null, queue: s.ui.pageDetail ? s.ui.queue : null })
+    if (s.ui.projectPart && s.ui.page === DELEGATIONS_PAGE) return ctl.projectPart(null)
     if (s.ui.pageDetail && !isTypingTarget(e.target)) return ctl.closePeek()
     if (s.ui.info?.beside && s.ui.info.on === s.ui.page && !isTypingTarget(e.target)) return ctl.closeInfo()
     // with nothing open over it, Escape on Work, Chat or Sessions closes an open row or the picks first,
