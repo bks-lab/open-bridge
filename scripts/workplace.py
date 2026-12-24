@@ -263,9 +263,10 @@ def frontmatter(text: str) -> dict:
     if len(parts) < 3:
         return {}
     try:
-        return yaml.safe_load(parts[1]) or {}
-    except yaml.YAMLError:
+        front = yaml.safe_load(parts[1])
+    except Exception:     # whatever the loader raises: 2026-02-30, `!!bool maybe`. One bad file never costs the others
         return {}
+    return front if isinstance(front, dict) else {}
 
 
 def _date(value) -> dt.date | None:

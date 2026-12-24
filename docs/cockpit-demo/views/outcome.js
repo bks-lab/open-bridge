@@ -176,8 +176,9 @@ export function Outcome({ x, s, c }) {
   const parts = partsGlance(detail?.parts, said, askedKeys(refs, had))
   const g = parts ? null : stepsGlance(stepsOf(detail))
   const asked = parts ? partsAsk(detail) : NONE
-  const more = parts ? parts.asking + parts.unsure : 0
-  const count = parts?.problem ? f.partsUnread : parts ? `${f.parts} ${f.stepsOf(parts.done, parts.total)}${folded && more ? `, ${f.partsMore(more)}` : ''}` : g ? `${f.steps} ${f.stepsOf(g.done, g.total)}` : null
+  // folded, GitHub is not asked: the list's own count
+  const done = parts ? parts.done + (folded ? parts.asking + parts.unsure : 0) : 0
+  const count = parts?.problem ? f.partsUnread : parts ? `${f.parts} ${f.stepsOf(done, parts.total)}` : g ? `${f.steps} ${f.stepsOf(g.done, g.total)}` : null
   const some = o.refs.length || o.docs.length || o.more
   const results = some && !folded ? Results({ o, said, c }) : null
   if (!goal && !g && !parts && !(folded ? some : results)) return null

@@ -297,7 +297,7 @@ test('a list of parts that does not hold is one sentence, the rest of the block 
 test('on a point that asks the one line counts the parts, not the steps, and asks GitHub nothing', async () => {
   const { c, asked } = asking(merged)
   const el = await show(page({ steps: '- [x] First\n- [x] Second', parts: EVERY }), c, { ...x, kind: 'tab', group: 'asks' })
-  assert.equal(el.$('.fo-toggle .fo-n').text(), 'Parts 0 of 5, 1 more done by the list')
+  assert.equal(el.$('.fo-toggle .fo-n').text(), 'Parts 1 of 5')
   assert.deepEqual([el.$$('.fo-part').length, asked.length], [0, 0])
 })
 
@@ -305,9 +305,10 @@ test('both languages word every state of a part', () => {
   for (const lang of ['en', 'de']) {
     const o = text.TABLES[lang].flow.outcome
     for (const id of ['open', 'building', 'checking', 'decision', 'done']) assert.ok(o.part[id], `${lang} ${id}`)
-    for (const say of [o.parts, o.waitsYou, o.partsUnread, o.waitsFor('x'), o.partsBroken('x'), o.partsOver(1, 0), o.partsOver(0, 1), o.partsOver(2, 1), o.partsOver(0, 0, 1), o.partsMore(2), o.partsUnsure(1)]) assert.ok(say, lang)
+    for (const say of [o.parts, o.waitsYou, o.partsUnread, o.waitsFor('x'), o.partsBroken('x'), o.partsOver(1, 0), o.partsOver(0, 1), o.partsOver(2, 1), o.partsOver(0, 0, 1), o.partsUnsure(1)]) assert.ok(say, lang)
   }
   assert.notEqual(text.TABLES.de.flow.outcome.waitsYou, en.waitsYou)
+  assert.deepEqual([1, 2].map(n => text.TABLES.de.flow.outcome.partsOver(0, 0, n)), ['1 wird noch gefragt', '2 werden noch gefragt'])
 })
 
 test('the demo has one task with every state of a part once, its question to the person in the inbox, in both languages', async () => {

@@ -1495,11 +1495,12 @@ A task that several agents build (the `parts:` of its STATUS.md,
 its **Parts** there instead of its steps, which stay under the tab **Steps**: "1 of 5",
 then one row per part with what it delivers and where it stands. What waits for you comes
 first, then what is being checked, being built and open; the done ones are folded to one
-line, which also counts the dropped ones. The count holds what is confirmed: a part whose
-pull request GitHub calls merged, or a done one without a pull request. What only the list
+line, which also counts the dropped ones. The count holds what is confirmed: of the
+parts the list calls done, those whose pull request GitHub calls merged and those without one. What only the list
 calls done is said in one line below, "2 more done by the list, not confirmed by GitHub". Small under a part stands its pull request as a
 link, else what it waits for, else its branch or its file. **Waits for you** above them
 lists the open decisions and questions of the task from the inbox, a click opens the item.
+While the block is folded GitHub is not asked, and its line gives the count of the list.
 GitHub beats the list: a part whose pull request is merged or closed says so, whatever the
 list calls it; one the list calls done reads **state unknown** without an answer. The pull
 requests of the parts are asked first and count towards the six. Those six hold for as long
