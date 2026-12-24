@@ -1490,6 +1490,28 @@ result and stays under **Activity**. A part without content stays out. On a poin
 that asks, the block is one line, its goal, until you open it: the question and the tabs come
 first, and GitHub is asked only then.
 
+A task that several agents build (the `parts:` of its STATUS.md,
+[`work-system.md`](work-system.md#parts-one-task-several-agents), skill `delegate`) shows
+its **Parts** there instead of its steps, which stay under the tab **Steps**: "1 of 5",
+then one row per part with what it delivers and where it stands. What waits for you comes
+first, then what is being checked, being built and open; the done ones are folded to one
+line, which also counts the dropped ones. The count holds what is confirmed: of the
+parts the list calls done, those whose pull request GitHub calls merged and those without one. What only the list
+calls done is said in one line below, "2 more done by the list, not confirmed by GitHub". Small under a part stands its pull request as a
+link, else what it waits for, else its branch or its file. **Waits for you** above them
+lists the open decisions and questions of the task from the inbox, a click opens the item.
+While the block is folded GitHub is not asked, and its line gives the count of the list.
+GitHub beats the list: a part whose pull request is merged or closed says so, whatever the
+list calls it; one the list calls done reads **state unknown** without an answer. The pull
+requests of the parts are asked first and count towards the six. Those six hold for as long
+as the task stays open: when its list changes meanwhile, no more are asked and the answers
+stay. The pull request of a part does not stand under Results again, only that of a dropped
+part does where the activity or STATUS.md names it. A list
+that does not hold, a hand-written one for example, is one sentence that says what is wrong.
+On a point that asks, the one line counts the parts instead of the steps. The page only
+shows parts, `task.py part` changes them. Somebody a workspace shares the task with sees its
+steps, not its parts, since those name repositories and branches of the owner.
+
 Every way to a row means every way, also those that opened the detail column
 beside a page: a title of the task check, a task row on a page, a row of the
 start page that is no inbox item nor task (an issue, a pull request, a

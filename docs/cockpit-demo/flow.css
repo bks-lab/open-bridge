@@ -106,6 +106,13 @@
 .fo-ic { display: inline-flex; color: var(--on-surface-muted); }
 .fo-main { display: grid; min-width: 0; }
 .fo-title { color: var(--ink); font-size: var(--text-body); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+/* a part and a question about it: no icon, its state is the mark */
+.fo-row.is-part { grid-template-columns: minmax(0, 1fr) auto; }
+.fo-row.is-part .fo-sub { overflow-wrap: anywhere; }
+.fo-row.is-part .fo-sub .mono { margin-right: 2px; }
+.fo-row.is-part > .btn-link { justify-self: start; min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
+.fo-broken { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.fo-parts .fo-fold { margin: 8px 0 0; }
 a.fo-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fo-sub .mono { margin-right: 6px; }
 .fo-state { font-size: var(--text-sm); white-space: nowrap; }
@@ -114,6 +121,8 @@ a.fo-title:hover { text-decoration: underline; text-underline-offset: 3px; }
   .fo-part { padding: 12px 14px; }
   .fo-row { grid-template-columns: 18px minmax(0, 1fr); }
   .fo-state { grid-column: 2; white-space: normal; }
+  .fo-row.is-part { grid-template-columns: minmax(0, 1fr); }
+  .fo-row.is-part .fo-state { grid-column: 1; }
 }
 
 /* the tabs under the card, as an issue tracker keeps them: one bar, the chosen tab underlined, a count beside a word */

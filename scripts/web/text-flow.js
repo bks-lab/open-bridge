@@ -273,6 +273,11 @@ export const FLOW = {
     desc: { none: 'No goal, story or criteria written yet.', loading: 'Reading the task' },
     // a task at a glance, between its card and its tabs (views/outcome.js)
     outcome: { label: 'The task at a glance', goal: 'Goal', steps: 'Steps', results: 'Results', next: 'next', file: 'document',
+      // a task that several agents build: its parts stand where the steps do
+      parts: 'Parts', waitsYou: 'Waits for you', part: { decision: 'waits for you', checking: 'being checked', building: 'being built', open: 'open', done: 'done' },
+      waitsFor: what => `waits for: ${what}`, partsOver: (done, dropped, asking = 0) => [done ? `${done} done` : null, asking ? `${asking} being asked` : null, dropped ? `${dropped} dropped` : null].filter(Boolean).join(', '),
+      partsBroken: why => `The list of parts in STATUS.md does not hold: ${why}`, partsUnread: 'Parts: the list does not hold',
+      partsUnsure: n => `${n} more done by the list, not confirmed by GitHub`,
       stepsOf: (done, total) => `${done} of ${total}`, before: n => (n === 1 ? '1 step before it done' : `${n} steps before it done`),
       moreSteps: n => (n === 1 ? '1 more open step' : `${n} more open steps`),
       moreRefs: n => (n === 1 ? '1 more reference, not checked on GitHub' : `${n} more references, not checked on GitHub`),
@@ -671,6 +676,10 @@ export const FLOW = {
     ptabs: { label: 'Zu diesem Punkt', desc: 'Beschreibung', steps: 'Schritte', activity: 'Aktivität', related: 'Verwandt' },
     desc: { none: 'Noch kein Ziel, keine Story und keine Kriterien geschrieben.', loading: 'Aufgabe wird gelesen' },
     outcome: { label: 'Die Aufgabe auf einen Blick', goal: 'Ziel', steps: 'Schritte', results: 'Ergebnisse', next: 'als Nächstes', file: 'Dokument',
+      parts: 'Teile', waitsYou: 'Wartet auf dich', part: { decision: 'wartet auf dich', checking: 'wird geprüft', building: 'wird gebaut', open: 'offen', done: 'erledigt' },
+      waitsFor: what => `wartet auf: ${what}`, partsOver: (done, dropped, asking = 0) => [done ? `${done} erledigt` : null, asking ? `${asking} ${asking === 1 ? 'wird' : 'werden'} noch gefragt` : null, dropped ? `${dropped} verworfen` : null].filter(Boolean).join(', '),
+      partsBroken: why => `Die Liste der Teile in STATUS.md stimmt nicht: ${why}`, partsUnread: 'Teile: Die Liste stimmt nicht',
+      partsUnsure: n => `${n} weitere laut Liste erledigt, von GitHub nicht bestätigt`,
       stepsOf: (done, total) => `${done} von ${total}`, before: n => (n === 1 ? '1 Schritt davor erledigt' : `${n} Schritte davor erledigt`),
       moreSteps: n => (n === 1 ? '1 weiterer offener Schritt' : `${n} weitere offene Schritte`),
       moreRefs: n => (n === 1 ? '1 weiterer Verweis, bei GitHub nicht geprüft' : `${n} weitere Verweise, bei GitHub nicht geprüft`),

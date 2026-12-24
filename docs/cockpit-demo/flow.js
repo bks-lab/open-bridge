@@ -1732,13 +1732,15 @@ export function startWaiting(s, area = null) {
   return areas.find(a => !a.none && a.name.toLowerCase() === want)?.waiting ?? 0
 }
 
-// ---------------------------------------------------------------- Goal, Steps, Results of a task at a glance
+// ---------------------------------------------------------------- Goal, Steps or Parts, Results of a task at a glance
 
 // open steps shown after the next one, and pull requests asked for their state when a task opens (one call each)
 const STEPS_REST = 4
-const RESULTS_ASKED = 6
+export const RESULTS_ASKED = 6
 // files shown, the rest stand under Activity
 const RESULTS_DOCS = 5
+// the states of a part (lib/parts.py) in the order of their rows, each with its colour; a dropped one has no row
+const PART_TOKENS = { decision: 'warning', checking: 'info', building: 'info', open: 'on-surface-muted', done: 'success' }
 
 /** Whether a point shows the block: a task or stream of its own, not an item of one and not a finished AI run */
 export const hasOutcome = x => !!x && x.kind !== 'reports' && x.group !== 'read' && !!x.row?.task && x.row.key === `task:${x.row.task}`
@@ -1754,17 +1756,26 @@ export function stepsGlance(steps) {
     rest: rest.slice(0, STEPS_REST), more: Math.max(0, rest.length - STEPS_REST) }
 }
 
+/** GitHub takes a name in any case: one pull request in two spellings is one */
+export const refKey = ref => String(ref).toLowerCase()
+
 /** What came out of a task: {refs, docs, more, moreDocs}. `refs` the issues and pull requests its activity and the
  *  text of its STATUS.md (`detail`) name, each once, those whose address says pull request first (`pull`), the rest
  *  only GitHub can tell apart (a short form in the text has no `href`, its answer brings one); `more` those over the limit. `docs` its files, each once at its newest change, the
- *  newest first, `moreDocs` the rest. A commit is no result of its own */
-export function outcomesOf(feed, detail = null) {
+ *  newest first, `moreDocs` the rest. A commit is no result of its own. What stands at a part stays there, and counts
+ *  towards the limit. `had`: the keys asked since the task was opened, they stay and use the limit up */
+export function outcomesOf(feed, detail = null, had = new Set()) {
   const refs = new Map()
   const docs = new Map()
+  const parts = partPulls(detail?.parts)
+  const atPart = new Set(parts.map(r => refKey(r.ref)))
+  const left = Math.max(0, RESULTS_ASKED - had.size - parts.filter(r => !had.has(refKey(r.ref))).length)
   const add = (ref, href, title, pull) => {
-    const had = refs.get(ref)
-    if (!had) refs.set(ref, { ref, href, title, pull })
-    else if (pull && !had.pull) refs.set(ref, { ...had, href, pull })
+    const key = refKey(ref)
+    if (atPart.has(key)) return
+    const first = refs.get(key)
+    if (!first) refs.set(key, { ref, href, title, pull })
+    else if (pull && !first.pull) refs.set(key, { ...first, href, pull })
   }
   for (const r of feed?.rows ?? []) {
     if (r.kind === 'doc' && r.doc?.path && !docs.has(r.doc.path)) {
@@ -1778,9 +1789,63 @@ export function outcomesOf(feed, detail = null) {
   for (const m of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)) add(`${m[1]}#${m[2]}`, m[0], null, true)
   for (const m of text.matchAll(/(?<![\w./-])([\w-]+\/[\w.-]+)#(\d+)\b/g)) add(`${m[1]}#${m[2]}`, null, null, false)
   const all = [...refs.values()].sort((a, b) => Number(b.pull) - Number(a.pull))
-  return { refs: all.slice(0, RESULTS_ASKED), docs: [...docs.values()].slice(0, RESULTS_DOCS),
-    more: Math.max(0, all.length - RESULTS_ASKED), moreDocs: Math.max(0, docs.size - RESULTS_DOCS) }
+  const fresh = new Set(all.filter(r => !had.has(refKey(r.ref))).slice(0, left))
+  const shown = all.filter(r => fresh.has(r) || had.has(refKey(r.ref)))
+  return { refs: shown, docs: [...docs.values()].slice(0, RESULTS_DOCS),
+    more: all.length - shown.length, moreDocs: Math.max(0, docs.size - RESULTS_DOCS) }
 }
+
+const partsInOrder = parts => Object.keys(PART_TOKENS).flatMap(state => (parts?.list ?? []).filter(p => p.state === state))
+
+/** The pull requests at the parts of a task, each once, in the order of their rows: {ref}. A dropped part has no row, so
+ *  its pull request stands under Results where the activity names it */
+export function partPulls(parts) {
+  const once = new Map()
+  for (const { pr } of partsInOrder(parts)) if (pr && !once.has(refKey(pr))) once.set(refKey(pr), { ref: pr })
+  return [...once.values()]
+}
+
+/** The keys GitHub is asked for while a task is open, at most six: those asked already (`had`), then `refs` in order */
+export const askedKeys = (refs, had = new Set()) => new Set([...new Set([...had, ...refs.map(r => refKey(r.ref))])].slice(0, RESULTS_ASKED))
+
+/** Where a part stands, in one word: {id, token, gh}: the state in its list, unless GitHub (`d`, undefined while it is
+ *  asked) says something else of its pull request (`gh`, a word of pullStand): merged or closed, and at a part the list
+ *  calls done whatever is not merged, no answer included */
+export function partStand(p, d) {
+  const own = { id: p.state, token: PART_TOKENS[p.state], gh: false }
+  if (!p.pr || (d === undefined && p.state !== 'done')) return own
+  const { id, token } = d === undefined ? { id: 'loading', token: 'on-surface-muted' } : pullStand(d)
+  if (p.state === 'done' && id === 'merged') return { ...own, token }
+  return p.state === 'done' || id === 'merged' || id === 'closed' ? { id, token, gh: true } : own
+}
+
+/** The parts at a glance: {problem, done, total, rows, over, dropped, unsure, asking}, null without any. `rows` those not over, what
+ *  waits for the person first, those GitHub says something else of last; `over` the done ones to fold, `dropped` the
+ *  number not wanted any more. Each with its `stand`, what GitHub `said` of its pull request (`d`, no answer past the
+ *  limit) and the parts it waits for. `done` counts what is confirmed: merged, or done without a pull request; of the
+ *  others the list calls done, GitHub is still being asked for `asking` and said nothing of `unsure`. `said` and
+ *  `asked` go by refKey */
+export function partsGlance(parts, said = {}, asked = askedKeys(partPulls(parts))) {
+  if (!parts) return null
+  const byId = new Map(parts.list.map(p => [p.id, p]))
+  // what another part may build on: lib/parts.py ground
+  const holds = p => p.state === 'done' || (p.state === 'decision' && !!p.checked)
+  const all = partsInOrder(parts).map(p => {
+    const key = p.pr ? refKey(p.pr) : null
+    const d = !key ? null : key in said ? said[key] : asked.has(key) ? undefined : false
+    return { ...p, d, stand: partStand(p, d), waits: p.state === 'open' ? (p.needs ?? []).map(id => byId.get(id)).filter(n => n && !holds(n)) : [] }
+  })
+  const isOver = p => p.state === 'done' && (!p.stand.gh || p.stand.id === 'loading')
+  const listed = id => all.filter(p => p.state === 'done' && p.stand.gh && p.stand.id === id).length
+  const rest = all.filter(p => !isOver(p))
+  return { problem: parts.problem ?? null, done: all.filter(p => p.state === 'done' && !p.stand.gh).length, total: parts.total,
+    asking: listed('loading'), unsure: listed('unknown'), over: all.filter(isOver),
+    rows: [...rest.filter(p => !p.stand.gh), ...rest.filter(p => p.stand.gh)], dropped: parts.list.filter(p => p.state === 'dropped').length }
+}
+
+/** The open inbox items of a task that ask the person. One that waits for its condition asks nobody yet, one with a
+ *  yes has its answer */
+export const partsAsk = detail => (detail?.inbox ?? []).filter(i => i.state === 'open' && ['decision', 'question'].includes(i.kind))
 
 /** Where a pull request stands, in one word: {id, token, rank}, what has to be acted on before what is fine; `rank`
  *  orders the list (open, draft, over). What GitHub did not say is unknown, and an old answer (`stale`) is never green */

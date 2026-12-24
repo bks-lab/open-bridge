@@ -224,3 +224,12 @@ def test_cli_describe_sets_and_clears(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)[0]["brief"] == brief
     assert inbox.main(["--root", str(tmp_path), "describe", item_id, "--clear"]) == 0
     assert inbox.Inbox(tmp_path / "work" / "inbox", actor="t").get(item_id).brief is None
+
+
+@pytest.mark.parametrize("bad", ["last_updated: 2026-02-30", "x: !!bool maybe", "x: !!timestamp foo", "x: " + "[" * 3000])
+def test_one_unreadable_status_file_never_costs_the_other_tasks(repo, bad):
+    before = {t["slug"] for t in wp.collect_tasks(repo)}
+    folder = repo / "work" / "tasks" / "broken"
+    folder.mkdir(parents=True)
+    (folder / "STATUS.md").write_text(f"---\nstatus: doing\n{bad}\n---\n\n# Broken\n", encoding="utf-8")
+    assert before and before <= {t["slug"] for t in wp.collect_tasks(repo)}

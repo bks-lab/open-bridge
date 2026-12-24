@@ -5,6 +5,7 @@ what it needs, and what GitHub says beats what the file says."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -299,3 +300,41 @@ def test_live_names_a_pull_request_the_list_does_not_know_and_what_it_did_not_as
                         {"a": [{"number": 8, "state": "MERGED"}], "c": [], "d": None})
     assert [n.split(":")[0] for n in said] == ["a", "b", "d", "e"]
     assert "acme/app#8 is merged" in said[0] and "not asked" in said[1] and "unknown" in said[2] and "issue" in said[3]
+
+
+# ---------------------------------------------------------------- what the check of the page found
+
+@pytest.mark.parametrize("key", ["what", "repo", "branch", "pr", "result", "checked"])
+@pytest.mark.parametrize("value", [False, 0, 0.0, [], {}, True, 7])
+def test_a_field_that_is_there_is_text_also_when_it_is_empty_or_no(key, value):
+    said = P.problems([{"id": "a", "state": "open", "what": "One", key: value}])
+    assert any(s.startswith(f"a: {key}") or s.startswith("a: say what") for s in said), said
+
+
+@pytest.mark.parametrize("value", [False, 0, "", {}, [False], [None], [{"b": "c"}]])
+def test_needs_is_a_list_of_ids_also_when_it_is_empty_or_no(value):
+    assert P.problems([{"id": "a", "state": "open", "what": "One", "needs": value}]) == ["a: needs is a list of ids"]
+
+
+def test_an_empty_field_says_nothing():
+    parts = [{"id": "a", "state": "open", "what": "One", **dict.fromkeys(["needs", "repo", "branch", "pr", "result", "checked"])}]
+    assert P.problems(parts) == [] and P.overview(parts)["can_start"] == ["a"] and P.shaky(parts) == []
+    assert P.block(parts) == 'parts:\n  - {id: "a", what: "One", state: open}\n' and "One" in P.render(parts)
+
+
+@pytest.mark.parametrize("name", ["../..", "acme/..", "./app", "acme/...", ".."])
+def test_a_name_of_dots_is_no_repository(name):
+    part = {"id": "a", "state": "open", "what": "One"}
+    assert P.problems([{**part, "repo": name}]) and P.problems([{**part, "pr": f"{name}#1"}])
+    assert not P.problems([{**part, "repo": "acme/.github", "pr": "acme/.github#1"}, {**part, "id": "b", "repo": "shop.list"}])
+
+
+def test_half_a_character_is_refused():
+    assert "invisible" in P.problems([{"id": "a", "state": "open", "what": "x\ud800"}])[0]
+
+
+def test_the_schema_refuses_dots_as_a_name_too():
+    item = yaml.safe_load((ROOT / "work" / "templates" / "_schema.status.yaml").read_text(encoding="utf-8"))["properties"]["parts"]["items"]
+    for key, tail in (("repo", ""), ("pr", "#1")):
+        rx = re.compile(item["properties"][key]["pattern"])
+        assert rx.search("acme/.github" + tail) and not rx.search("acme/.." + tail) and not rx.search("../.." + tail)

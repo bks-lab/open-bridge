@@ -140,7 +140,8 @@ ROW_NEUTRAL: dict[str, Any] = {"url": None, "link": None, "inbox_key": None, "ta
                                "also_inbox": [], "on_board": None, "describe": None, "selectable": False, "brief_nr": None,
                                "resting": None, "waiting_days": None, "folded_tasks": []}
 TASK_FIELDS = frozenset({"ok", "slug", "kind", "work_kind", "origin", "front", "sections", "brief", "files", "inbox", "card"})
-TASK_NEUTRAL: dict[str, Any] = {"related": [], "log": [], "describe": None}
+# parts: they name the repositories, branches and pull requests of the owner, whose GitHub answers no person either
+TASK_NEUTRAL: dict[str, Any] = {"related": [], "log": [], "describe": None, "parts": None}
 TASK_DROPPED = frozenset({"path"})       # where it lies on this machine, the page of a person needs no folder
 INBOX_FIELDS = frozenset({"ok", "id", "item", "origin", "card"})
 INBOX_ITEM = frozenset({"summary", "detail", "detail_truncated", "kind", "gate", "urgency", "state", "due", "created"})

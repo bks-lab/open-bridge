@@ -176,7 +176,7 @@ def _closed_item(root: Path, key: str) -> dict | None:
             heading = re.search(r"^# (.+)$", text.split("---", 2)[2] if text.count("---") >= 2 else "", re.M)
             title = str((fm or {}).get("title") or (heading.group(1).strip() if heading else "") or ident)
             outcome = {"declined": "declined", "merged": "merged"}.get((fm or {}).get("outcome"), "done")
-        except (OSError, yaml.YAMLError, IndexError):
+        except Exception:     # whatever the loader raises on a broken frontmatter: the slug is its title
             pass
         stream = (live.parent.parent.name == "streams") if live else (fm or {}).get("was_stream") is True \
             if isinstance(fm, dict) else False
