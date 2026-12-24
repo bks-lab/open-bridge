@@ -157,10 +157,12 @@ Takes the repositories `work/log.md` names in the scan window, resolves their lo
 paths through the registries (`python3 scripts/context-index.py --registries`) and runs
 `python3 scripts/repo-rules.py --readiness <path> [...]` once for all of them.
 
-At most **one** proposal per run, for the repository with the most log rows that misses
-something: `severity: P3`, `target.type: doc`, `target.path` the file to create, the
-body naming `/repo-readiness <path>` as the way to do it. Skip `unknown`, a repository
-without a program to run, one the user does not maintain, and one whose offer was declined
+At most **one** proposal per run, for one piece: the first in the printed order that pays
+off (the table at the top of `repo-readiness`), in the repository with the most log rows
+that has one. `severity: P3`, `target.type: doc`, `target.path` the file to create, the
+body naming `/repo-readiness <path>` as the way to do it. Product and design principles
+need a row in the log or the queue where the user turned a proposal down there. Skip
+`unknown`, a repository the user does not maintain, and a piece whose offer was declined
 (`python3 scripts/learning-ledger.py prior-rejections <target.path>`).
 
 ## Output: Curator Report

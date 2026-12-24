@@ -54,7 +54,7 @@ which ones is per-instance, so the live list is the skill listing itself.
 | `/bridge-attach` | | `bridge-attach` | Attach this Bridge to a session in another repo, at start or later; shortcut at start with hooks and memory, also for Codex and Copilot CLI: `bin/bridge-attach claude\|codex\|copilot` ([docs/bridge-attach.md](bridge-attach.md)) |
 | `/bridge-overlay` | `/overlay` | `bridge-overlay` | Subscribe to org overlays and materialize `scope: org` content into the live tree (the downstream inverse of `/bridge-promote`) |
 | `/knowledge-repo-init` | | `knowledge-repo-init` | Connect or scaffold an optional knowledge or documentation repo |
-| `/repo-readiness` | | `repo-readiness` | Find what an agent is missing in a repository, first a `verify` skill that proves a change in the running program, and write it: scan, draft, trial run, pull request |
+| `/repo-readiness` | | `repo-readiness` | Find what an agent is missing in a repository and write it: first a `verify` skill that proves a change in the running program, then the principles to check a proposal against (security model, product, design). Scan, draft, trial, pull request |
 | `/calendar` | | `calendar` | Calendar entries: list, add, cancel, confirm, show, status |
 | `/mandants` | | `mandants` | Mandant management: list, add, show, add-person |
 | `/secrets` | | `secrets` | Secrets: `refs`, `check`, `run`, `where`, `store`, `stores`, `audit`. Resolves a reference and never prints a value, writes one without it passing through argv, and finds the plaintext that never became a reference |
