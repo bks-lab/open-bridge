@@ -36,7 +36,7 @@ which ones is per-instance, so the live list is the skill listing itself.
 | `/bridge-status` | | `bridge-status` | Status dashboard: ecosystem, agents, work, remotes |
 | `/dashboard` | | `dashboard` | Project dashboard for the current project: GitHub or ADO tasks, git activity, deployment status (`--all`, `--html`) |
 | `/cockpit` | | `cockpit` | The cockpit: a local web page (127.0.0.1) that watches and steers the whole Bridge, with the briefing, your work, agent tabs and sessions, workers, machines and tokens |
-| `/delegate` | | `delegate` | Hand over a goal bigger than one change: splits it into parts, one agent and worktree each, a second agent checks every result, pull requests open. Only decisions come back, as inbox items |
+| `/delegate` | | `delegate` | Hand over a goal bigger than one change: splits it into parts, one agent and worktree each, a second agent checks all but plain text, pull requests open. Only decisions come back, as inbox items |
 | `/archive` | | `archive` | Archive the current period: summary, durable facts distilled into memory, `work/log.md` reset |
 | `/debrief` | | `debrief` | Process transcripts: 7-category insights, tasks, protocols (full / `--quick` / `--all` / `--date`) |
 | `/task-close-postmortem` | `/postmortem` | `task-close-postmortem` | Postmortem at task close: six optional questions, frontmatter back into STATUS.md, improvement proposals |

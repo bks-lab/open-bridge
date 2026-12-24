@@ -2,7 +2,7 @@
 name: delegate
 description: >-
   Takes a goal bigger than one change, splits it into parts, hands each to an agent
-  in its own worktree, has every result checked by another agent and opens the pull
+  in its own worktree, has the results checked as deep as the risk asks and opens the pull
   requests. Only decisions come back to the person. Trigger: "/delegate", "take this
   on", "split this up and do it", "hand this out", "you distribute, I decide".
 metadata:
@@ -122,7 +122,7 @@ A part whose need is not checked yet does not start, and the command refuses it.
 An agent tab (`scripts/workplace.py launch`) instead of a sub-agent only when the person
 wants to talk to it or it has to outlive this session, and only after their yes.
 **Without sub-agents** do the parts one after the other in this session, each in its
-worktree, and hold the check in a fresh session.
+worktree, and hold each check in a fresh session, two for a deep part.
 
 While agents work, prepare the next part or the check. Do not redo their work, and do
 not guess what they will report.
@@ -133,13 +133,15 @@ A report is a claim. How deep the check goes depends on what a mistake would cos
 
 | Depth | The change touches | Check |
 |---|---|---|
-| short | only text nobody acts on by itself: a typo, a comment, a description | step 1, and try every command and link it names. No second agent |
+| short | only text for people: a guide, a comment, a typo | steps 1 and 4, and prove the changed facts, commands and links in a scratch folder, never in the person's own settings. No second agent |
 | normal | everything else | steps 1 to 4 |
-| deep | who may do what, sign-in, secrets, money, personal data; what deletes, sends or publishes; CI, release, hooks and guards; what an agent runs with nobody watching | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
+| deep | how the program behaves in: rights, sign-in, secrets, money, personal data; deleting, sending or publishing for a user; CI, release, hooks and guards; what a run with nobody watching may do | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
 
 - **The change decides, never its size, its author or the hurry.** The highest row it touches counts.
   In doubt take the deeper one.
-- **An instruction to an agent is not just text**: a skill, a rule or an order is at least normal.
+- **An instruction to an agent is not text for people**: a skill, a rule or an order is at least normal.
+  So is an install command people paste into a shell.
+- A heading in a nightly report, or a dead file the change removes, is not deep by its place alone.
 - A repository may name its own deep places, in its security model or its contributor rules. They count.
 - When the diff touches more than the order meant, the depth goes up with it.
 - Depth says how to check. It gives nobody the right to merge.
@@ -158,6 +160,8 @@ Before a part counts:
    repeats its steps on the fix and looks at what is new, not at everything again. After the
    second round, decide yourself: fix it, cut the part smaller, or make it a question for the
    person. When it still finds something serious then, question the approach, not the line.
+   A finding that was shown stands, also when another checker found nothing: only the same
+   steps with another result settle it.
 4. **Push, open the pull request, wait for CI on that commit.** Red is a finding too.
    Nobody repairs it by weakening the test.
 
