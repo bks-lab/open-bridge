@@ -932,6 +932,8 @@ def new_task(root: Path, slug: str | None = None, *, headline: str | None = None
         raise ValueError(f"not a task slug: {slug!r}")
     if area is not None and not re.fullmatch(r"\w[\w .-]*", area):
         raise ValueError(f"not an area: {area!r}")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", task_type):      # written bare: a newline would add a key to the head
+        raise ValueError(f"not a task type: {task_type!r}")
     work = root / "work"
     if any(p.is_dir() for p in (work / "tasks" / slug, work / "streams" / slug)) or any((work / "done").glob(f"*/{slug}")):
         raise ValueError(f"a task {slug!r} exists already")

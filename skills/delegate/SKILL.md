@@ -65,9 +65,10 @@ python3 scripts/workplace.py launch --items <slug> --mode delegate --target work
 python3 scripts/workplace.py launch --items <slug> --mode delegate --target workspace --model opus --yes
 ```
 
-4. Read the report: an `ERROR` line means nothing works there. "already open" names a tab that
-   works on the task: tell the person, and add `--again` only on their word. Else tell the person the name of
-   the workspace and that decisions come to the inbox, and stop. Do not work on the task here.
+4. Read the report. An `ERROR` line means no coordinator started: say so and why. Where it says
+   "already open", a tab works on the task already; add `--again` only on the person's word.
+   Without an `ERROR`, tell the person the name of the workspace and that decisions come to the
+   inbox, and stop. Do not work on the task here.
 
 The workspace starts in the Bridge's folder, and the coordinator makes the worktrees of the
 parts. `--target area` puts it into the existing workspace of its area instead. The same

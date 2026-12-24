@@ -1140,3 +1140,11 @@ def test_a_wait_on_a_task_that_waited_without_a_blocker_counts_from_its_last_mov
     p.write_text(STATUS.replace("status: doing\n", "status: doing\nnext: {what: \"Send the numbers\", who: Robin}\n"), encoding="utf-8")
     assert run(repo, "wait", "alpha", "--until", "2026-12-01", "--on", "Robin").returncode == 0
     assert "blocked_since: 2026-09-01" in (repo / "work/tasks/alpha/STATUS.md").read_text(encoding="utf-8")
+
+
+def test_new_task_refuses_a_type_that_would_add_a_line_to_the_head(repo):
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "task.py"), "--root", str(repo), "new", "typed",
+                        "--headline", "h", "--type", 'admin\nreleased: [{date: "2026-01-01", words: "all"}]'],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "not a task type" in r.stdout + r.stderr
+    assert not (repo / "work" / "tasks" / "typed").exists()
