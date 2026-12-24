@@ -255,7 +255,7 @@ def test_apply_skips_what_a_person_changed_after_the_verdict(repo):
     world(repo)
     policy(repo, "      inbox: [close, waiting]\n      task: [close, waiting, stale]\n")
     b = box(repo)
-    b.event("20261008-0900-green-a1b2", "defer", until="2026-12-24")
+    b.event("20261008-0900-green-a1b2", "defer", until="2099-12-24")
     b.reopen("20261008-0900-green-a1b2")                     # deferred and taken back: open, but touched
     path = repo / "work" / "tasks" / "alpha" / "STATUS.md"
     path.write_text(path.read_text() + "- 2026-11-29: Kim: still needs the docs\n")   # edited after the verdict
