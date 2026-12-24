@@ -10,6 +10,7 @@ STATUS.md (`files`: every *.md and *.yaml, at most eight folders deep, never in 
 node_modules/ folder, never a hidden one or a link, and never walked into such a folder); `file=` reads one of
 exactly those (task_file), at most 40000 characters of it. A name is any text without a slash, backslash or
 control character that does not start with a dot (FILE_RE), so whatever the list shows can be read.
+`parts` holds the parts several agents build (lib/parts.py), or the sentence that says why their list does not hold.
 /api/inbox reads work/inbox/<id>/item.yaml and events/*.yaml (the last 50), with how the item
 ends (`closer`, `closes_when` as plain data, nested at most four deep). Headings are never
 matched by language: the sections come back in the order they stand in the file.
@@ -34,8 +35,10 @@ from . import origin as og
 from .card_fields import validate_brief
 
 try:
+    from .. import parts as pt
     from ..inbox_verbs import TERMINAL
 except ImportError:                       # loaded with scripts/lib on the path, as returns.py is
+    import parts as pt  # type: ignore[no-redef]
     from inbox_verbs import TERMINAL  # type: ignore[no-redef]
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}\Z")
@@ -115,10 +118,35 @@ def split_front(text: str) -> tuple[dict, str]:
         if lines[i].strip() == "---":
             try:
                 front = yaml.safe_load("".join(lines[start + 1:i]))
-            except yaml.YAMLError:
+            except (yaml.YAMLError, ValueError):     # ValueError: a day that does not exist, 2026-02-30
                 front = None
             return (front if isinstance(front, dict) else {}), "".join(lines[i + 1:])
     return {}, text
+
+
+def parts_of(front: dict, head: str) -> dict | None:
+    """The parts of a task as the page reads them, None without any: {list, done, total, can_start, waits_for_you,
+    problem}. A list that does not hold is empty and `problem` its first fault, whatever a person wrote there; `head`
+    is the text before the body, where a frontmatter YAML cannot read still shows that parts were meant."""
+    raw = front.get("parts")
+    if raw is None and not front and re.search(r"^parts\s*:", head, re.M):
+        wrong = ["the frontmatter is not valid YAML, often a colon in a text without quotes"]
+    elif raw is None or raw == []:
+        return None
+    else:
+        try:
+            wrong = pt.problems(raw)
+        except TypeError:                 # a list or a mapping where an id or a branch belongs
+            wrong = ["parts: a field holds something that is no text"]
+    if wrong:
+        return {"list": [], "done": 0, "total": 0, "can_start": [], "waits_for_you": [], "problem": wrong[0][:300]}
+    # as text, since YAML reads a bare 1 as a number and 2026-10-08 as a day; the address of a pull request is made
+    # here, as every address is (model.github_url): a served page file holds none
+    parts = [{k: [str(n) for n in v] if k == "needs" else str(v) for k, v in p.items() if v is not None} for p in raw]
+    for p in parts:
+        if p.get("pr"):
+            p["url"] = "https://github.com/{}/pull/{}".format(*p["pr"].split("#"))
+    return {"list": parts, **pt.overview(parts), "problem": None}
 
 
 def sections_of(body: str) -> list[dict]:
@@ -272,6 +300,7 @@ def task_detail(root: Path, slug: str, listing: list | None = None, folder: str 
               "related": [str(x)[:300] for x in related if isinstance(x, (str, int, float))][:RELATED_MAX],
               "log": log_rows(root, slug),
               "files": folder_files(path.parent),
+              "parts": parts_of(front, text[:len(text) - len(body)]),
               "inbox": [{"id": e.get("id"), "summary": _scalar(e.get("summary")), "state": e.get("state"),
                          "urgency": _scalar(e.get("urgency")), "gate": _scalar(e.get("gate")),
                          "from": _scalar(e.get("from")), "kind": _scalar(e.get("kind")),

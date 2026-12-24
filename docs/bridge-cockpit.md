@@ -1490,6 +1490,23 @@ result and stays under **Activity**. A part without content stays out. On a poin
 that asks, the block is one line, its goal, until you open it: the question and the tabs come
 first, and GitHub is asked only then.
 
+A task that several agents build (the `parts:` of its STATUS.md,
+[`work-system.md`](work-system.md#parts-one-task-several-agents), skill `delegate`) shows
+its **Parts** there instead of its steps, which stay under the tab **Steps**: "1 of 5",
+then one row per part with what it delivers and where it stands. What waits for you comes
+first, then what is being checked, being built and open; the done ones are folded to one
+line, which also counts the dropped ones. Small under a part stands its pull request as a
+link, else what it waits for, else its branch or its file. **Waits for you** above them
+lists the open decisions and questions of the task from the inbox, a click opens the item.
+GitHub beats the list: a part whose pull request is merged or closed says so, whatever the
+list calls it, and one the list calls done counts as done only while GitHub does not say
+otherwise; without an answer it reads **state unknown**. The pull requests of the parts are
+asked first and count towards the six, and none of them stands under Results again. A list
+that does not hold, a hand-written one for example, is one sentence that says what is wrong.
+On a point that asks, the one line counts the parts instead of the steps. The page only
+shows parts, `task.py part` changes them. Somebody a workspace shares the task with sees its
+steps, not its parts, since those name repositories and branches of the owner.
+
 Every way to a row means every way, also those that opened the detail column
 beside a page: a title of the task check, a task row on a page, a row of the
 start page that is no inbox item nor task (an issue, a pull request, a

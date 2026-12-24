@@ -278,6 +278,11 @@ const WORDS = {
     'List every page of the docs folder': 'Jede Seite des Doku-Ordners auflisten', 'Group the pages by topic': 'Die Seiten nach Thema gruppieren',
     'Check every link of the index': 'Jeden Link des Index prüfen',
     'Read what is still open': 'Lesen, was noch offen ist', 'Do the work': 'Die Arbeit erledigen', 'Write the result into STATUS.md': 'Das Ergebnis in STATUS.md schreiben',
+    'The outline of the guide, agreed with the team': 'Die Gliederung der Anleitung, mit dem Team abgestimmt',
+    'The demo report shows a new member where they stand': 'Der Demo-Bericht zeigt einem neuen Mitglied, wo es steht',
+    'The example tests pass on a fresh machine': 'Die Beispieltests laufen auf einem frischen Rechner durch',
+    'Screenshots of every setup step': 'Screenshots von jedem Einrichtungsschritt',
+    'The first two chapters, step by step': 'Die ersten zwei Kapitel, Schritt für Schritt', 'A short film of the setup': 'Ein kurzer Film der Einrichtung',
     'Outline the guide in chapters, screenshots come next.': 'Die Anleitung in Kapitel gliedern, als Nächstes die Screenshots.',
     // Work through, round 4: what runs, what is not now, two tasks to merge, a question due later
     'Reword the release checklist': 'Die Release-Checkliste umformulieren',
@@ -1665,6 +1670,18 @@ const DEMO_STEPS = {
     [true, 'Answer the open points of the review'], [false, 'Push the tag']],
   'docs-refresh': [[true, 'List every page of the docs folder'], [false, 'Group the pages by topic'], [false, 'Check every link of the index']],
 }
+// the parts of the one demo task that several agents build (details.py parts_of), every state once; the one that waits
+// for the person has its question in the inbox: Review the demo report
+const DEMO_PARTS = { 'demo-task': { problem: null, done: 1, total: 5, can_start: [], waits_for_you: ['report'], list: [
+  { id: 'outline', what: 'The outline of the guide, agreed with the team', state: 'done', repo: 'example/repo', pr: 'example/repo#18',
+    checked: 'two colleagues read it', url: 'https://example.org/repo/pull/18' },
+  { id: 'report', what: 'The demo report shows a new member where they stand', state: 'decision', result: 'deliverables/demo-report.html',
+    checked: 'opened it on a phone and on a laptop' },
+  { id: 'tests', what: 'The example tests pass on a fresh machine', state: 'checking', repo: 'example/repo', pr: 'example/repo#14',
+    url: 'https://example.org/repo/pull/14' },
+  { id: 'screenshots', what: 'Screenshots of every setup step', state: 'building', repo: 'example/repo', branch: 'docs/screenshots' },
+  { id: 'chapters', what: 'The first two chapters, step by step', state: 'open', needs: ['outline', 'screenshots'] },
+  { id: 'film', what: 'A short film of the setup', state: 'dropped' }] } }
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],
   'alpha-release': ['CHANGELOG.md', 'work/tasks/release-polish/STATUS.md'], 'docs-refresh': ['docs/index.md'] }
@@ -1706,6 +1723,7 @@ function taskDetail(slug, state, words = null) {
       { at: '2026-10-08 16:20', glyph: 'n', context: slug, text: 'Outline written, examples collected' },
       { at: '2026-10-03 11:05', glyph: 'n', context: slug, text: 'Task opened after the team call' },
     ],
+    parts: DEMO_PARTS[slug] ? { ...DEMO_PARTS[slug], list: DEMO_PARTS[slug].list.map(p => ({ ...p, what: localize(p.what, words) })) } : null,
     // the files of its folder besides STATUS.md (details.py folder_files)
     files: MOCK_FILES.map(f => ({ path: f.path, size: f.text.length })),
     // its card (card.py: the H1 as title, as the row says it) and describe view (describe.py)

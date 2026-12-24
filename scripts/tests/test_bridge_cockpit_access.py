@@ -226,6 +226,15 @@ def test_a_filter_that_breaks_sends_nothing(world, monkeypatch):
     world.app.hub.remove(client)
 
 
+def test_the_parts_of_an_own_task_stay_with_the_owner(world):
+    path = world.root / "work" / "tasks" / "home-task" / "STATUS.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "---\n", '---\nparts:\n  - {id: a, state: checking, what: "One part", repo: "acme/private", pr: "acme/private#7"}\n', 1), encoding="utf-8")
+    assert details.task_detail(world.root, "home-task", [])["parts"]["total"] == 1
+    status, _, data = get(world, "/api/task?slug=home-task")
+    assert status == 200 and json.loads(data)["parts"] is None and b"acme/private" not in data
+
+
 def test_an_own_task_opens_without_links_to_elsewhere(world):
     status, _, data = get(world, "/api/task?slug=home-task")
     body = json.loads(data)

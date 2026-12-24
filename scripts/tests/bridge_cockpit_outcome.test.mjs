@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Tests of the block Goal, Steps, Results between the card of a task and its tabs (scripts/web/views/outcome.js, its
-// rules in flow.js), no npm dependencies.
+// Tests of the block Goal, Steps (or Parts), Results between the card of a task and its tabs (scripts/web/views/outcome.js,
+// its rules in flow.js), no npm dependencies.
 //
 //   node --test scripts/tests/bridge_cockpit_outcome.test.mjs
 //
@@ -10,7 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cockpitState, loadCockpit, mount, recorder, settle } from './cockpit_render.mjs'
 
-const { html, views, text, logic } = await loadCockpit()
+const { html, views, text, logic, mock } = await loadCockpit()
 const { Outcome } = views.outcome
 const en = text.TABLES.en.flow.outcome
 const NOW = new Date(2026, 9, 9, 12, 0, 0).getTime()
@@ -26,8 +26,8 @@ const gh = (ref, over = {}) => ({ ok: true, ref, type: 'pr', title: `Title of ${
 
 const row = { key: 'task:a', task: 'a', title: 'Task a', status: 'doing', bucket: 'tasks', card: { goal: 'A goal in one sentence.' } }
 const x = { id: 'task:a', kind: 'row', group: 'tasks', row }
-const page = ({ steps = '', rows = [], goal = 'A goal in one sentence.' } = {}) => cockpitState(NOW, { now: NOW, ui: { busy: {} },
-  details: { inbox: {}, task: { a: { status: 'ok', data: { card: { goal }, sections: [{ heading: 'Next', text: steps }] } } },
+const page = ({ steps = '', rows = [], goal = 'A goal in one sentence.', parts = null, inbox = [] } = {}) => cockpitState(NOW, { now: NOW, ui: { busy: {} },
+  details: { inbox: {}, task: { a: { status: 'ok', data: { card: { goal }, sections: [{ heading: 'Next', text: steps }], parts, inbox } } },
     activity: { 'task:a': { status: 'ok', data: { rows } } } } })
 const asking = answers => {
   const c = recorder()
@@ -170,4 +170,160 @@ test('a point that asks folds the block to one line, its answers and tabs come f
   assert.equal(el.$('.fo-toggle').getAttribute('aria-expanded'), 'true')
   assert.equal(el.$$('.fo-part').length, 3)
   assert.deepEqual(asked, ['o/r#2'])
+})
+
+// ---------------------------------------------------------------- a task that several agents build: its parts
+
+/** What details.py parts_of sends for a list that holds (lib/parts.py overview) */
+const partsOf = (...list) => ({ list: list.map(p => ({ what: `What ${p.id} delivers`, ...p, ...(p.pr ? { url: `https://github.com/${p.pr.replace('#', '/pull/')}` } : {}) })),
+  done: list.filter(p => p.state === 'done').length, total: list.filter(p => p.state !== 'dropped').length, can_start: [], waits_for_you: [], problem: null })
+const EVERY = partsOf({ id: 'format', state: 'done', pr: 'o/r#1', checked: 'ran it' }, { id: 'later', state: 'open', needs: ['page', 'format'] },
+  { id: 'page', state: 'building', branch: 'feat/page' }, { id: 'export', state: 'checking', pr: 'o/r#2' },
+  { id: 'text', state: 'decision', result: 'deliverables/text.md' }, { id: 'film', state: 'dropped' })
+const merged = ref => ({ ok: true, data: gh(ref, { state: 'merged' }) })
+const rowsOf = el => el.$$('.fo-row.is-part').map(r => [r.$('.fo-title').text(), r.$('.fo-state').text()])
+
+test('parts: what waits for the person first, then being checked, being built, open; done ones folded, dropped only counted', async () => {
+  const { c } = asking(ref => (ref === 'o/r#1' ? merged(ref) : { ok: true, data: gh(ref) }))
+  const el = await show(page({ steps: '- [x] First\n- [ ] Second', parts: EVERY }), c)
+  assert.deepEqual(rowsOf(el).slice(0, 4), [['What text delivers', en.part.decision], ['What export delivers', en.part.checking],
+    ['What page delivers', en.part.building], ['What later delivers', en.part.open]])
+  const fold = el.$('.fo-parts .fo-fold')
+  assert.equal(fold.$('summary').text(), '1 done, 1 dropped')
+  assert.deepEqual(rowsOf(fold), [['What format delivers', en.part.done]])
+  assert.doesNotMatch(el.text(), /What film delivers/)
+  assert.match(el.$('.fo-parts h3').text(), /^Parts 1 of 5$/)
+  assert.equal(el.$('.fo-steps'), null, 'the parts stand where the steps stood')
+})
+
+test('under a part: its pull request as a link, else what it waits for, else its branch or its file', async () => {
+  const { c } = asking(ref => ({ ok: true, data: gh(ref) }))
+  const el = await show(page({ parts: EVERY }), c)
+  const sub = what => el.$$('.fo-row.is-part').find(r => r.$('.fo-title').text() === `What ${what} delivers`).$('.fo-sub')
+  assert.equal(sub('export').$('a').getAttribute('href'), 'https://github.com/o/r/pull/2')
+  assert.match(sub('export').text(), /^o\/r#2/)
+  assert.equal(sub('later').text(), en.waitsFor('What page delivers'), 'a part that is done keeps nobody waiting')
+  assert.equal(sub('page').text(), 'feat/page')
+  assert.equal(sub('text').text(), 'deliverables/text.md')
+  const long = partsOf({ id: 'a', state: 'building', what: 'word '.repeat(27).trim() }, { id: 'b', state: 'open', needs: ['a'] })
+  const cut = (await show(page({ parts: long }), c)).$$('.fo-sub').at(-1).text()
+  assert.ok(cut.endsWith('…') && cut.length < 90, cut)
+})
+
+test('GitHub beats the list: merged and closed are said, and a done part that is not merged is not done', () => {
+  const stand = (state, d) => { const st = logic.partStand({ id: 'a', state, pr: 'o/r#1' }, d); return [st.id, st.token, st.gh] }
+  assert.deepEqual(stand('checking', gh('o/r#1', { state: 'merged' })), ['merged', 'success', true])
+  assert.deepEqual(stand('decision', gh('o/r#1', { state: 'closed' })), ['closed', 'on-surface-muted', true])
+  assert.deepEqual(stand('done', gh('o/r#1', { state: 'closed' })), ['closed', 'on-surface-muted', true])
+  assert.deepEqual(stand('done', gh('o/r#1')), ['open', 'info', true])
+  assert.deepEqual(stand('done', gh('o/r#1', { state: 'merged' })), ['done', 'success', false])
+  assert.deepEqual(stand('building', gh('o/r#1')), ['building', 'info', false], 'both say the same')
+  assert.deepEqual(stand('done', false), ['unknown', 'on-surface-muted', true])
+  assert.deepEqual(stand('done', undefined), ['loading', 'on-surface-muted', true])
+  assert.deepEqual(stand('decision', false), ['decision', 'warning', false], 'it waits for the person all the same')
+  assert.notEqual(stand('done', gh('o/r#1', { state: 'merged', stale: 'budget' }))[1], 'success', 'an old answer is not shown green')
+  assert.deepEqual(logic.partStand({ id: 'a', state: 'done', result: 'a.md' }), { id: 'done', token: 'success', gh: false })
+})
+
+test('a done part GitHub contradicts leaves the fold and the count', async () => {
+  const parts = partsOf({ id: 'a', state: 'done', pr: 'o/r#1' }, { id: 'b', state: 'done', pr: 'o/r#2' }, { id: 'c', state: 'open' })
+  const { c } = asking(ref => (ref === 'o/r#1' ? merged(ref) : { ok: true, data: gh(ref, { state: 'closed' }) }))
+  const el = await show(page({ parts }), c)
+  assert.match(el.$('.fo-parts h3').text(), /1 of 3$/)
+  assert.equal(el.$('.fo-parts .fo-fold summary').text(), '1 done')
+  assert.deepEqual(rowsOf(el).filter(([what]) => what === 'What b delivers'), [['What b delivers', en.stand.closed]])
+})
+
+test('no answer from GitHub: a part says so and is never green, its link stays', async () => {
+  const { c } = asking(() => ({ ok: false, error: { message: 'no network' } }))
+  const el = await show(page({ parts: partsOf({ id: 'a', state: 'done', pr: 'o/r#1' }, { id: 'b', state: 'checking', pr: 'o/r#2' }) }), c)
+  assert.deepEqual(rowsOf(el), [['What b delivers', en.part.checking], ['What a delivers', en.stand.unknown]])
+  assert.match(el.$$('.fo-sub')[0].text(), new RegExp(en.stand.unknown))
+  assert.equal(el.$('.fo-parts .tk-success'), null)
+  assert.equal(el.$$('.fo-sub a').length, 2)
+})
+
+test('at most six pull requests are asked in all, those of the parts first, and none stands twice', async () => {
+  const four = partsOf(...[1, 2, 3, 4].map(n => ({ id: `p${n}`, state: 'checking', pr: `o/r#${n}` })))
+  const { c, asked } = asking(ref => ({ ok: true, data: gh(ref) }))
+  const el = await show(page({ parts: four, rows: [3, 4, 5, 6, 7, 8].map(n => pull(`O/r#${n}`)) }), c)
+  assert.deepEqual(asked, ['o/r#1', 'o/r#2', 'o/r#3', 'o/r#4', 'O/r#5', 'O/r#6'])
+  assert.deepEqual(el.$$('a.fo-title').map(n => n.text()), ['Title of O/r#5', 'Title of O/r#6'])
+  assert.match(el.text(), new RegExp(en.moreRefs(2)))
+  const eight = partsOf(...Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, state: 'done', pr: `o/r#${i + 1}` })))
+  const many = asking(merged)
+  const cut = await show(page({ parts: eight }), many.c)
+  assert.equal(many.asked.length, 6)
+  assert.equal(rowsOf(cut).filter(([, word]) => word === en.stand.unknown).length, 2, 'what was not asked is not called done')
+})
+
+test('nothing is asked before the task and its activity are both read: the six are chosen once', async () => {
+  const { c, asked } = asking(ref => ({ ok: true, data: gh(ref) }))
+  const s = page({ rows: [pull('o/r#7')], parts: EVERY })
+  await show({ ...s, details: { ...s.details, task: { a: { status: 'loading', data: null } } } }, c)
+  await show({ ...s, details: { ...s.details, task: {} } }, c)
+  await show({ ...s, details: { ...s.details, activity: { 'task:a': { status: 'loading', data: null } } } }, c)
+  assert.deepEqual(asked, [])
+  await show({ ...s, details: { ...s.details, activity: { 'task:a': { status: 'error', error: 'gone' } } } }, c)
+  assert.deepEqual(asked, ['o/r#2', 'o/r#1'], 'an activity that cannot be read holds nothing up')
+})
+
+test('waits for you: the open decisions and questions of the task, each a button to its item, above the parts', async () => {
+  const c = recorder()
+  const item = (id, over = {}) => ({ id, summary: `Summary of ${id}`, state: 'open', kind: 'decision', ...over })
+  const inbox = [item('one'), item('two', { kind: 'question' }), item('three', { kind: 'result' }), item('four', { state: 'waiting' }), item('five', { state: 'approved' })]
+  const el = await show(page({ parts: EVERY, inbox }), c)
+  const labels = el.$$('.fo-part h3').map(n => n.text())
+  assert.deepEqual(labels.slice(0, 3), ['Goal', `${en.waitsYou} 2`, 'Parts 1 of 5'])
+  const buttons = el.$$('.fo-asks button')
+  assert.deepEqual(buttons.map(b => b.text()), ['Summary of one', 'Summary of two'])
+  buttons[1].click()
+  assert.deepEqual(c.calls.filter(([name]) => name === 'openItem'), [['openItem', 'inbox:two']])
+  assert.equal((await show(page({ parts: EVERY }), c)).$('.fo-asks'), null, 'nothing waits: no heading')
+  assert.equal((await show(page({ steps: '- [ ] First', inbox }), c)).$('.fo-asks'), null, 'a task without parts looks as before')
+})
+
+test('a list of parts that does not hold is one sentence, the rest of the block stays', async () => {
+  const { c } = asking(() => null)
+  const parts = { list: [], done: 0, total: 0, can_start: [], waits_for_you: [], problem: 'b: needs a first, checked' }
+  const el = await show(page({ steps: '- [x] First', parts }), c)
+  assert.match(el.$('.fo-parts').text(), /b: needs a first, checked/)
+  assert.equal(el.$('.fo-parts .fo-n'), null, 'no count of a list nobody can read')
+  assert.match(el.text(), /A goal in one sentence\./)
+  const line = (await show(page({ parts }), c, { ...x, kind: 'tab', group: 'asks' })).$('.fo-toggle')
+  assert.match(line.text(), new RegExp(en.partsUnread))
+})
+
+test('on a point that asks the one line counts the parts, not the steps, and asks GitHub nothing', async () => {
+  const { c, asked } = asking(merged)
+  const el = await show(page({ steps: '- [x] First\n- [x] Second', parts: EVERY }), c, { ...x, kind: 'tab', group: 'asks' })
+  assert.equal(el.$('.fo-toggle .fo-n').text(), 'Parts 1 of 5')
+  assert.deepEqual([el.$$('.fo-part').length, asked.length], [0, 0])
+})
+
+test('both languages word every state of a part', () => {
+  for (const lang of ['en', 'de']) {
+    const o = text.TABLES[lang].flow.outcome
+    for (const id of ['open', 'building', 'checking', 'decision', 'done']) assert.ok(o.part[id], `${lang} ${id}`)
+    for (const say of [o.parts, o.waitsYou, o.partsUnread, o.waitsFor('x'), o.partsBroken('x'), o.partsOver(1, 0), o.partsOver(0, 1), o.partsOver(2, 1)]) assert.ok(say, lang)
+  }
+  assert.notEqual(text.TABLES.de.flow.outcome.waitsYou, en.waitsYou)
+})
+
+test('the demo has one task with every state of a part once, its question to the person in the inbox, in both languages', async () => {
+  const said = {}
+  for (const lang of ['en', 'de']) {
+    const tr = mock.createMockTransport({ lang, latency: 0 })
+    const { data } = await tr.get('/api/task?slug=demo-task')
+    said[lang] = data.parts.list.map(p => p.what)
+    assert.deepEqual(data.parts.list.map(p => p.state).sort(), ['building', 'checking', 'decision', 'done', 'dropped', 'open'])
+    assert.deepEqual([data.parts.done, data.parts.total], [1, 5])
+    assert.equal(logic.partsAsk(data).length, 1)
+    const answers = {}
+    for (const { ref } of logic.partPulls(data.parts)) answers[ref] = (await tr.get(`/api/github?ref=${encodeURIComponent(ref)}`)).data
+    const g = logic.partsGlance(data.parts, answers)
+    assert.deepEqual([g.rows.map(p => p.state), g.over.length, g.dropped, g.done], [['decision', 'checking', 'building', 'open'], 1, 1, 1])
+    assert.equal((await tr.get('/api/task?slug=docs-refresh')).data.parts, null)
+  }
+  assert.ok(said.en.every((what, i) => what !== said.de[i]), 'the demo speaks both')
 })

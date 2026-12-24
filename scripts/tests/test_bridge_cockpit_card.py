@@ -412,6 +412,66 @@ def test_task_detail_attaches_a_card_read_from_its_status_md(tmp_path):
     assert d["front"]["next"] == "Ask the customer"          # the old fields stay as they were
 
 
+# ---------------------------------------------------------------- the parts of a task (lib/parts.py)
+
+PARTS = """parts:
+  - {id: format, state: done, what: "The export knows the new fields", pr: "acme/app#7", checked: "ran the export"}
+  - {id: page, state: open, what: "The page shows them", needs: ["format"]}
+  - {id: old, state: dropped, what: "The old page keeps working"}
+"""
+
+
+def with_parts(tmp_path, block: str) -> dict | None:
+    root = bridge(tmp_path)
+    path = root / "work" / "tasks" / "invoices" / "STATUS.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("---\n", "---\n" + block, 1), encoding="utf-8")
+    d = details.task_detail(root, "invoices", [])
+    json.dumps(d)                       # what the server sends: a date or a set in it would end the request
+    return d["parts"]
+
+
+def test_a_task_without_parts_says_none(tmp_path):
+    assert details.task_detail(bridge(tmp_path / "a"), "invoices", [])["parts"] is None
+    assert with_parts(tmp_path / "b", "parts:\n") is None
+    assert with_parts(tmp_path / "c", "parts: []\n") is None
+
+
+def test_the_parts_go_out_as_they_stand_with_what_can_start(tmp_path):
+    out = with_parts(tmp_path, PARTS)
+    assert [(p["id"], p["state"]) for p in out["list"]] == [("format", "done"), ("page", "open"), ("old", "dropped")]
+    assert out["list"][1] == {"id": "page", "state": "open", "what": "The page shows them", "needs": ["format"]}
+    # the address of its pull request comes from here: a served page file holds none
+    assert out["list"][0]["url"] == "https://github.com/acme/app/pull/7"
+    assert {k: v for k, v in out.items() if k != "list"} == {"done": 1, "total": 2, "can_start": ["page"], "waits_for_you": [],
+                                                             "problem": None}
+
+
+@pytest.mark.parametrize("block,says", [
+    ("parts: soon\n", "not a list"),
+    ("parts: 0\n", "not a list"),
+    ("parts: {a: b}\n", "not a list"),
+    ("parts:\n  - just a line\n", "not a list"),
+    ("parts:\n  - {id: a, state: nearly, what: x}\n  - {id: B, state: open, what: y}\n", "a: state 'nearly' is none of"),
+    ("parts:\n  - {id: a, state: open, what: x, needs: [{b: c}]}\n", "no text"),
+    ("parts:\n  - {id: a, state: building, what: x, branch: [b]}\n", "no text"),
+    ("parts:\n  - &p {id: a, state: open, what: x, needs: [*p]}\n", "no text"),
+    ("parts:\n  - {id: a, state: open, what: Page: it shows, needs: []}\n", "not valid YAML"),
+    ("parts:\n  - {id: a, state: open, what: \"half\n", "not valid YAML"),
+    ("parts:\n  - {id: a, state: done, what: x, result: r.md, checked: 2026-02-30}\n", "not valid YAML"),
+], ids=["text", "zero", "mapping", "lines", "state", "needs", "branch", "circle", "colon", "quote", "day"])
+def test_a_list_written_by_hand_that_does_not_hold_is_a_sentence_and_nothing_breaks(tmp_path, block, says):
+    out = with_parts(tmp_path, block)
+    assert says in out["problem"] and "\n" not in out["problem"] and len(out["problem"]) <= 300
+    assert out["list"] == [] and (out["done"], out["total"], out["can_start"], out["waits_for_you"]) == (0, 0, [], [])
+
+
+def test_what_yaml_reads_as_a_number_or_a_day_goes_out_as_text(tmp_path):
+    out = with_parts(tmp_path, "parts:\n  - {id: 1, state: done, what: x, result: 2026-10-08, checked: 2026-10-09}\n"
+                               "  - {id: b, state: open, what: y, needs: ['1']}\n")
+    assert out["problem"] is None and out["can_start"] == ["b"]
+    assert out["list"][0] == {"id": "1", "state": "done", "what": "x", "result": "2026-10-08", "checked": "2026-10-09"}
+
+
 def test_a_closed_task_detail_reads_as_done(tmp_path):
     c = details.task_detail(bridge(tmp_path), "old-task", [])["card"]
     assert c["kind"] == "done_task" and c["state"]["word"] == "done" and c["links"][0]["closed"] is True
