@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import re
 import threading
@@ -51,6 +52,7 @@ LOG_ROWS = 15
 DETAIL_MAX = 8000
 EVENTS_MAX = 50
 RELATED_MAX = 20
+INBOX_MAX = 20
 FRONT_KEYS = ("type", "status", "priority", "created", "last_updated", "headline", "origin", "blocked_by", "next")
 ACTIVE = ("open", "approved", "waiting")
 FILE_SUFFIXES = (".md", ".yaml", ".yml")
@@ -63,17 +65,24 @@ _FILE_PART = r"(?!\.)[^/\\\x00-\x1f\x7f]+"
 FILE_RE = re.compile(rf"^{_FILE_PART}(?:/{_FILE_PART}){{0,{FILE_DEPTH - 1}}}\Z")
 
 
+def _clean(text: str) -> str:
+    """Half a character ("\\ud800" in a YAML text) cannot be sent, a question mark can"""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def _scalar(value):
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, str) or (isinstance(value, float) and not math.isfinite(value)):     # JSON has no .nan
+        return _clean(str(value))
+    if value is None or isinstance(value, (int, float, bool)):
         return value
-    return str(value)
+    return _clean(str(value))
 
 
 def _text(value):
     """A front matter value as the card reads it: a date as its ISO text, a text as it is, anything else None"""
     if isinstance(value, (dt.date, dt.datetime)):
         return value.isoformat()
-    return value if isinstance(value, (str, int, float)) and not isinstance(value, bool) else None
+    return _scalar(value) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else None
 
 
 def _heading(body: str) -> str | None:
@@ -96,7 +105,7 @@ def _plain(value, depth: int = 0):
     if depth > 4:
         return None
     if isinstance(value, dict):
-        return {str(k): _plain(v, depth + 1) for k, v in list(value.items())[:20]}
+        return {_clean(str(k)): _plain(v, depth + 1) for k, v in list(value.items())[:20]}
     if isinstance(value, list):
         return [_plain(v, depth + 1) for v in value[:20]]
     return _scalar(value)
@@ -118,10 +127,16 @@ def split_front(text: str) -> tuple[dict, str]:
         if lines[i].strip() == "---":
             try:
                 front = yaml.safe_load("".join(lines[start + 1:i]))
-            except (yaml.YAMLError, ValueError):     # ValueError: a day that does not exist, 2026-02-30
+            except Exception:     # whatever the loader raises: a day that is none, `!!bool maybe`, a text nested too deep
                 front = None
             return (front if isinstance(front, dict) else {}), "".join(lines[i + 1:])
     return {}, text
+
+
+def _head(text: str, body: str) -> str:
+    """The text before the body; all of it where a frontmatter is opened and never closed"""
+    first = next((line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")), "")
+    return text[:len(text) - len(body)] or (text if first.strip() == "---" else "")
 
 
 def parts_of(front: dict, head: str) -> dict | None:
@@ -129,24 +144,28 @@ def parts_of(front: dict, head: str) -> dict | None:
     problem}. A list that does not hold is empty and `problem` its first fault, whatever a person wrote there; `head`
     is the text before the body, where a frontmatter YAML cannot read still shows that parts were meant."""
     raw = front.get("parts")
-    if raw is None and not front and re.search(r"^parts\s*:", head, re.M):
-        wrong = ["the frontmatter is not valid YAML, often a colon in a text without quotes"]
+    if raw is None and not front and re.search(r"^\{?\s*([\"']?)parts\1\s*:", head, re.M):
+        wrong = ["the frontmatter cannot be read, often a colon in a text without quotes"]
     elif raw is None or raw == []:
         return None
     else:
-        try:
-            wrong = pt.problems(raw)
-        except TypeError:                 # a list or a mapping where an id or a branch belongs
-            wrong = ["parts: a field holds something that is no text"]
+        wrong = pt.problems(raw)
     if wrong:
-        return {"list": [], "done": 0, "total": 0, "can_start": [], "waits_for_you": [], "problem": wrong[0][:300]}
-    # as text, since YAML reads a bare 1 as a number and 2026-10-08 as a day; the address of a pull request is made
-    # here, as every address is (model.github_url): a served page file holds none
-    parts = [{k: [str(n) for n in v] if k == "needs" else str(v) for k, v in p.items() if v is not None} for p in raw]
+        return {"list": [], "done": 0, "total": 0, "can_start": [], "waits_for_you": [], "problem": _clean(wrong[0])[:300]}
+    # the address of a pull request is made here, as every address is (model.github_url): a served page file holds none
+    parts = [{k: v for k, v in p.items() if v is not None} for p in raw]
     for p in parts:
         if p.get("pr"):
             p["url"] = "https://github.com/{}/pull/{}".format(*p["pr"].split("#"))
     return {"list": parts, **pt.overview(parts), "problem": None}
+
+
+def _first_asks(items: list[dict]) -> list[dict]:
+    """At most INBOX_MAX, in their order; what asks the person is never cut"""
+    asks = [i for i in items if i["state"] == "open" and i["kind"] in ("decision", "question")]
+    room = max(0, INBOX_MAX - len(asks))
+    keep = {i["id"] for i in [*asks, *[i for i in items if i not in asks][:room]]}
+    return [i for i in items if i["id"] in keep]
 
 
 def sections_of(body: str) -> list[dict]:
@@ -269,7 +288,7 @@ def task_detail(root: Path, slug: str, listing: list | None = None, folder: str 
         return None
     kind, path = found
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return None
     front, body = split_front(text)
@@ -297,17 +316,17 @@ def task_detail(root: Path, slug: str, listing: list | None = None, folder: str 
               # the brief block as a mapping, never flattened through _scalar (card_fields.py names its shape)
               "brief": _plain(front["brief"]) if isinstance(front.get("brief"), dict) else None,
               # the paths STATUS.md names as related, as written: the files view lists them as references
-              "related": [str(x)[:300] for x in related if isinstance(x, (str, int, float))][:RELATED_MAX],
+              "related": [_clean(str(x))[:300] for x in related if isinstance(x, (str, int, float))][:RELATED_MAX],
               "log": log_rows(root, slug),
               "files": folder_files(path.parent),
-              "parts": parts_of(front, text[:len(text) - len(body)]),
-              "inbox": [{"id": e.get("id"), "summary": _scalar(e.get("summary")), "state": e.get("state"),
+              "parts": parts_of(front, _head(text, body)),
+              "inbox": _first_asks([{"id": e.get("id"), "summary": _scalar(e.get("summary")), "state": e.get("state"),
                          "urgency": _scalar(e.get("urgency")), "gate": _scalar(e.get("gate")),
                          "from": _scalar(e.get("from")), "kind": _scalar(e.get("kind")),
                          "origin": og.classify_row({"inbox_id": e.get("id"), "inbox_key": _scalar(e.get("key")),
                                                     "origin_raw": _scalar(e.get("from")), "sources": ["inbox"]}, known)}
                         for e in listing or [] if isinstance(e, dict) and e.get("task") == slug
-                        and e.get("state") in ACTIVE and isinstance(e.get("id"), str) and INBOX_ID_RE.match(e["id"])][:20]}
+                        and e.get("state") in ACTIVE and isinstance(e.get("id"), str) and INBOX_ID_RE.match(e["id"])])}
     # the one card of the task (card.py), read before any section is dropped for size
     result["card"] = cd.card_of({**result, "facts": facts}, _with_work(ctx, known))
     # what the card cannot hold of the describe view: stale, a proposal, a run going on (card.describe_state)

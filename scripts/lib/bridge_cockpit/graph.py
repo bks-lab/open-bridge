@@ -85,7 +85,7 @@ def _front(text: str):
         return None
     try:
         return yaml.safe_load(m.group(1))
-    except yaml.YAMLError:
+    except Exception:     # whatever the loader raises on a broken frontmatter
         return None
 
 

@@ -10,8 +10,8 @@
 // each with where it stands, and above them what waits for the person. GitHub beats the list there too.
 // The rules are logic.js hasOutcome, stepsGlance, outcomesOf, pullStand, partsGlance and partsAsk.
 
-import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { RESULTS_ASKED, activityWhen, hasOutcome, outcomesOf, partPulls, partsAsk, partsGlance, pullStand, short, stepsGlance, stepsOf } from '../logic.js'
+import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
+import { activityWhen, askedKeys, hasOutcome, outcomesOf, partPulls, partsAsk, partsGlance, pullStand, refKey, short, stepsGlance, stepsOf } from '../logic.js'
 import { T, language } from '../text.js'
 import { Icon, StateLine } from './parts.js'
 
@@ -21,24 +21,27 @@ const WAITS_MAX = 60
 /** Whether a detail is still on its way: nothing read yet, and no error either */
 const coming = entry => !entry || (entry.status === 'loading' && !entry.data)
 
-/** What GitHub says about each reference: {ref: data}, false where it did not answer, nothing while it is asked */
-function useStands(refs, c) {
+/** What GitHub says about each reference, by refKey: {key: data}, false where it did not answer, nothing while it is
+ *  asked. At most six for as long as the task is open, whatever its list becomes meanwhile: `had` holds their keys, and
+ *  what one answered stays */
+function useStands(c) {
   const [said, setSaid] = useState({})
-  const names = refs.map(r => r.ref).join(' ')
-  useEffect(() => {
-    let live = true
-    const ask = async () => {
-      for (const ref of names.split(' ').filter(r => r && !(r in said))) {
-        let res = null
-        try { res = await c.github?.(ref) } catch { /* unknown, like no answer */ }
-        if (!live) return
-        setSaid(x => ({ ...x, [ref]: res?.ok && res.data?.type ? res.data : false }))
-      }
+  const at = useRef({ had: new Set(), queue: [], busy: false, live: true }).current
+  useEffect(() => { at.live = true; return () => { at.live = false } }, [])
+  const ask = async refs => {
+    const keys = askedKeys(refs, at.had)
+    for (const { ref } of refs) if (keys.has(refKey(ref)) && !at.had.has(refKey(ref))) { at.had.add(refKey(ref)); at.queue.push(ref) }
+    if (at.busy) return
+    at.busy = true
+    while (at.live && at.queue.length) {
+      const ref = at.queue.shift()
+      let res = null
+      try { res = await c.github?.(ref) } catch { /* unknown, like no answer */ }
+      if (at.live) setSaid(x => ({ ...x, [refKey(ref)]: res?.ok && res.data?.type ? res.data : false }))
     }
-    ask()
-    return () => { live = false }
-  }, [names])
-  return said
+    at.busy = false
+  }
+  return { said, had: at.had, ask }
 }
 
 function Step({ st, next = false }) {
@@ -85,11 +88,12 @@ function Parts({ g }) {
   const f = T().flow.outcome
   if (g.problem) return html`<div class="fo-part fo-parts"><h3 class="label-caps">${f.parts}</h3><p class="fo-broken">${f.partsBroken(g.problem)}</p></div>`
   const list = parts => html`<ul class="fo-list">${parts.map(p => html`<${Part} key=${p.id} p=${p} />`)}</ul>`
-  const over = f.partsOver(g.over.length, g.dropped)
+  const over = f.partsOver(g.over.length - g.asking, g.dropped, g.asking)
   return html`<div class="fo-part fo-parts"><h3 class="label-caps">${f.parts} <span class="fo-n">${f.stepsOf(g.done, g.total)}</span></h3>
     ${g.rows.length ? list(g.rows) : null}
     ${g.over.length ? html`<details class="fo-fold"><summary>${over}</summary>${list(g.over)}</details>`
       : over ? html`<p class="muted small fo-foot">${over}</p>` : null}
+    ${g.unsure ? html`<p class="muted small fo-foot">${f.partsUnsure(g.unsure)}</p>` : null}
     <${AsOf} ds=${[...g.rows, ...g.over].filter(p => p.pr).map(p => p.d)} />
   </div>`
 }
@@ -131,20 +135,20 @@ function Results({ o, said, c }) {
   const f = T().flow.outcome
   // only GitHub tells an issue from a pull request behind a short reference: without its answer such a one stays out
   // and is counted as not checked
-  const pulls = o.refs.filter(r => (said[r.ref] ? said[r.ref].type === 'pr' : r.pull))
-    .sort((a, b) => pullStand(said[a.ref]).rank - pullStand(said[b.ref]).rank)
-  const asking = o.refs.some(r => said[r.ref] === undefined)
-  const more = o.more + o.refs.filter(r => said[r.ref] === false && !r.pull).length
+  const of = r => said[refKey(r.ref)]
+  const pulls = o.refs.filter(r => (of(r) ? of(r).type === 'pr' : r.pull)).sort((a, b) => pullStand(of(a)).rank - pullStand(of(b)).rank)
+  const asking = o.refs.some(r => of(r) === undefined)
+  const more = o.more + o.refs.filter(r => of(r) === false && !r.pull).length
   const n = pulls.length + o.docs.length + o.moreDocs
   if (!n && !asking && !more) return null
   return html`<div class="fo-part"><h3 class="label-caps">${f.results} ${n ? html`<span class="fo-n">${n}</span>` : null}</h3>
     <ul class="fo-list">
-      ${pulls.map(r => html`<${Pull} key=${r.ref} r=${r} d=${said[r.ref]} />`)}
+      ${pulls.map(r => html`<${Pull} key=${r.ref} r=${r} d=${of(r)} />`)}
       ${o.docs.map(d => html`<${File} key=${d.path} d=${d} c=${c} />`)}
     </ul>
     ${o.moreDocs ? html`<button type="button" class="btn-link fo-more" onClick=${() => { c.flowTab('activity'); c.flowFilter('docs') }}>${f.moreDocs(o.moreDocs)}</button>` : null}
     ${more ? html`<p class="muted small fo-foot">${f.moreRefs(more)}</p>` : null}
-    <${AsOf} ds=${asking ? [undefined] : pulls.map(r => said[r.ref])} />
+    <${AsOf} ds=${asking ? [undefined] : pulls.map(of)} />
   </div>`
 }
 
@@ -156,21 +160,24 @@ export function Outcome({ x, s, c }) {
   const file = on ? s.details?.task?.[x.file ?? row.task] : null
   const feed = on ? s.details?.activity?.[row.key] : null
   const detail = file?.data ?? null
-  const o = outcomesOf(feed?.data, detail)
+  const { said, had, ask } = useStands(c)
+  const o = outcomesOf(feed?.data, detail, had)
   // a point that asks: its question and the tabs come first, so the block is one line until it is opened
   const asks = on && x.group === 'asks'
   const [open, setOpen] = useState(false)
   const folded = asks && !open
   // chosen once both are read, the parts first: else a late answer would add to the six
-  const refs = [...partPulls(detail?.parts).slice(0, RESULTS_ASKED), ...o.refs]
-  const said = useStands(folded || coming(file) || coming(feed) ? NONE : refs, c)
+  const refs = [...partPulls(detail?.parts), ...o.refs]
+  const ready = !folded && !coming(file) && !coming(feed)
+  useEffect(() => { if (ready) ask(refs) }, [ready, refs.map(r => r.ref).join(' ')])
   if (!on) return null
   const f = T().flow.outcome
   const goal = (detail?.card ?? row.card)?.goal ?? null
-  const parts = partsGlance(detail?.parts, said)
+  const parts = partsGlance(detail?.parts, said, askedKeys(refs, had))
   const g = parts ? null : stepsGlance(stepsOf(detail))
   const asked = parts ? partsAsk(detail) : NONE
-  const count = parts?.problem ? f.partsUnread : parts ? `${f.parts} ${f.stepsOf(parts.done, parts.total)}` : g ? `${f.steps} ${f.stepsOf(g.done, g.total)}` : null
+  const more = parts ? parts.asking + parts.unsure : 0
+  const count = parts?.problem ? f.partsUnread : parts ? `${f.parts} ${f.stepsOf(parts.done, parts.total)}${folded && more ? `, ${f.partsMore(more)}` : ''}` : g ? `${f.steps} ${f.stepsOf(g.done, g.total)}` : null
   const some = o.refs.length || o.docs.length || o.more
   const results = some && !folded ? Results({ o, said, c }) : null
   if (!goal && !g && !parts && !(folded ? some : results)) return null

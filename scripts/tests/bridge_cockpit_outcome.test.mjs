@@ -8,7 +8,7 @@
 // said to be unknown, never green.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cockpitState, loadCockpit, mount, recorder, settle } from './cockpit_render.mjs'
+import { cockpitState, loadCockpit, mount, recorder, redraw, settle } from './cockpit_render.mjs'
 
 const { html, views, text, logic, mock } = await loadCockpit()
 const { Outcome } = views.outcome
@@ -274,7 +274,7 @@ test('waits for you: the open decisions and questions of the task, each a button
   const inbox = [item('one'), item('two', { kind: 'question' }), item('three', { kind: 'result' }), item('four', { state: 'waiting' }), item('five', { state: 'approved' })]
   const el = await show(page({ parts: EVERY, inbox }), c)
   const labels = el.$$('.fo-part h3').map(n => n.text())
-  assert.deepEqual(labels.slice(0, 3), ['Goal', `${en.waitsYou} 2`, 'Parts 1 of 5'])
+  assert.deepEqual(labels.slice(0, 3), ['Goal', `${en.waitsYou} 2`, 'Parts 0 of 5'])
   const buttons = el.$$('.fo-asks button')
   assert.deepEqual(buttons.map(b => b.text()), ['Summary of one', 'Summary of two'])
   buttons[1].click()
@@ -297,7 +297,7 @@ test('a list of parts that does not hold is one sentence, the rest of the block 
 test('on a point that asks the one line counts the parts, not the steps, and asks GitHub nothing', async () => {
   const { c, asked } = asking(merged)
   const el = await show(page({ steps: '- [x] First\n- [x] Second', parts: EVERY }), c, { ...x, kind: 'tab', group: 'asks' })
-  assert.equal(el.$('.fo-toggle .fo-n').text(), 'Parts 1 of 5')
+  assert.equal(el.$('.fo-toggle .fo-n').text(), 'Parts 0 of 5, 1 more done by the list')
   assert.deepEqual([el.$$('.fo-part').length, asked.length], [0, 0])
 })
 
@@ -305,7 +305,7 @@ test('both languages word every state of a part', () => {
   for (const lang of ['en', 'de']) {
     const o = text.TABLES[lang].flow.outcome
     for (const id of ['open', 'building', 'checking', 'decision', 'done']) assert.ok(o.part[id], `${lang} ${id}`)
-    for (const say of [o.parts, o.waitsYou, o.partsUnread, o.waitsFor('x'), o.partsBroken('x'), o.partsOver(1, 0), o.partsOver(0, 1), o.partsOver(2, 1)]) assert.ok(say, lang)
+    for (const say of [o.parts, o.waitsYou, o.partsUnread, o.waitsFor('x'), o.partsBroken('x'), o.partsOver(1, 0), o.partsOver(0, 1), o.partsOver(2, 1), o.partsOver(0, 0, 1), o.partsMore(2), o.partsUnsure(1)]) assert.ok(say, lang)
   }
   assert.notEqual(text.TABLES.de.flow.outcome.waitsYou, en.waitsYou)
 })
@@ -326,4 +326,62 @@ test('the demo has one task with every state of a part once, its question to the
     assert.equal((await tr.get('/api/task?slug=docs-refresh')).data.parts, null)
   }
   assert.ok(said.en.every((what, i) => what !== said.de[i]), 'the demo speaks both')
+})
+
+test('the count holds only what is confirmed: merged, or done without a pull request; the rest is said in one line', async () => {
+  const parts = partsOf({ id: 'a', state: 'done', pr: 'o/r#1' }, { id: 'b', state: 'done', pr: 'o/r#2' }, { id: 'c', state: 'done', result: 'c.md' }, { id: 'd', state: 'open' })
+  const none = await show(page({ parts }), asking(() => ({ ok: false })).c)
+  assert.equal(none.$('.fo-parts h3').text(), 'Parts 1 of 4')
+  assert.match(none.text(), new RegExp(en.partsUnsure(2)))
+  assert.equal(rowsOf(none).filter(([, w]) => w === en.stand.unknown).length, 2)
+  const all = await show(page({ parts }), asking(merged).c)
+  assert.equal(all.$('.fo-parts h3').text(), 'Parts 3 of 4')
+  assert.doesNotMatch(all.text(), /done by the list/)
+})
+
+test('while GitHub is asked a done part is neither done nor a failure', async () => {
+  const parts = partsOf({ id: 'a', state: 'done', pr: 'o/r#1' }, { id: 'c', state: 'done', result: 'c.md' })
+  const c = new Proxy(recorder(), { get: (o, p) => (p === 'github' ? () => new Promise(() => {}) : o[p]) })
+  const el = await show(page({ parts }), c)
+  assert.equal(el.$('.fo-parts h3').text(), 'Parts 1 of 2')
+  assert.equal(el.$('.fo-parts .fo-fold summary').text(), en.partsOver(1, 0, 1))
+  assert.match(el.text(), new RegExp(en.asking))
+  assert.doesNotMatch(el.text(), new RegExp(`${en.stand.unknown}|not confirmed`))
+})
+
+test('six requests for as long as the task is open: a change of the list asks no more and throws no answer away', async () => {
+  const list = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, state: 'done', pr: `o/r#${i + 1}` }))
+  const { c, asked } = asking(merged)
+  const at = state => html`<${Outcome} x=${x} s=${page({ parts: partsOf(...list.map((p, i) => (i >= 20 && i < 23 ? { ...p, state } : p))) })} c=${c} />`
+  const el = mount(at('done'))
+  for (let i = 0; i < 30; i++) await settle()
+  assert.equal(asked.length, 6)
+  assert.equal(el.$('.fo-parts h3').text(), 'Parts 6 of 30')
+  redraw(el, at('checking'))
+  for (let i = 0; i < 30; i++) await settle()
+  assert.equal(asked.length, 6, 'no more')
+  assert.equal(el.$('.fo-parts h3').text(), 'Parts 6 of 30', 'the six answers stand')
+})
+
+test('a list that changes while a request is on its way keeps its answer, and an answered result stays', async () => {
+  const waiting = []
+  const c = new Proxy(recorder(), { get: (o, p) => (p === 'github' ? ref => new Promise(res => waiting.push({ ref, go: () => res(merged(ref)) })) : o[p]) })
+  const rows = [2, 3, 4, 5, 6].map(n => pull(`o/r#${n}`))
+  const at = (...more) => html`<${Outcome} x=${x} s=${page({ rows, parts: partsOf({ id: 'a', state: 'done', pr: 'o/r#1' }, ...more) })} c=${c} />`
+  const el = mount(at())
+  await settle()
+  redraw(el, at({ id: 'b', state: 'checking', pr: 'o/r#9' }))
+  await settle()
+  for (let i = 0; i < 30; i++) { waiting.at(-1).go(); await settle() }
+  assert.deepEqual(waiting.map(w => w.ref), [1, 2, 3, 4, 5, 6].map(n => `o/r#${n}`))
+  assert.equal(el.$$('a.fo-title').length, 5)
+})
+
+test('one pull request in two spellings is one request, at the parts and under Results', async () => {
+  const { c, asked } = asking(merged)
+  const parts = partsOf({ id: 'a', state: 'done', pr: 'Acme/Open#71' }, { id: 'b', state: 'done', pr: 'acme/open#71' })
+  const el = await show(page({ parts, rows: [pull('o/r#1'), pull('O/R#1')] }), c)
+  assert.deepEqual(asked, ['Acme/Open#71', 'o/r#1'])
+  assert.equal(el.$('.fo-parts h3').text(), 'Parts 2 of 2')
+  assert.equal(el.$$('a.fo-title').length, 1)
 })

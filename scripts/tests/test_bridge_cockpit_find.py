@@ -670,7 +670,7 @@ def test_a_front_matter_handed_out_is_the_callers_own():
     assert wf.front_from(text) == {"status": "doing", "related": ["a", "b"]}
 
 
-@pytest.mark.parametrize("block", ["a: [1", "a: 2026-02-31", "- a\n- b", ""])
+@pytest.mark.parametrize("block", ["a: [1", "a: 2026-02-31", "a: !!bool maybe", "a: !!timestamp foo", "a: " + "[" * 3000, "- a\n- b", ""])
 def test_a_front_matter_that_is_none_leaves_the_record_its_slug(block):
     text = f"---\n{block}\n---\n"
     assert wf.front_from(text) == {}

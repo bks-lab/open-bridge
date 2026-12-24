@@ -837,7 +837,7 @@ def _frontmatter(text: str) -> dict:
     parts = re.split(r"^---\s*$", text, maxsplit=2, flags=re.M)
     try:
         data = yaml.safe_load(parts[1]) if len(parts) == 3 else {}
-    except yaml.YAMLError:
+    except Exception:     # whatever the loader raises on a broken frontmatter
         return {}
     return data if isinstance(data, dict) else {}
 

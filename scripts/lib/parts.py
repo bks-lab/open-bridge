@@ -16,7 +16,7 @@ import unicodedata
 STATES = ("open", "building", "checking", "decision", "done", "dropped")
 FIELDS = ("id", "what", "state", "needs", "repo", "branch", "pr", "result", "checked")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-PR_RE = re.compile(r"[\w.-]+/[\w.-]+#\d+")
+PR_RE = re.compile(r"(?!\.+/)[\w.-]+/(?!\.+#)[\w.-]+#\d+")     # a name of dots would lead the address elsewhere
 REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")     # on GitHub; any other repository goes by its folder name
 WORKING = ("building", "checking")
 
@@ -59,17 +59,19 @@ def problems(parts) -> list[str]:
             out.append(f"{i}: say what it delivers in one line of at most 140 characters (--what)")
         if p.get("state") not in STATES:
             out.append(f"{i}: state {p.get('state')!r} is none of {', '.join(STATES)}")
-        needs = p.get("needs", [])
-        if not isinstance(needs, list) or not all(isinstance(n, str) for n in needs):
+        needs = p.get("needs")            # written without a value: nothing, like every other field
+        if needs is not None and (not isinstance(needs, list) or not all(isinstance(n, str) for n in needs)):
             out.append(f"{i}: needs is a list of ids")
         for k in ("what", "repo", "branch", "pr", "result", "checked"):
             v = p.get(k)
             if v is not None and not isinstance(v, str):
                 out.append(f"{i}: {k} is a line of text")
-            elif v and any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in v):
+            elif v and any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in v):
                 out.append(f"{i}: {k} holds a line break or an invisible character")
         if p.get("pr") and not PR_RE.fullmatch(str(p["pr"])):
             out.append(f"{i}: pr {p['pr']!r} is not owner/repo#number")
+        if isinstance(p.get("repo"), str) and any(seg and not seg.strip(".") for seg in p["repo"].split("/")):
+            out.append(f"{i}: repo {p['repo']!r} names no repository")
     if out:
         return out
     for i, p in by_id.items():

@@ -1495,13 +1495,17 @@ A task that several agents build (the `parts:` of its STATUS.md,
 its **Parts** there instead of its steps, which stay under the tab **Steps**: "1 of 5",
 then one row per part with what it delivers and where it stands. What waits for you comes
 first, then what is being checked, being built and open; the done ones are folded to one
-line, which also counts the dropped ones. Small under a part stands its pull request as a
+line, which also counts the dropped ones. The count holds what is confirmed: a part whose
+pull request GitHub calls merged, or a done one without a pull request. What only the list
+calls done is said in one line below, "2 more done by the list, not confirmed by GitHub". Small under a part stands its pull request as a
 link, else what it waits for, else its branch or its file. **Waits for you** above them
 lists the open decisions and questions of the task from the inbox, a click opens the item.
 GitHub beats the list: a part whose pull request is merged or closed says so, whatever the
-list calls it, and one the list calls done counts as done only while GitHub does not say
-otherwise; without an answer it reads **state unknown**. The pull requests of the parts are
-asked first and count towards the six, and none of them stands under Results again. A list
+list calls it; one the list calls done reads **state unknown** without an answer. The pull
+requests of the parts are asked first and count towards the six. Those six hold for as long
+as the task stays open: when its list changes meanwhile, no more are asked and the answers
+stay. The pull request of a part does not stand under Results again, only that of a dropped
+part does where the activity or STATUS.md names it. A list
 that does not hold, a hand-written one for example, is one sentence that says what is wrong.
 On a point that asks, the one line counts the parts instead of the steps. The page only
 shows parts, `task.py part` changes them. Somebody a workspace shares the task with sees its

@@ -13,6 +13,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -452,24 +453,72 @@ def test_the_parts_go_out_as_they_stand_with_what_can_start(tmp_path):
     ("parts: {a: b}\n", "not a list"),
     ("parts:\n  - just a line\n", "not a list"),
     ("parts:\n  - {id: a, state: nearly, what: x}\n  - {id: B, state: open, what: y}\n", "a: state 'nearly' is none of"),
-    ("parts:\n  - {id: a, state: open, what: x, needs: [{b: c}]}\n", "no text"),
-    ("parts:\n  - {id: a, state: building, what: x, branch: [b]}\n", "no text"),
-    ("parts:\n  - &p {id: a, state: open, what: x, needs: [*p]}\n", "no text"),
-    ("parts:\n  - {id: a, state: open, what: Page: it shows, needs: []}\n", "not valid YAML"),
-    ("parts:\n  - {id: a, state: open, what: \"half\n", "not valid YAML"),
-    ("parts:\n  - {id: a, state: done, what: x, result: r.md, checked: 2026-02-30}\n", "not valid YAML"),
-], ids=["text", "zero", "mapping", "lines", "state", "needs", "branch", "circle", "colon", "quote", "day"])
+    ("parts:\n  - {id: a, state: open, what: x, needs: [{b: c}]}\n", "a: needs is a list"),
+    ("parts:\n  - {id: a, state: building, what: x, branch: [b]}\n", "a: branch is a line of text"),
+    ("parts:\n  - &p {id: a, state: open, what: x, needs: [*p]}\n", "a: needs is a list"),
+    ("parts:\n  - {id: a, state: open, what: Page: it shows, needs: []}\n", "cannot be read"),
+    ("parts:\n  - {id: a, state: open, what: \"half\n", "cannot be read"),
+    ("parts:\n  - {id: a, state: done, what: x, result: r.md, checked: 2026-02-30}\n", "cannot be read"),
+    ("parts:\n  - {id: a, state: open, what: x, pr: no}\n", "a: pr is a line of text"),
+    ("parts:\n  - {id: a, state: open, what: x, pr: 0}\n", "a: pr is a line of text"),
+    ("parts:\n  - {id: a, state: open, what: x, pr: []}\n", "a: pr is a line of text"),
+    ("parts:\n  - {id: a, state: open, what: x, pr: {}}\n", "a: pr is a line of text"),
+    ("parts:\n  - {id: a, state: done, what: x, result: merged, checked: no}\n", "a: checked is a line of text"),
+    ("parts:\n  - {id: a, state: open, what: x, pr: '../..#1'}\n", "is not owner/repo#number"),
+    ("parts:\n  - {id: 1, state: open, what: x}\n", "in quotes"),
+    ("parts:\n  - {id: a, state: open, what: !!bool maybe}\n", "cannot be read"),
+    ("parts:\n  - {id: a, state: open, what: !!timestamp foo}\n", "cannot be read"),
+    ("parts:\n  - {id: a, state: open, what: !!int ''}\n", "cannot be read"),
+    ('parts:\n  - {id: a, state: open, what: "half \\ud800"}\n', "invisible character"),
+    ('"parts":\n  - {id: a, state: open, what: Page: x}\n', "cannot be read"),
+    ("parts:\n" + "  - " + "[" * 3000 + "\n", "cannot be read"),
+], ids=["text", "zero", "mapping", "lines", "state", "needs", "branch", "circle", "colon", "quote", "day", "pr-no", "pr-0", "pr-list",
+        "pr-map", "checked-no", "dots", "number", "bool-tag", "time-tag", "int-tag", "surrogate", "quoted-key", "deep"])
 def test_a_list_written_by_hand_that_does_not_hold_is_a_sentence_and_nothing_breaks(tmp_path, block, says):
     out = with_parts(tmp_path, block)
     assert says in out["problem"] and "\n" not in out["problem"] and len(out["problem"]) <= 300
     assert out["list"] == [] and (out["done"], out["total"], out["can_start"], out["waits_for_you"]) == (0, 0, [], [])
 
 
-def test_what_yaml_reads_as_a_number_or_a_day_goes_out_as_text(tmp_path):
-    out = with_parts(tmp_path, "parts:\n  - {id: 1, state: done, what: x, result: 2026-10-08, checked: 2026-10-09}\n"
-                               "  - {id: b, state: open, what: y, needs: ['1']}\n")
-    assert out["problem"] is None and out["can_start"] == ["b"]
-    assert out["list"][0] == {"id": "1", "state": "done", "what": "x", "result": "2026-10-08", "checked": "2026-10-09"}
+@pytest.mark.parametrize("text,sent", [
+    ("---\nstatus: doing\nparts:\n  - {id: a, state: open, what: x}\n\n# Never closed\n", False),
+    ("\ufeff---\nparts:\n  - {id: a, state: open, what: x}\n---\n\n# With a mark in front\n", True),
+    ("---\nheadline: \"\\ud800\"\npriority: .nan\n---\n\n# No parts meant\n", None),
+])
+def test_a_file_that_is_half_a_status_md_still_opens(tmp_path, text, sent):
+    root = bridge(tmp_path)
+    path = root / "work" / "tasks" / "invoices" / "STATUS.md"
+    path.write_text(text, encoding="utf-8")
+    d = details.task_detail(root, "invoices", [])
+    json.dumps(d, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    assert d["parts"] is None if sent is None else (d["parts"]["problem"] is None) is sent
+
+
+@pytest.mark.parametrize("value", ["!!bool maybe", "!!timestamp foo", "2026-02-30", "[" * 3000])
+def test_no_reader_of_a_status_md_falls_over_what_yaml_raises(tmp_path, value):
+    import briefing
+    from lib.bridge_cockpit import graph, history, launch
+    text = f"---\nstatus: doing\nmodel: {value}\n---\n\n# X\n"
+    root = bridge(tmp_path)
+    (root / "work" / "tasks" / "invoices" / "STATUS.md").write_text(text, encoding="utf-8")
+    assert briefing._frontmatter(text) == {} and graph._front(text) is None
+    assert history._closed_item(root, "task:invoices")["title"] == "invoices"
+    assert launch.LaunchModel.own_pick(SimpleNamespace(app=SimpleNamespace(root=root)), {"task": "invoices"}, {}) is None
+
+
+def test_a_file_that_is_no_utf8_still_opens(tmp_path):
+    root = bridge(tmp_path)
+    (root / "work" / "tasks" / "invoices" / "STATUS.md").write_bytes("---\nheadline: Bestätigt\n---\n\n# X\n".encode("latin-1"))
+    assert details.task_detail(root, "invoices", [])["ok"]
+
+
+def test_what_asks_the_person_survives_the_cut_of_the_inbox(tmp_path):
+    item = lambda n, **over: {"id": f"20261024-{n:04d}-item", "task": "invoices", "state": "open", "kind": "finding", "summary": f"n{n}", **over}  # noqa: E731
+    listing = [item(n) for n in range(22)] + [item(30, kind="decision"), item(31, kind="question"), item(32, kind="decision", state="waiting")]
+    got = [i["summary"] for i in details.task_detail(bridge(tmp_path), "invoices", listing)["inbox"]]
+    assert len(got) == 20 and got[-2:] == ["n30", "n31"] and "n32" not in got
+    many = [item(n, kind="decision") for n in range(25)]
+    assert len(details.task_detail(bridge(tmp_path / "b"), "invoices", many)["inbox"]) == 25
 
 
 def test_a_closed_task_detail_reads_as_done(tmp_path):

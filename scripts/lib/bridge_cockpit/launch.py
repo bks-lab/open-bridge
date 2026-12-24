@@ -165,7 +165,7 @@ class LaunchModel:
         try:
             found = FRONTMATTER_RE.search(path.read_text(encoding="utf-8"))
             fm = yaml.safe_load(found.group(1)) if found else None
-        except (OSError, ValueError, yaml.YAMLError):     # an impossible date is a ValueError of the loader
+        except Exception:     # whatever the loader raises on a broken frontmatter
             return None
         model = fm.get("model") if isinstance(fm, dict) else None
         if model not in mr.MODELS:

@@ -322,7 +322,7 @@ def _parsed(block: str) -> dict:
     as title and as its stream's area, and the next request for the same hundreds of files"""
     try:
         front = yaml.load(block, Loader=_YAML_LOADER)  # noqa: S506 - a safe loader
-    except (yaml.YAMLError, ValueError):               # ValueError: a date that is none, such as 2026-02-31
+    except Exception:     # whatever the loader raises: 2026-02-31, `!!bool maybe`, a text nested too deep
         return {}
     return front if isinstance(front, dict) else {}
 
