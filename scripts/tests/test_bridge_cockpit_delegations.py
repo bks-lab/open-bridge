@@ -11,6 +11,7 @@ import itertools
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,9 @@ class Bridge:
     def __init__(self, world: World):
         self.world, self.app, self.root = world, world.app, world.root
         self.page = world.app.delegations
+        for thread in threading.enumerate():    # the world's first pass started one: it must not read into the test
+            if thread.name == "bridge-cockpit-delegations":
+                thread.join(30)
         self.page.start_thread = lambda run: run()
         self.pulls: dict = {}
         self.items: list | None = []
