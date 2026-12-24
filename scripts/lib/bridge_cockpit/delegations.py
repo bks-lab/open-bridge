@@ -18,6 +18,7 @@ contradict each other; the page only draws it. It reads and never writes: an ans
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
 import threading
@@ -34,11 +35,13 @@ PULL_FRESH_S = 600          # as long as briefing.py keeps an answer
 GIVE_UP = 3                 # calls in a row without an answer end a refresh
 ASK_TIMEOUT = 40
 INBOX_GAP_S = 60            # after an inbox that did not answer
+ANSWER_KEPT_S = 86400       # an answer the coordinator has not taken up reads as given for this long
 QUIET_S = 900               # nothing of a task moved for this long before "nobody is at work" is said
 DETAIL_MAX = 600
 COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
 ASKS = ("decision", "question")
+OWN_ENDS = ("check", "mute", "admission")       # who ended an item when nobody answered it (scripts/inbox.py)
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
 KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
 
@@ -90,9 +93,9 @@ def surely_idle(session: dict) -> bool:
 
 
 def nobody_there(own: list[dict], free: list[dict], moved_ms: float, now: float) -> bool:
-    """Whether it is certain that no session works on a task. `own`: its sessions, `free`: those that belong to no task,
-    any of which could be its coordinator; `moved_ms`: when something of the task or of one of them last moved"""
-    return all(surely_idle(x) for x in (*own, *free)) and now - moved_ms >= QUIET_S * 1000
+    """Whether it is certain that no session works on a task. `own`: its sessions; only without one could any of `free`,
+    those that belong to no task, be its coordinator. `moved_ms`: when something of the task or of one of them last moved"""
+    return all(surely_idle(x) for x in own or free) and now - moved_ms >= QUIET_S * 1000
 
 
 def tab_of(sessions: list[dict]) -> dict | None:
@@ -139,6 +142,28 @@ def held_of(item: dict) -> dict | None:
     return {"state": "waiting", "until": None} if item.get("state") == "waiting" else None
 
 
+def answer_of(root: Path, item: dict, now: float) -> str | None:
+    """What a question that asks nobody any more was told: `approved`, a yes nobody has taken up yet; `answered`, closed
+    or dropped within ANSWER_KEPT_S, by anybody but the inbox itself (a probe that held, a mute rule)"""
+    if item.get("state") == "approved":
+        return "approved"
+    if item.get("state") in ("open", "deferred", "waiting"):
+        return None
+    facts = details.inbox_facts(root, str(item.get("id"))) or {}
+    if not facts.get("ended") or facts.get("ended_by") in OWN_ENDS:
+        return None
+    try:
+        ended = dt.datetime.fromisoformat(str(facts.get("state_at"))).timestamp() * 1000
+    except ValueError:
+        return None
+    return "answered" if now - ended < ANSWER_KEPT_S * 1000 else None
+
+
+def saw_of(item: dict) -> str:
+    """The mark of an item's whole command: a yes carries the one of the command the page showed"""
+    return hashlib.sha256(json.dumps(item["action"]["argv"], default=str).encode("utf-8")).hexdigest()[:16]
+
+
 def command_of(item: dict) -> str | None:
     """The command a yes to this item runs, as the item's own card shows it (details.py action_display)"""
     argv = item["action"].get("argv") if isinstance(item.get("action"), dict) else None
@@ -151,7 +176,7 @@ def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[di
     exists (None: the inbox did not answer); `idle`: it is certain that no session works on the task"""
     def of(test: Callable[[dict], bool]) -> list[str]:
         return [p["id"] for p in parts if test(p)]
-    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"]) if asked is False else [],
+    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"] and not p["answer"]) if asked is False else [],
              "still_open": of(lambda p: p["state"] == "done" and p["github"] == "open"),
              "merged": of(lambda p: p["state"] not in ("done", "dropped") and p["github"] == "merged"),
              "closed": of(lambda p: p["state"] != "dropped" and p["github"] == "closed"),
@@ -160,9 +185,10 @@ def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[di
     return [{"kind": kind, "parts": ids, **({"red": [i for i in ids if i in red]} if kind == "no_question" else {})} for kind, ids in found.items() if ids]
 
 
-def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held: list[tuple[str | None, dict]], pulls: dict[str, dict], idle: bool, twin: bool = False) -> dict:
+def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held: list[tuple[str | None, dict]], pulls: dict[str, dict], idle: bool, twin: bool = False,
+            given: list[tuple[str | None, str]] | None = None) -> dict:
     """One project. `questions`: the open ones of this task, None when the inbox did not answer; `held`: (part, held_of)
-    of the others that exist; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
+    of the others that exist; `given`: (part, answer_of) of the answered ones, the newest last; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
     raw = task["parts"]["list"]
     by_id, place = {p["id"]: p for p in raw}, columns(raw)
     named: dict[str, list] = {i: [] for i in by_id}
@@ -171,19 +197,20 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
         for a in x["agents"]["running"]:
             word = AGENT_RE.match(a.get("description") or "")
             named.get(word[1].lower() if word else "", loose).append(a)
-    asks, off = {q["part"] for q in questions or []}, dict(held)
-    asked = None if questions is None or twin else any(i not in by_id for i in (*asks, *off))
+    asks, off, told = {q["part"] for q in questions or []}, dict(held), dict(given or [])
+    asked = None if questions is None or twin else any(i not in by_id for i in (*asks, *off, *told))
     parts = []
     for p in raw:
         i, pull = p["id"], pulls.get(p.get("pr") or "") or {}
         if p["state"] == "done" and pull.get("state") == "open" and pull["read"] < task["changed_ms"]:
             pull = {}               # read before the list was last written: it may have been merged since
         github, ci = pull.get("state"), pull.get("ci")
-        unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off
+        answer = told.get(i) if p["state"] == "decision" and i not in asks and i not in off else None
+        unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off and not answer
         hangs = github == "open" and ci == "failing" and (p["state"] in pt.WORKING or unasked)
         parts.append({**p, "needs": p.get("needs") or [], "after": [q["id"] for q in raw if i in (q.get("needs") or [])],
                       "waits_for": [n for n in p.get("needs") or [] if not pt.ground(by_id[n])], "column": place[i],
-                      "github": github, "ci": ci, "shown": "stuck" if hangs else p["state"], "asks": i in asks, "held": None if i in asks else off.get(i),
+                      "github": github, "ci": ci, "shown": "stuck" if hangs else "answered" if answer else p["state"], "answer": answer, "asks": i in asks, "held": None if i in asks else off.get(i),
                       "agents": named[i]})
     running = sum(x["agents"]["running_count"] for x in sessions)
     return {"key": task["key"], "slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
@@ -301,12 +328,12 @@ class Delegations:
     # ------------------------------------------------------------ what a yes does
 
     def yes_plan(self, item: dict) -> dict:
-        """What the yes to this inbox item does right now: {do: run, command}, its own action on the next pass;
+        """What the yes to this inbox item does right now: {do: run, command, saw}, its own action on the next pass;
         {do: start}, an agent; {do: approve, why}, only the yes, since a session or a tab works on the task already
         (`works`, every way the server knows) or no driver could start one (`no_driver`)"""
         command = command_of(item)
         if command:
-            return {"do": "run", "command": command}
+            return {"do": "run", "command": command, "saw": saw_of(item)}
         slug, iid = item.get("task"), item.get("id")
         works = (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
                  or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") == iid) for t in self.app.tabs.tab_list())
@@ -349,6 +376,7 @@ class Delegations:
         questions: list[dict] = []
         asks: dict[str, list] = {t["key"]: [] for t in tasks}
         held: dict[str, list] = {t["key"]: [] for t in tasks}
+        given: dict[str, list] = {t["key"]: [] for t in tasks}
         for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("kind") in ASKS and i.get("task") in of_slug),
                         key=lambda i: (i.get("urgency") != "now", str(i.get("created") or ""))):
             card, off = card_for(i), held_of(i)
@@ -359,6 +387,10 @@ class Delegations:
                 asks[card["key"]].append(q)
             elif off:
                 held[card["key"]].append((part_of(i), off))
+            elif any(p["state"] == "decision" and part_of(i) in (None, p["id"]) for p in card["parts"]["list"]):
+                told = answer_of(self.app.root, i, now)
+                if told:
+                    given[card["key"]].append((part_of(i), told))
         own: dict[str, list] = {t["key"]: [] for t in tasks}
         loose, free = [], []
         for x in self.app.sessions.state():
@@ -366,7 +398,8 @@ class Delegations:
             if slug in of_slug:
                 own[of_slug[slug][0]["key"]].append(x)
             elif not slug:
-                free.append(x)
+                if not (x.get("tab") or {}).get("is_control"):      # the control tab works on no project of its own
+                    free.append(x)
                 if x["agents"]["running_count"]:
                     loose.append({"id": x["id"], "name": x["name"], "project": x["project"], "tab": tab_of([x]), "running": x["agents"]["running_count"],
                                   "agents": x["agents"]["running"], "more_agents": x["agents"]["running_count"] - len(x["agents"]["running"])})
@@ -378,7 +411,7 @@ class Delegations:
                 self.moved[key] = now
             moved = max(t["changed_ms"], self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0 if mine else free_moved)
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
-                                 self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1))
+                                 self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
 
         def rank(card: dict) -> int:
             waits = card["asks"] or (items is None and any(p["state"] == "decision" for p in card["parts"]))
@@ -404,11 +437,15 @@ class Delegations:
         """After the model changed: an item was filed or answered, a STATUS.md written"""
         self.start_thread(self.changed)
 
-    def changed(self) -> None:
+    def on_answer(self) -> None:
+        """After an answer went in: the other pages hear of it now, not when what follows it (an agent's start) is over"""
+        self.start_thread(lambda: self.changed(True))
+
+    def changed(self, force: bool = False) -> None:
         try:
             if self.tasks() or self.told:
                 self.app.inbox_cache = (0.0, None)
-                self.update(inbox=True)
+                self.update(inbox=True, force=force)
         except Exception as exc:  # noqa: BLE001 - this page is an extra, never a reason for the collector to stop
             self.app.log_error(f"delegations: {exc!r}")
 

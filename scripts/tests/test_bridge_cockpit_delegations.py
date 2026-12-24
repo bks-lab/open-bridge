@@ -6,6 +6,7 @@ Neither GitHub nor a session of this machine is ever read.
 """
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import json
 import os
@@ -214,6 +215,39 @@ def test_a_question_put_off_or_waiting_exists(b):
     assert b.kinds() == []
 
 
+def ended(b, item, verb, ago_h, by="web"):
+    """The item as the inbox lists it once it ended, with the event that ended it"""
+    folder = b.root / "work" / "inbox" / item["id"]
+    (folder / "events").mkdir(parents=True, exist_ok=True)
+    (folder / "item.yaml").write_text("schema_version: 1\nkind: decision\nsummary: Merge the export?\n", encoding="utf-8")
+    when = dt.datetime.fromtimestamp(b.world.clock.now / 1000 - ago_h * 3600, dt.timezone.utc).isoformat(timespec="seconds")
+    (folder / "events" / f"1-{by}-{verb}.yaml").write_text(f"verb: {verb}\nby: {by}\nat: '{when}'\n", encoding="utf-8")
+    return {**item, "state": {"close": "done", "drop": "dropped"}[verb]}
+
+
+def test_an_answer_the_coordinator_has_not_taken_up_is_no_contradiction(b):
+    write_task(b.root, "export", [part("write", "decision")])
+    mine = question(key="delegate:export:write:merge")
+
+    def reads(*items):
+        b.items = list(items)
+        card = b.card()
+        return card["parts"][0]["answer"], card["parts"][0]["shown"], [c["kind"] for c in card["contradictions"]]
+    assert reads({**mine, "state": "approved"}) == ("approved", "answered", [])
+    assert b.page.state()["waiting"] == 0 and b.card()["asks"] == 0
+    assert reads(ended(b, mine, "drop", 23)) == ("answered", "answered", [])
+    assert reads(ended(b, mine, "close", 23)) == ("answered", "answered", [])
+    unsure = {**question(key=None), "state": "approved"}
+    assert reads(unsure) == (None, "decision", [])          # which part it means is not known: nothing is claimed
+    # an open question goes first, an older answer or one nobody gave does not count
+    assert reads({**question(2, key="delegate:export:write:ship")}, {**mine, "state": "approved"}) == (None, "decision", [])
+    b.world.clock.now += 2 * 3_600_000
+    assert b.card()["parts"][0]["answer"] is None
+    b.items = [{**mine, "state": "dropped"}]
+    assert b.kinds() == ["no_question"]
+    assert reads(ended(b, question(3, key="delegate:export:write:auto"), "close", 1, by="check")) == (None, "decision", ["no_question"])
+
+
 def test_an_inbox_that_did_not_answer_is_no_contradiction(b):
     write_task(b.root, "export", [part("write", "decision")])
     b.items = None
@@ -248,6 +282,19 @@ def test_nobody_at_work_is_said_only_when_it_is_certain(b):
             b.page.moved.clear()
             b.sessions(session(3 if task else 4, task, **kind))
             assert b.kinds() == [], (kind, task)
+
+
+def test_a_task_with_a_session_of_its_own_asks_no_other_one(b):
+    write_task(b.root, "export", [part("a", "building")])
+    b.sessions(session(1, "export", status="idle"), session(2, None))
+    assert b.kinds() == ["nobody"]                          # its own rests: whoever else works does not work here
+    b.sessions(session(2, None))
+    assert b.kinds() == []                                  # without one of its own it could be this one
+    control = session(3, None)
+    control["tab"]["is_control"] = True
+    b.app.sessions.moved = {SID.format(3): b.world.clock.now}
+    b.sessions(control)
+    assert b.kinds() == ["nobody"]
 
 
 def test_an_agent_that_is_silent_for_a_while_is_not_gone(b):
@@ -412,7 +459,7 @@ def test_what_the_yes_does_is_worked_out_for_every_question(b):
     b.app.open_slugs = lambda: {"export"}
     assert yes() == {"do": "approve", "why": "works"}     # seen working on it
     b.items = [question(action={"argv": ["python3", "scripts/merge.py", "--pr", "7"]})]
-    assert yes() == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}
+    assert {k: yes()[k] for k in ("do", "command")} == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}
     for other in ({"kind": "question"}, {"gate": "only-you"}):
         b.items = [question(**other)]
         assert yes() is None
@@ -434,7 +481,8 @@ def asked(b):
     b.world.runner.handlers["inbox.approve"] = approve
     b.starts = []
     b.app.actions.launch = lambda ctx, rows, *a, **k: b.starts.append([r["key"] for r in rows]) or "started"
-    b.yes = lambda said: b.world.act("do_it", keys=[f"inbox:{iid}"], yes=True, was="open", said=said)
+    b.yes = lambda said, **more: b.world.act("do_it", keys=[f"inbox:{iid}"], yes=True, was="open", said=said, **more)
+    b.no = lambda **more: b.world.act("settle", keys=[f"inbox:{iid}"], outcome="not_doing", was="open", **more)
     drives(b, "launch")
     b.view()
     return b
@@ -468,8 +516,57 @@ def test_a_command_the_page_did_not_show_is_not_approved(asked):
     asked.items = [{**asked.items[0], "action": {"argv": ["python3", "x.py"]}}]
     with pytest.raises(Exception) as refused:
         asked.yes("approve")
-    assert refused.value.code == "point_moved" and asked.world.runner.of("inbox.approve") == []
-    assert asked.yes("run")["yes_did"] == "run" and asked.starts == []
+    assert refused.value.code == "command_moved" and asked.world.runner.of("inbox.approve") == []
+
+
+def test_a_yes_to_a_command_carries_the_one_that_was_shown(asked):
+    shown = lambda: asked.view()["questions"][0]["yes"]        # noqa: E731
+    asked.items = [{**asked.items[0], "action": {"argv": ["python3", "x.py"]}}]
+    saw = shown()["saw"]
+    asked.items = [{**asked.items[0], "action": {"argv": ["python3", "y.py"]}}]
+    for stale in ({"saw": saw}, {}):
+        with pytest.raises(Exception) as refused:
+            asked.yes("run", **stale)
+        assert refused.value.code == "command_moved" and asked.world.runner.of("inbox.approve") == []
+    assert shown()["command"] == "python3 y.py"
+    assert asked.yes("run", saw=shown()["saw"])["yes_did"] == "run" and asked.starts == []
+
+
+def test_a_start_that_fails_is_an_answer_with_its_reason_and_its_undo(asked):
+    del asked.app.actions.launch                               # the real one, with a driver that cannot
+    asked.world.runner.handlers["workplace.launch"] = lambda argv: RunResult(False, 1, "", "ERROR the terminal does not answer", 1)
+    res = asked.yes("start")
+    assert res["ok"] is False and res["yes_did"] == "failed" and res["yes_failed"] == "the terminal does not answer"
+    assert [u["undo"]["verb"] for u in res["undo"]] == ["inbox_reopen"]
+
+
+def test_while_the_agent_starts_the_others_know_the_answer_and_cannot_overrun_it(asked):
+    seen = []
+
+    def launch(ctx, rows, *a, **k):
+        with ctx.unlocked():                                   # as the real one runs the driver
+            asked.starts.append(1)
+            seen.append((asked.page.state()["waiting"], [e for e in asked.events if e[0] == "delegations"][-1][1]["waiting"]))
+            for more in ({"text": "No"}, {}):
+                with pytest.raises(Exception) as refused:
+                    asked.no(unanswered=True, **more)
+                assert refused.value.code == "point_moved"
+        return "started"
+    asked.app.actions.launch = launch
+    assert asked.yes("start")["ok"] and seen == [(0, 0)]
+    assert asked.world.runner.of("inbox.drop") == []
+
+
+def test_only_the_page_that_asks_for_it_is_refused_on_an_approved_item(asked):
+    asked.items = [{**asked.items[0], "state": "approved"}]
+    asked.world.runner.handlers["inbox.drop"] = lambda argv: ok("")
+    assert asked.no()["ok"]                                    # every other caller ends an approved item as before
+    asked.items = [{**asked.items[0], "state": "open"}]
+    asked.view()
+    asked.items = None
+    with pytest.raises(Exception) as refused:
+        asked.no(unanswered=True)
+    assert refused.value.code == "inbox_silent"
 
 
 def test_said_needs_the_yes(asked):

@@ -86,6 +86,7 @@ PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "worker_ref": (WORKER_REF_RE, "not a job or machine name"),
     "relay_id": (RELAY_ID_RE, "not a relay id"),
     "ask_hash": (ASK_HASH_RE, "not a question hash"),
+    "command_mark": (ASK_HASH_RE, "not the mark of a command"),
     "organize_id": (og.ID_RE, "not a proposal id"),
     "describe_id": (dsc.PROPOSAL_RE, "not a proposal id"),
     "theme_id": (thm.THEME_ID_RE, "not a theme id"),

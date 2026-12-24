@@ -185,6 +185,7 @@ class LaunchSteps:
                     for own in [bool(e.get("own")) or target == "workspace"]}
         except ValueError:
             pass  # no JSON answer: stderr is already in report
+        ctx.start_report = m.short(report or "", 160)
         launched = [r for r in rows if r.get("task") in started or r.get("inbox_id") in started]
         # the return channel follows every start that ran (returns.py)
         if launched and getattr(app, "launches", None) is not None:
