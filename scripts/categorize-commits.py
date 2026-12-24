@@ -302,6 +302,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/inbox-approve.py",
     "scripts/inbox.py",
     "scripts/work-sync.py",
+    "scripts/lib/parts.py",   # the parts of a task that several agents build (task.py part, parts)
     "scripts/lib/inbox_verbs.py",   # the verbs that end an item, shared with the cockpit
     "scripts/lib/bridge_language.py",   # language.conversation / .artifacts, `auto`, the one chain every program walks
     "scripts/tests/test_bridge_language.py",
@@ -719,6 +720,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_sessions.py",      # Work through: the task a live session is seen working on
     "scripts/tests/test_bridge_cockpit_merge.py",         # Work through: Merge and its undo (flow_merge, task_unmerge)
     "scripts/tests/test_task_brief.py",
+    "scripts/tests/test_task_parts.py",
     "scripts/tests/test_card_fields.py",
     "scripts/tests/test_workplace_brief.py",
     "scripts/tests/test_workplace_drivers.py",            # workplace.py: drivers by name, the choice per machine, browser

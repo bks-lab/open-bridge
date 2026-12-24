@@ -17,6 +17,9 @@
     python3 scripts/task.py log [--] <context> <text>
     python3 scripts/task.py next <slug> [--] <text> | --clear [--json]
     python3 scripts/task.py brief <slug> --brief-json JSON [--basis HEX] [--edited] | --mark-edited [--json]
+    python3 scripts/task.py part <slug> <id> [--what TEXT] [--state STATE] [--needs a,b] [--repo R] [--branch B]
+        [--pr owner/repo#N] [--result PATH] [--checked TEXT] | --remove [--json]
+    python3 scripts/task.py parts <slug> [--live] [--json]
 
 Rewrites only the ``priority:`` line inside the YAML frontmatter of
 work/tasks/<slug>/STATUS.md or work/streams/<slug>/STATUS.md (the key is added
@@ -63,6 +66,13 @@ before the closing ``---`` when there is none), with ``basis`` (brief_basis of t
 and so is one whose ``--basis`` (the text it was written against) no longer matches the file. Every other byte
 stays, ``last_updated`` too: a brief is no activity on the task. ``--mark-edited`` only turns ``edited:``
 true in a block a person changed by hand (the cockpit's describe pass finds those), nothing else.
+
+``part`` adds or changes one part of a task that several agents build (skill ``delegate``): one line of the ``parts:``
+list in the frontmatter (lib/parts.py: id, what, state, needs, repo, branch, pr, result, checked); an empty value takes
+a field away. A list that would not hold is refused without writing: a part that starts before what it needs, two that
+work on one branch, a done part without a check or without anything to show. ``parts`` prints the list, what can start
+now and what waits for the person; ``--live`` asks GitHub for the pull requests, by number or by branch, and says where the list and
+GitHub differ. It never corrects the list itself.
 
 ``log`` writes one row into today's block of work/log.md, for a decision on a row that has no task or
 inbox item of its own (a GitHub issue, a deadline): the cockpit keeps the person's sentence there.
@@ -113,6 +123,11 @@ if str(ROOT / "scripts") not in sys.path:
 from lib import ai_services as ai
 from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
+from lib.parts import STATES as PART_STATES
+from lib.parts import block as parts_block
+from lib.parts import live_notes, overview, shaky, unmet
+from lib.parts import problems as part_problems
+from lib.parts import render as render_parts
 PRIORITIES = ("P0", "P1", "P2", "P3")      # work/templates/_schema.status.yaml: priority.enum
 
 
@@ -695,6 +710,147 @@ def write_brief(root: Path, slug: str, brief: dict, *, basis: str | None = None,
     new = render(clean)
     _replace_file(path, new)
     return {"slug": slug, "basis": clean["basis"], "brief": clean}
+
+
+def _parts_span(lines: list, start: int, end: int) -> tuple | None:
+    """(first, past) of the parts block in the frontmatter, also as a person writes it, its dashes not indented"""
+    first = next((i for i in range(start + 1, end) if re.match(r"parts\s*:", lines[i])), None)
+    if first is None:
+        return None
+    past = i = first + 1
+    while i < end and (lines[i][:1] in (" ", "\t") or lines[i].startswith("-") and not lines[i].startswith("---") or not lines[i].strip()):
+        i += 1
+        if lines[i - 1].strip():
+            past = i
+    return first, past
+
+
+def _strict_front(text: str) -> dict:
+    """The frontmatter, or a refusal: one that cannot be read must never look like one without parts"""
+    lines = text.splitlines(keepends=True)
+    start, end = _front_bounds(lines)
+    try:
+        front = yaml_load("".join(lines[start + 1:end]))
+    except Exception as exc:  # noqa: BLE001 - whatever YAML makes of it, the list is not known
+        raise ValueError(f"the frontmatter of STATUS.md cannot be read: {' '.join(str(exc).split())[:200]}") from None
+    if not isinstance(front, dict):
+        raise ValueError("the frontmatter of STATUS.md cannot be read: no mapping")
+    return front
+
+
+def _parts_in(front: dict):
+    """`parts:` as written, [] where there is none; anything else that is no list stays what it is and is refused"""
+    return [] if front.get("parts") is None else front["parts"]
+
+
+def read_parts(root: Path, slug: str) -> list:
+    """The parts of an open task as they stand, unchecked; [] without any"""
+    return _parts_in(_strict_front(find_status(root, slug).read_bytes().decode("utf-8")))
+
+
+@contextlib.contextmanager
+def _one_writer(folder: Path):
+    """One writer of a task's parts at a time (POSIX; elsewhere there is no lock, as in workspace_registry.py)"""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def set_part(root: Path, slug: str, part_id: str, changes: dict | None, *, today: str | None = None) -> list:
+    """Add or change one part (`changes`: field to value, an empty one goes), or take it out (None); see the module doc"""
+    path = find_status(root, slug)
+    with _one_writer(path.parent):
+        return _set_part(root, path, part_id, changes, today or dt.date.today().isoformat())
+
+
+def _has_comment(block: str) -> bool:
+    """Whether a piece of YAML that parses holds a comment: a # outside everything it reads as a token"""
+    import yaml
+    at, between = 0, []
+    for token in yaml.scan(block):
+        between.append(block[at:token.start_mark.index])
+        at = max(at, token.end_mark.index)
+    return "#" in "".join(between) + block[at:]
+
+
+def _set_part(root: Path, path: Path, part_id: str, changes: dict | None, today: str) -> list:
+    old = path.read_bytes().decode("utf-8")
+    front = _strict_front(old)
+    parts = _parts_in(front)
+    if not isinstance(parts, list) or not all(isinstance(p, dict) for p in parts):
+        raise ValueError("parts: not a list of parts")
+    was = next((p for p in parts if p.get("id") == part_id), None)
+    if changes is None:
+        if was is None:
+            raise ValueError(f"no part {part_id}")
+        parts = [p for p in parts if p is not was]
+    else:
+        changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
+        new = {k: v for k, v in {"id": part_id, "state": "open", **(was or {}), **changes}.items() if v}
+        if changes.get("state") in ("open", "building"):
+            new.pop("checked", None)            # what is built again has not been checked
+        parts = [new if p is was else p for p in parts] if was else [*parts, new]
+        file = new.get("result") or ""
+        # a name with an ending is a file and has to be there; anything else says in words where it landed
+        if new.get("state") == "done" and not new.get("pr") and (re.fullmatch(r"(?!\w+://)\S+\.[A-Za-z]{1,5}|[./\\]+", file)) \
+                and not any((base / file).is_file() for base in (path.parent, root)):
+            raise ValueError(f"{part_id}: no file {file} in the task's folder or the repository")
+    if errors := part_problems(parts):
+        raise ValueError("; ".join(errors))
+    if changes and {"state", "needs", "checked"} & set(changes) and (wait := unmet(parts, part_id)):
+        raise ValueError(f"{part_id}: needs {', '.join(wait)} first, checked")
+    lines = set_fields(old, [("last_updated", today, None)]).splitlines(keepends=True)
+    start, end = _front_bounds(lines)
+    first, past = _parts_span(lines, start, end) or (end, end)
+    if _has_comment("".join(lines[first:past])):
+        raise ValueError("a comment stands in the parts list and would be lost: move it into the text below first")
+    nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    text = "".join(lines[:first]) + parts_block(parts, nl) + "".join(lines[past:])
+    # read back before it is written: the list as meant, every other field as it was
+    rest = lambda f: {k: v for k, v in f.items() if k not in ("parts", "last_updated")}  # noqa: E731
+    try:
+        back = _strict_front(text)
+    except ValueError:
+        back = {}
+    if (back.get("parts") or []) != parts or rest(back) != rest(front):
+        raise ValueError("the parts list is written in a shape this command cannot change: write it as one line per part, "
+                         "`  - {id: \"a\", what: \"...\", state: open}`")
+    _replace_file(path, text)
+    return parts
+
+
+def _heads(part: dict, run) -> list | None:
+    """The pull requests GitHub has for a part's branch, the newest first; None without an answer"""
+    done = run(["gh", "pr", "list", "--repo", part["repo"], "--head", part["branch"], "--state", "all", "--json", "number,state"],
+               timeout=20)
+    try:
+        found = json.loads(done.stdout) if done.returncode == 0 else None
+    except ValueError:
+        return None
+    return found if isinstance(found, list) else None
+
+
+def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
+    """The parts of a task, what can start, what waits for the person and, with `live`, where GitHub says otherwise"""
+    parts = read_parts(root, slug)
+    if errors := part_problems(parts):
+        raise ValueError("; ".join(errors))
+    notes = []
+    if live:
+        refs = [(r, int(n)) for r, n in (p["pr"].split("#") for p in parts if p.get("pr"))]
+        ask = run or default_run
+        heads = {p["id"]: _heads(p, ask) for p in parts if p.get("branch") and "/" in (p.get("repo") or "")
+                 and not p.get("pr") and p["state"] != "dropped"}
+        notes = live_notes(parts, resolve_refs(list(dict.fromkeys(refs)), ask), heads)
+    return {"slug": slug, "parts": parts, **overview(parts), "shaky": shaky(parts), "live": notes}
 
 
 def mark_brief_edited(root: Path, slug: str) -> dict:
@@ -2082,6 +2238,23 @@ def main(argv=None) -> int:
     br.add_argument("--mark-edited", dest="mark_edited", action="store_true",
                     help="only set edited: true in the block as it stands")
     br.add_argument("--json", action="store_true")
+    pa = sub.add_parser("part", help="add or change one part of a task that several agents build, or --remove it")
+    pa.add_argument("slug")
+    pa.add_argument("part")
+    pa.add_argument("--what", help="what it delivers, one line")
+    pa.add_argument("--state", choices=PART_STATES)
+    pa.add_argument("--needs", help="the parts it needs first, comma separated ('' for none)")
+    pa.add_argument("--repo", help="owner/repo, or the folder name of a repository that is not on GitHub")
+    pa.add_argument("--branch")
+    pa.add_argument("--pr", help="owner/repo#number")
+    pa.add_argument("--result", help="without a pull request: the file it made, or where it landed ('merged to main 179245b')")
+    pa.add_argument("--checked", help="what somebody other than its author ran or read, one line")
+    pa.add_argument("--remove", action="store_true")
+    pa.add_argument("--json", action="store_true")
+    ps = sub.add_parser("parts", help="the parts of a task: where each stands, what can start, what waits for the person")
+    ps.add_argument("slug")
+    ps.add_argument("--live", action="store_true", help="ask GitHub for the pull requests and say where the list differs")
+    ps.add_argument("--json", action="store_true")
     rv = sub.add_parser("review", help="recommend close/continue/waiting/stale/unclear per open task")
     rv.add_argument("slugs", nargs="*")
     rv.add_argument("--all", action="store_true", help="every task in doing or review (the default without slugs)")
@@ -2164,6 +2337,22 @@ def main(argv=None) -> int:
                     raise ValueError("brief: --brief-json is no JSON") from None
                 out = write_brief(root, args.slug, data, basis=args.basis, edited=args.edited, today=today)
             print(json.dumps(out, ensure_ascii=False) if args.json else f"{out['slug']}: brief written")
+            return 0
+        if args.cmd == "part":
+            given = {k: v for k in ("what", "state", "repo", "branch", "pr", "result", "checked")
+                     if (v := getattr(args, k)) is not None}
+            if args.needs is not None:
+                given["needs"] = [n.strip() for n in args.needs.split(",") if n.strip()]
+            if args.remove == bool(given):
+                raise ValueError("say what changes, or --remove, not both and not neither")
+            parts = set_part(root, args.slug, args.part, None if args.remove else given, today=today)
+            print(json.dumps({"slug": args.slug, "parts": parts}, ensure_ascii=False) if args.json else
+                  render_parts(parts) if parts else f"{args.slug}: no parts")
+            return 0
+        if args.cmd == "parts":
+            out = parts_state(root, args.slug, live=args.live)
+            print(json.dumps(out, ensure_ascii=False) if args.json else
+                  render_parts(out["parts"], out["live"]) if out["parts"] else f"{args.slug}: no parts")
             return 0
         if args.cmd == "log":
             what = " ".join(args.text.split())

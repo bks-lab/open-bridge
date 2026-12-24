@@ -53,6 +53,10 @@ Exemplary verbs/phrases:
 
 After steps 2+3 below, writes to productive paths are allowed.
 
+**Bigger than one change?** When the goal falls into parts that can each be checked on
+their own, say so in one line and offer [`/delegate`](../skills/delegate/SKILL.md): the
+Bridge splits it, hands the parts to agents, has them checked, and only decisions come back.
+
 ### Ambivalent verbs (disambiguation required)
 
 | Verb | Plan reading | Build reading | Disambiguation |
