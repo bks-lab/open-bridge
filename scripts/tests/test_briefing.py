@@ -700,7 +700,7 @@ def test_inbox_section_can_keep_ideas_apart_and_show_shelved_ones(tmp_path):
     d = box.add(source="t", kind="decision", summary="Merge the fix?")
     i1 = box.add(source="t", kind="idea", summary="Try a model")
     i2 = box.add(source="t", kind="idea", summary="Shelved idea")
-    box.event(i2, "defer", until="2027-01-01")
+    box.event(i2, "defer", until="2099-01-01")
     profile = {"id": "p", "sections": [{"kind": "inbox", "skip_kinds": ["idea"]},
                                        {"kind": "inbox", "id": "ideas", "kinds": ["idea"], "deferred": "all"}]}
     waiting, ideas = bf.collect(root, profile, ctx(root))["sections"]
@@ -715,12 +715,12 @@ def test_an_inbox_section_can_list_what_runs_on(tmp_path):
     box = inbox.Inbox(root / "work" / "inbox", actor="t", clock=lambda: NOW)
     runs = box.add(source="t", kind="question", summary="Answer from Ada")
     later = box.add(source="t", kind="decision", summary="Later, just later")
-    box.event(runs, "defer", until="2027-01-01", on="Ada")
-    box.event(later, "defer", until="2027-01-01")
+    box.event(runs, "defer", until="2099-01-01", on="Ada")
+    box.event(later, "defer", until="2099-01-01")
     profile = {"id": "p", "sections": [{"kind": "inbox"}, {"kind": "inbox", "id": "runs", "deferred": "runs"}]}
     waiting, running = bf.collect(root, profile, ctx(root))["sections"]
     assert waiting["items"] == []
-    assert [(i["id"], i["waiting_on"], i["until"]) for i in running["items"]] == [(runs, "Ada", "2027-01-01")]
+    assert [(i["id"], i["waiting_on"], i["until"]) for i in running["items"]] == [(runs, "Ada", "2099-01-01")]
     assert bf.profile_problems({**profile, "schema_version": 1, "scope": "user"}, "p") == []
 
 
