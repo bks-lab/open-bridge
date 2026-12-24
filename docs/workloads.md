@@ -110,13 +110,15 @@ How to turn an always-on machine into the place these runs live:
 A run can also be an agent with an order. Four are ready, for dead code, documentation
 that no longer matches the code, flaky tests and CI time
 ([`skills/workload/assets/maintenance/`](../skills/workload/assets/maintenance/)). Each
-ends in at most one small pull request, never merges, and says so when nothing was worth
-a change. "Run the dead code order on X" does one by hand.
+ends in at most one small change, as a pull request where that was allowed, never merges, and
+says so when nothing was worth a change. "Run the dead code order on X" does one by hand.
 
 On a schedule it is an ordinary declaration. The engine does not know that the command is
 an agent, so everything the agent may do stands in `execution.command`: its model, its
 budget, the permission mode that refuses instead of asking, and the exact list of commands
-it is allowed. A complete one, validated by the tests:
+it is allowed. That list prevents accidents and is no sandbox, so an order goes on a
+schedule only for a repository whose writers you trust like yourself, and first without the
+right to push. A complete one, validated by the tests:
 [`maintenance-docs-drift.yaml`](../examples/portfolio/workflow/workloads/maintenance-docs-drift.yaml).
 
 **Nobody schedules one without the person's explicit yes** to this order, this repository

@@ -1,17 +1,18 @@
 # yaml-language-server: $schema=../../../../workflow/workloads/_schema.yaml
 # Example: a maintenance order on a schedule (skills/workload/references/maintenance.md)
 # Once a week an agent looks for one place where the documentation of the
-# service repo no longer matches the code, and opens one small pull request or
-# none. Sam said yes to this run, to this repository and to this command line.
-# The rights are the command line: whatever --allowedTools does not name is
-# refused, nobody is asked, and the run ends with a report.
+# service repo no longer matches the code, and leaves one small commit in its
+# own clone, or none, and an item in the inbox. Sam said yes to this run, to
+# this repository and to this command line. Only the partners write to that
+# repository: the list of commands prevents accidents, it is no sandbox. The
+# clone was detached once after cloning (git switch --detach).
 
 schema_version: 1
 scope: user
 
 id: maintenance-docs-drift
 title: Documentation check of the service repo
-purpose: "Once a week one small pull request where the service documentation no longer matches the code, or none"
+purpose: "Once a week one small commit where the service documentation no longer matches the code, or none"
 persona_ref: sam-partner
 system: fabrikam-managed-service
 reports_to: inbox
@@ -39,35 +40,35 @@ execution:
       Repository: northwind-advisory/fabrikam-ops.
       Clone: /home/sam/maintenance/fabrikam-ops.
       Bridge: /home/sam/bridge.
-      May push: yes.
+      May push: no.
       Findings to: inbox.
       Commands:
-      python3 /home/sam/bridge/scripts/repo-rules.py *;
-      python3 /home/sam/bridge/scripts/inbox.py add *;
-      git status *; git fetch origin; git switch *; git log *;
-      git show *; git diff *; git grep *; git add *; git commit *;
-      git push -u origin maintenance/docs-drift;
-      gh pr list *; gh pr create --draft *; gh pr checks *; gh pr ready *;
+      python3 /home/sam/bridge/scripts/repo-rules.py /home/sam/maintenance/fabrikam-ops;
+      python3 /home/sam/bridge/scripts/inbox.py add --from maintenance/docs-drift --kind decision *;
+      gh pr list -R northwind-advisory/fabrikam-ops --state all --search "head:maintenance/docs-drift";
+      git fetch origin;
+      git switch --no-track -c maintenance/docs-drift-*;
+      git status *; git branch --all --list *; git log *; git show *; git diff *;
+      git restore *; git add *; git commit -s *;
       npm test.
-      Branch: maintenance/docs-drift.
     - --model
     - sonnet
     - --max-budget-usd
     - "3"
     - --permission-mode
     - dontAsk
-    - --setting-sources
-    - project
+    - --setting-sources=
     - --strict-mcp-config
     - --allowedTools
     - >-
       Read,Glob,Grep,Edit(./**),
-      Bash(python3 /home/sam/bridge/scripts/repo-rules.py *),
-      Bash(python3 /home/sam/bridge/scripts/inbox.py add *),
-      Bash(git status *),Bash(git fetch origin),Bash(git switch *),Bash(git log *),
-      Bash(git show *),Bash(git diff *),Bash(git grep *),Bash(git add *),Bash(git commit *),
-      Bash(git push -u origin maintenance/docs-drift),
-      Bash(gh pr list *),Bash(gh pr create --draft *),Bash(gh pr checks *),Bash(gh pr ready *),
+      Bash(python3 /home/sam/bridge/scripts/repo-rules.py /home/sam/maintenance/fabrikam-ops),
+      Bash(python3 /home/sam/bridge/scripts/inbox.py add --from maintenance/docs-drift --kind decision *),
+      Bash(gh pr list -R northwind-advisory/fabrikam-ops --state all --search "head:maintenance/docs-drift"),
+      Bash(git fetch origin),
+      Bash(git switch --no-track -c maintenance/docs-drift-*),
+      Bash(git status *),Bash(git branch --all --list *),Bash(git log *),Bash(git show *),Bash(git diff *),
+      Bash(git restore *),Bash(git add *),Bash(git commit -s *),
       Bash(npm test)
   working_dir: /home/sam/maintenance/fabrikam-ops
   timeout_sec: 5400

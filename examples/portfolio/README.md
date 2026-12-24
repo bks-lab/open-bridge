@@ -101,7 +101,7 @@ push: this clone points at the public repo.
    travel-drive backup in [`infra/backups/_state.yaml`](infra/backups/_state.yaml)
    is the kind of line it exists for.
    [`workflow/workloads/maintenance-docs-drift.yaml`](workflow/workloads/maintenance-docs-drift.yaml)
-   is an agent on a timer: one maintenance order, a fixed list of commands, at most one pull request.
+   is an agent on a timer: one maintenance order, a fixed list of commands, at most one commit in its own clone.
 5. **Outbound is draft only.**
    [`protocols/standing-orders/user/outbound-draft-only.md`](protocols/standing-orders/user/outbound-draft-only.md)
    is the one standing order: "send X" means a finished draft, and the human

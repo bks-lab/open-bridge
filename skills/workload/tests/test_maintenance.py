@@ -26,10 +26,6 @@ FILL_IN = ("Repository", "Clone", "Bridge", "May push", "Findings to", "Commands
 MAX_LINES = 45
 
 
-def limits(text: str) -> str:
-    return text.split("## Limits\n", 1)[1].split("\n## ", 1)[0]
-
-
 def flag(argv: list, name: str) -> str:
     return argv[argv.index(name) + 1]
 
@@ -45,14 +41,18 @@ class TheOrders(MachineGuard):
         for name, text in self.texts().items():
             self.assertLessEqual(len([line for line in text.splitlines() if line.strip()]), MAX_LINES, name)
 
-    def test_the_limits_are_the_same_word_for_word(self):
-        self.assertEqual(len({limits(t) for t in self.texts().values()}), 1)
+    def test_limits_and_first_steps_are_the_same_word_for_word(self):
+        shared = {t.split("## Before the first edit", 1)[1].split("## Report", 1)[0].replace(n, "ORDER")
+                  for n, t in self.texts().items()}
+        self.assertEqual(len(shared), 1)
 
-    def test_each_asks_for_the_same_values_and_names_its_own_branch(self):
+    def test_each_asks_for_the_same_values_and_makes_a_branch_per_run(self):
+        # One fixed branch name got stuck after a squash merge and after a refusal.
         for name, text in self.texts().items():
             for key in FILL_IN:
                 self.assertRegex(text, rf"(?m)^{key}: <", f"{name}: {key}")
-            self.assertIn(f"Branch: maintenance/{name}\n", text)
+            self.assertIn(f"-c maintenance/{name}-<YYYY-MM-DD> ", text)
+            self.assertIn(f'"head:maintenance/{name}"', text)
 
     def test_the_skill_names_every_order(self):
         skill = (SKILL / "references" / "maintenance.md").read_text(encoding="utf-8")
@@ -82,7 +82,7 @@ class TheExample(MachineGuard):
     def test_the_run_is_told_exactly_the_commands_it_is_allowed(self):
         # It cannot see its own list. In the first real run a guess was refused,
         # and a refused step ends the run: nothing was looked at.
-        told = flag(self.argv, "-p").split("Commands: ", 1)[1].split(". Branch: ", 1)[0]
+        told = flag(self.argv, "-p").split("Commands: ", 1)[1].rstrip(".")
         allowed = re.findall(r"Bash\(([^)]*)\)", flag(self.argv, "--allowedTools"))
         self.assertEqual(told.split("; "), allowed)
 
@@ -100,18 +100,23 @@ class TheExample(MachineGuard):
     def test_it_names_model_and_budget_and_nobody_answers_a_prompt(self):
         self.assertTrue(flag(self.argv, "--model"))
         self.assertGreater(float(flag(self.argv, "--max-budget-usd")), 0)
+        # `project` runs the hooks of the clone, `user` hands over the person's rights.
+        self.assertEqual([a for a in self.argv if a.startswith("--setting-sources")], ["--setting-sources="])
         self.assertEqual(flag(self.argv, "--permission-mode"), "dontAsk")
         self.assertFalse([a for a in self.argv if "skip-permissions" in a or a == "bypassPermissions"])
 
-    def test_it_allows_no_general_shell_no_merge_and_one_exact_push(self):
+    def test_it_allows_no_general_shell_and_cannot_push(self):
         tools = re.findall(r"[A-Za-z]+(?:\([^)]*\))?", flag(self.argv, "--allowedTools"))
         self.assertNotIn("Bash", tools)
         for wide in ("Bash(*)", "Bash(git *)", "Bash(gh *)", "Bash(python3 *)", "Bash(bash *)", "Bash(gh api *)"):
             self.assertNotIn(wide, tools)
-        self.assertFalse([t for t in tools if "merge" in t])
-        # `maintenance/x*` would also match `maintenance/x:main`.
-        self.assertEqual([t for t in tools if "push" in t],
-                         ["Bash(git push -u origin maintenance/docs-drift)"])
+        # The Grep tool searches; `git grep` can start a program.
+        self.assertFalse([t for t in tools if re.search(r"merge|push|git grep|pr create", t)])
+        self.assertIn("May push: no.", flag(self.argv, "-p"))
+
+    def test_the_reference_pushes_without_a_star(self):
+        text = (SKILL / "references" / "maintenance.md").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"`(git push[^`]*)`", text)), {"git push origin HEAD"})
 
 
 if __name__ == "__main__":
