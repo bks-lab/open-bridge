@@ -6,7 +6,7 @@ description: >-
   workflow/workloads/<id>.yaml; state reads from the live service manager
   (launchd, systemd, cron), never a status field. Trigger: "workload", "declare
   a run", "schedule a job", "send this every Monday", "is the job still there",
-  "reconcile the machine", "retire the job".
+  "reconcile the machine", "retire the job", "run the dead code order".
 metadata:
   scope: core
 allowed-tools:
@@ -87,6 +87,7 @@ promise in detail: [`references/commands.md`](references/commands.md).
 | provisioning, adopting, retiring, a refusal code, moving an existing service | [`references/provision.md`](references/provision.md) |
 | "is it still there", the state list, what `unknown` means | [`references/reconcile.md`](references/reconcile.md) |
 | which runtime can carry what, and how to add another one | [`references/backends.md`](references/backends.md) |
+| dead code, outdated docs, flaky tests or CI time in a repository, once by hand or on a schedule: "run the dead code order on X" | [`references/maintenance.md`](references/maintenance.md) |
 | what a command guarantees: an exit code, `view`/`publish` output, `retire`/`adopt` reports | [`references/commands.md`](references/commands.md) |
 
 Read a reference only when its row is the one that applies.
@@ -158,6 +159,7 @@ promise that somebody fetches the value. Pinned in both backends by
 |---|---|
 | `workload.sh` | shim: resolves its own real path, then runs the engine |
 | `engine/` | the implementation, stdlib plus PyYAML and nothing else |
+| `assets/maintenance/` | four orders an agent gets as its whole prompt, run by hand or by a declaration |
 | `tests/`, `run-tests.sh` | the suite, plus `--mutate` for the proof that it has teeth |
 | `workflow/workloads/_schema.yaml` | the contract a declaration is validated against |
 | `workflow/workloads/_template.yaml` | what `declare` scaffolds from, comments and all |

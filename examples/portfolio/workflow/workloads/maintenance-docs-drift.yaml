@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=../../../../workflow/workloads/_schema.yaml
+# Example: a maintenance order on a schedule (skills/workload/references/maintenance.md)
+# Once a week an agent looks for one place where the documentation of the
+# service repo no longer matches the code, and leaves one small commit in its
+# own clone, or none, and an item in the inbox. Sam said yes to this run, to
+# this repository and to this command line. Only the partners write to that
+# repository: the list of commands prevents accidents, it is no sandbox. The
+# clone was detached once after cloning (git switch --detach).
+
+schema_version: 1
+scope: user
+
+id: maintenance-docs-drift
+title: Documentation check of the service repo
+purpose: "Once a week one small commit where the service documentation no longer matches the code, or none"
+persona_ref: sam-partner
+system: fabrikam-managed-service
+reports_to: inbox
+
+placement:
+  host: homebox
+  kind: recurring
+  runtime: systemd
+  owner: bridge
+  provisioned_at: null
+
+schedule:
+  rrule: "FREQ=WEEKLY;BYDAY=TU"
+  delivery_at: "05:30"
+  duration_estimate_min: 60
+  timezone: Europe/Berlin
+
+execution:
+  command:
+    - /home/sam/.local/bin/claude
+    - -p
+    - >-
+      Read /home/sam/bridge/skills/workload/assets/maintenance/docs-drift.md with the Read tool,
+      then carry out that maintenance order with these values.
+      Repository: northwind-advisory/fabrikam-ops.
+      Clone: /home/sam/maintenance/fabrikam-ops.
+      Bridge: /home/sam/bridge.
+      May push: no.
+      Findings to: inbox.
+      Commands:
+      python3 /home/sam/bridge/scripts/repo-rules.py /home/sam/maintenance/fabrikam-ops;
+      python3 /home/sam/bridge/scripts/inbox.py add --from maintenance/docs-drift --kind decision *;
+      gh pr list -R northwind-advisory/fabrikam-ops --state all --search "head:maintenance/docs-drift";
+      git fetch origin;
+      git switch --no-track -c maintenance/docs-drift-*;
+      git status *; git branch --all --list *; git log *; git show *; git diff *;
+      git restore *; git add *; git commit -s *;
+      npm test.
+    - --model
+    - sonnet
+    - --max-budget-usd
+    - "3"
+    - --permission-mode
+    - dontAsk
+    - --setting-sources=
+    - --strict-mcp-config
+    - --allowedTools
+    - >-
+      Read,Glob,Grep,Edit(./**),
+      Bash(python3 /home/sam/bridge/scripts/repo-rules.py /home/sam/maintenance/fabrikam-ops),
+      Bash(python3 /home/sam/bridge/scripts/inbox.py add --from maintenance/docs-drift --kind decision *),
+      Bash(gh pr list -R northwind-advisory/fabrikam-ops --state all --search "head:maintenance/docs-drift"),
+      Bash(git fetch origin),
+      Bash(git switch --no-track -c maintenance/docs-drift-*),
+      Bash(git status *),Bash(git branch --all --list *),Bash(git log *),Bash(git show *),Bash(git diff *),
+      Bash(git restore *),Bash(git add *),Bash(git commit -s *),
+      Bash(npm test)
+  working_dir: /home/sam/maintenance/fabrikam-ops
+  timeout_sec: 5400
+  isolation: process-group
+  single_flight: true
+  on_timeout: report
+
+response:
+  evidence: log-trace
+  recipients:
+    - mandant: northwind-team
+      person: sam_rivera
+  notify_on: [failure, timeout, missing]
+  notify_via: chat-bot
+
+reconcile:
+  probe: "systemctl --user show maintenance-docs-drift.timer --property=ActiveState"
+  expect: "ActiveState=active"
+  hint: "workload provision maintenance-docs-drift"
