@@ -148,6 +148,9 @@ class FakeSource:
     def labels(self):
         return self._labels
 
+    def tree(self):
+        return list(self.files)
+
 
 def test_collect_follows_one_hop_from_agents_md():
     src = FakeSource({
@@ -195,6 +198,39 @@ def test_collect_reports_none_with_labels_kept():
 def test_collect_with_content_includes_text():
     result = rr.collect(FakeSource({"AGENTS.md": "rules"}), with_content=True)
     assert result["files"][0]["content"] == "rules"
+
+
+# ---------------------------------------------------------------- readiness
+
+
+@pytest.mark.parametrize("path", [
+    ".claude/skills/verify/SKILL.md",
+    ".agents/skills/verify/SKILL.md",
+    "skills/verify-app/SKILL.md",
+    "apps/cli/.claude/skills/verify/SKILL.md",
+    ".github/skills/Verify/SKILL.md",
+])
+def test_readiness_finds_a_verify_skill_wherever_skills_live(path):
+    assert rr.readiness(["README.md", path]) == []
+
+
+@pytest.mark.parametrize("paths", [
+    [],
+    ["docs/verify.md", "scripts/verify.sh"],
+    [".claude/skills/verify/notes.md"],
+    [".claude/skills/deploy/SKILL.md"],
+    ["skills/deploy/references/verify/SKILL.md"],
+])
+def test_readiness_names_a_missing_verify_skill(paths):
+    assert [g["piece"] for g in rr.readiness(paths)] == ["verify skill"]
+
+
+def test_readiness_is_unknown_not_missing_when_the_tree_cannot_be_read():
+    assert rr.readiness(None) is None
+
+
+def test_collect_carries_the_gaps():
+    assert rr.collect(FakeSource({"AGENTS.md": "x"}))["gaps"][0]["piece"] == "verify skill"
 
 
 # ---------------------------------------------------------------- remote seam
@@ -259,6 +295,25 @@ def test_remote_source_passes_ref():
     assert contents_calls and all("ref=dev" in a for a in contents_calls)
 
 
+def test_remote_tree_is_read_once_recursively():
+    table = _remote_table()
+    table["repos/example-org/example-repo/git/trees/HEAD"] = json.dumps({"truncated": False, "tree": [
+        {"path": ".claude/skills/verify/SKILL.md", "type": "blob"},
+        {"path": ".claude/skills", "type": "tree"}]})
+    src = rr.RemoteSource("example-org/example-repo", ref=None, run=FakeGh(table))
+    assert src.tree() == [".claude/skills/verify/SKILL.md"]
+    assert rr.collect(src)["gaps"] == []
+
+
+def test_remote_tree_cut_short_or_refused_is_unknown():
+    table = _remote_table()
+    assert rr.RemoteSource("example-org/example-repo", run=FakeGh(table)).tree() is None
+    table["repos/example-org/example-repo/git/trees/dev"] = json.dumps({"truncated": True, "tree": []})
+    src = rr.RemoteSource("example-org/example-repo", ref="dev", run=FakeGh(table))
+    assert src.tree() is None
+    assert rr.collect(src)["gaps"] is None
+
+
 def test_remote_missing_repo_is_access_error_not_none():
     gh = FakeGh({})
     src = rr.RemoteSource("example-org/nope", ref=None, run=gh)
@@ -308,6 +363,35 @@ def test_cli_local_none_has_explicit_line_and_exit_3(tmp_path):
     out = _cli(str(tmp_path))
     assert out.returncode == rr.EXIT_NONE == 3
     assert "no working rules found, Bridge defaults apply" in out.stdout
+
+
+def test_cli_summary_offers_the_skill_once_and_readiness_is_short(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("rules", encoding="utf-8")
+    assert "/repo-readiness" in _cli(str(tmp_path)).stdout
+    short = _cli("--readiness", str(tmp_path))
+    assert short.returncode == 0
+    assert "missing: verify skill" in short.stdout
+    assert "AGENTS.md" not in short.stdout
+    skill = tmp_path / ".claude" / "skills" / "verify"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x", encoding="utf-8")
+    assert "/repo-readiness" not in _cli(str(tmp_path)).stdout
+    assert "nothing missing" in _cli("--readiness", str(tmp_path)).stdout
+
+
+def test_cli_readiness_without_rule_files_is_not_an_error_but_no_access_is(tmp_path):
+    assert _cli("--readiness", str(tmp_path)).returncode == 0
+    assert _cli("--readiness", str(tmp_path / "nope")).returncode == 4
+
+
+def test_local_tree_in_a_git_repository_leaves_out_what_git_ignores(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    for d in ("node_modules/x/.claude/skills/verify", "app"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "node_modules/x/.claude/skills/verify/SKILL.md").write_text("x", encoding="utf-8")
+    (tmp_path / "app/main.py").write_text("x", encoding="utf-8")
+    assert sorted(rr.LocalSource(tmp_path).tree()) == [".gitignore", "app/main.py"]
 
 
 def test_cli_missing_path_is_access_error(tmp_path):

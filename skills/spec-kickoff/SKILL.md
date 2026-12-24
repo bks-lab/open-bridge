@@ -107,6 +107,8 @@ exists** — don't teach it, wire into it. Walk the `SPEC.md` §9 checklist:
   curated knowledge folder (Karpathy's `raw → wiki → outputs` idea — the context the agent
   stands on). On a Bridge, AGENTS.md + SOUL.md + rules already are the "constitution";
   confirm the relevant ones load.
+- **Can the build be proven by running it?** No `verify` skill in the target repository
+  (`python3 scripts/repo-rules.py --readiness <path>`) → offer `/repo-readiness` as slice 0.
 - **Reusable?** If you'll do this repeatedly, make it a skill (skill-creator).
 - **Guardrails for the new build:** bucket risky ops into **always-do** (`/permissions`
   allowlist) · **ask-first** (auto-mode / default prompt) · **never-do** (PreToolUse hook,

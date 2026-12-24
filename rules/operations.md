@@ -207,7 +207,8 @@ When switching to another repo:
 **Before the first write to a repo in a session** (issue, PR, label, board
 move, commit): run `python3 scripts/repo-rules.py <path|owner/repo>` and read
 what it lists. Its rules beat Bridge habits. Exit 3: none, defaults apply;
-exit 4: unreadable, do not write. With a `workflow/projects/<slug>.yaml`, read
+exit 4: unreadable, do not write. A line `not in place: ...` is an offer to make
+once, when the work there is done (skill `repo-readiness`). With a `workflow/projects/<slug>.yaml`, read
 both: the repo wins, the yaml is the fallback, and a repo without its own file
 is a finding for its owner.
 
