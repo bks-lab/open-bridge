@@ -4,7 +4,7 @@ description: >-
   Takes a goal bigger than one change, splits it into parts, hands each to an agent
   in its own worktree, has the results checked as deep as the risk asks and opens the pull
   requests. Only decisions come back to the person. Trigger: "/delegate", "take this
-  on", "split this up and do it", "hand this out", "you distribute, I decide".
+  on", "split this up and do it", "hand this out", "you distribute, I decide", "a workspace for this project".
 metadata:
   scope: core
 ---
@@ -43,6 +43,34 @@ part, that is no failure: one part, one agent, one check as deep as section 5 sa
    down under `## Assumptions` in STATUS.md, so the person can overrule it later.
 4. **Goal and proof.** `python3 scripts/task.py brief <slug> --brief-json '{...}'`: the
    `goal` in one sentence and, as `acceptance`, up to five outcomes somebody can check.
+
+### In a workspace of its own
+
+The person wants the project to work **in its own workspace**, says so ("make a workspace for
+this", "start this as a project") or hands out a second goal while one runs here. Then this
+session only prepares and starts; the coordinator is the new workspace's first tab. It needs a
+terminal driver (`python3 scripts/workplace.py caps` lists `launch`); without one, stay here.
+
+1. Do steps 1 to 4 above in this session, the questions included: here is where the person is.
+   Do not split, that is the coordinator's.
+2. Write into STATUS.md what the new session cannot know: `## Situation` with what you found,
+   and `## Permissions` with what the person released **in their own words, with the date**.
+   Nothing they did not say; without a word from them, write "nothing beyond the skill".
+3. Look at the dry run, then start it. The order to open the workspace is the yes for it:
+
+```bash
+python3 scripts/workplace.py launch --items <slug> --mode delegate --target workspace --model <models.open>
+python3 scripts/workplace.py launch --items <slug> --mode delegate --target workspace --model <models.open> --yes
+```
+
+4. Read the report: an `ERROR` line means nothing works there. Then tell the person the name of
+   the workspace and that decisions come to the inbox, and stop. Do not work on the task here.
+
+The workspace starts in the Bridge's folder, and the coordinator makes the worktrees of the
+parts. `--target area` puts it into the existing workspace of its area instead. The same
+command starts it again after a break; an agent tab still open for the task is not doubled.
+Heavy test runs of several projects starve each other: look at what runs
+(`workplace.py status`) before you start a third.
 
 ## 2. What the coordinator may do
 
@@ -120,7 +148,8 @@ there is to show: the file, or `"merged to main 179245b"`.
 A part whose need is not checked yet does not start, and the command refuses it.
 
 An agent tab (`scripts/workplace.py launch`) instead of a sub-agent only when the person
-wants to talk to it or it has to outlive this session, and only after their yes.
+wants to talk to it or it has to outlive this session, and only after their yes. A whole goal
+gets its own workspace, see section 1.
 **Without sub-agents** do the parts one after the other in this session, each in its
 worktree, and hold each check in a fresh session, two for a deep part.
 

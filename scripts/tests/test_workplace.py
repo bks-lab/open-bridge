@@ -1947,3 +1947,28 @@ def test_a_tab_of_an_open_item_is_never_bound_to_a_done_task_of_the_same_name(lr
     driver.tabs = lambda: [{"name": name, "workspace": "W", "ref": "surface:16", "state": "waiting"}]
     (row,) = wp.status_rows(lrepo, cfg, driver)
     assert row["item"] == INBOX_ID and row["slug"] is None
+
+
+# ---------------------------------------------------------------- delegate: a goal in a workspace of its own
+
+def test_a_delegate_start_names_the_skill_and_follows_the_permissions_of_the_task():
+    p = wp.launch_prompt("task", "delegate", "the-id", "work/tasks/the-id/STATUS.md")
+    assert p.isascii()
+    assert "skills/delegate/SKILL.md" in p and "work/tasks/the-id/STATUS.md" in p
+    assert "## Permissions" in p
+    # the skill says what a coordinator may push: the rule of a go start ("a push ... ask first") would contradict it
+    assert wp.GO_TAIL not in p
+    assert "--from tab:the-id" not in p                 # decisions are filed the way the skill says, once
+
+
+def test_a_delegate_start_takes_a_task_and_no_inbox_item():
+    with pytest.raises(ValueError, match="task"):
+        wp.launch_prompt("inbox", "delegate", "the-id")
+
+
+def test_delegate_opens_a_workspace_per_task_and_refuses_an_inbox_item(lrepo, capsys):
+    code = wp.main(["--root", str(lrepo), "launch", "--items", f"payments-incident,{INBOX_ID}",
+                    "--mode", "delegate", "--target", "workspace", "--model", "opus"])
+    out = capsys.readouterr().out
+    assert code == 1 and "-> new workspace" in out and "skills/delegate/SKILL.md" in out
+    assert f"ERROR {INBOX_ID}" in out and "task.py new --from-inbox" in out
