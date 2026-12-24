@@ -169,12 +169,14 @@ Only a question the Bridge cannot answer itself is a decision. Each one is an in
 of the task, so it survives the session and closes itself when it is settled:
 
 ```bash
-python3 scripts/inbox.py add --from delegate --kind decision --task <slug> \
+python3 scripts/inbox.py add --from claude/delegate --kind decision --task <slug> \
   --key "delegate:<slug>:<part>:merge" --summary "Merge the export? Checked, CI green" \
   --detail "Recommendation: yes. Without an answer the page part waits." \
   --closes-when-json '{"gh_pr": "acme/app#7", "state": "merged"}'
 ```
 
+- **Read what `add` answers.** "not admitted" means nobody will see it: file it again under a
+  source `inbox.admit` lets in.
 - **One key per question.** The same key again replaces the question before it.
 - **What to decide**, in a sentence that stands without the history.
 - **Your recommendation**, and why in half a sentence.
