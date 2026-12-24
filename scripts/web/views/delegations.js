@@ -20,10 +20,12 @@ const MARKS = {
   building: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z',
   open: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z',
   decision: 'M8 1.6 14.4 8 8 14.4 1.6 8zM8 5.2v3.4M8 10.8v.1',
+  answered: 'M2.5 3.2h11v7.6H7.4L4.6 13.4v-2.6H2.5zM5.4 7l1.8 1.7 3.4-3.4',
   stuck: 'M8 2 14.6 13.6H1.4zM8 6.2v3.6M8 11.8v.1',
   dropped: 'M4 4l8 8M12 4l-8 8',
 }
-const BAR = ['done', 'stuck', 'decision', 'checking', 'building', 'open']
+const TWICE_MS = 500                            // a second click this soon belongs to the first one
+const BAR = ['done', 'stuck', 'decision', 'answered', 'checking', 'building', 'open']
 
 function State({ of }) {
   return html`<span class=${`dlg-state is-${of}`}><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -53,6 +55,8 @@ function Asks({ list, known, c }) {
   const box = useRef(null)
   const want = useRef(null)                     // where the focus goes after the next drawing
   const sending = useRef(new Set())             // a second click before the page was drawn again
+  const tap = useRef({})                        // the last click taken on No, Answer or Next question
+  const [runs, setRuns] = useState({})          // key -> an agent was started by a yes that was taken back
   const inside = !!box.current?.contains?.(document.activeElement)
   useLayoutEffect(() => {
     const el = box.current
@@ -83,7 +87,14 @@ function Asks({ list, known, c }) {
   const how = field[q.key] ?? null
   const text = typed[`${q.key}/${how}`] ?? ''
   const line = '[data-line]'
+  const twice = what => {
+    if (tap.current.what === what && Date.now() - tap.current.at < TWICE_MS) return true
+    tap.current = { what, at: Date.now() }
+    return false
+  }
   const patch = (key, g) => setGiven(x => { const next = { ...x }; if (g) next[key] = { ...x[key], ...g }; else delete next[key]; return next })
+  // the focus goes to the line with the click, never with the result: by then the person may be elsewhere, and where
+  // the result takes away what has the focus, the effect above puts it back on the line
   const send = async (by, words = '') => {
     if (sending.current.has(q.key) || mine || (by === 'words' && !words.trim())) return
     sending.current.add(q.key)
@@ -91,7 +102,6 @@ function Asks({ list, known, c }) {
     patch(q.key, { how: by, words: words.trim(), sending: true })
     const res = await c.projectAnswer(q, by, words)
     sending.current.delete(q.key)
-    want.current = line
     patch(q.key, res?.ok ? { sending: false, undo: res.undo ?? [], did: res.did ?? null, note: res.note ?? '' } : null)
     if (res?.ok) { setField(x => ({ ...x, [q.key]: null })); setTyped(x => ({ ...x, [`${q.key}/${by}`]: '' })) }
   }
@@ -102,10 +112,11 @@ function Asks({ list, known, c }) {
     patch(q.key, { sending: true })
     const ok = await c.projectUndo(mine.undo)
     sending.current.delete(q.key)
-    want.current = line
+    if (ok && mine.did === 'start') setRuns(x => ({ ...x, [q.key]: true }))
     patch(q.key, ok ? null : { sending: false })
   }
   const toggle = to => {
+    if (twice(`${q.key}/${to}`)) return
     want.current = how === to ? `[data-u="project-${to}"]` : '.dlg-say input'
     setField(x => ({ ...x, [q.key]: how === to ? null : to }))
   }
@@ -115,6 +126,7 @@ function Asks({ list, known, c }) {
     if (!keep) setTyped(x => ({ ...x, [`${q.key}/${how}`]: '' }))
   }
   const next = () => {
+    if (twice('next')) return
     held.current = at >= 0 ? open[(at + 1) % open.length] : others[place.current % others.length]
     want.current = line
     setField(x => ({ ...x }))
@@ -131,9 +143,10 @@ function Asks({ list, known, c }) {
     ${q.detail ? html`<p class="dlg-why muted">${isolated(q.detail)}</p>` : null}
     ${mine || gone ? html`<div class="btn-row dlg-result">
       <p role="status" tabindex="-1" data-line="">${gone ? d.gone : mine.sending ? html`<${Spinner} /> ${d.sending}`
-        : html`<strong>${d.answered} ${mine.how === 'words' ? isolated(mine.words) : d[mine.how]}${mine.how === 'no' && mine.words ? html` (${isolated(mine.words)})` : null}</strong>${mine.did ? ` · ${d.did[mine.did]}` : ''}${mine.note ? html` · ${isolated(mine.note)}` : null}`}</p>
+        : html`<strong>${d.answered} ${mine.how === 'words' ? isolated(mine.words) : d[mine.how]}${mine.how === 'no' && mine.words ? html` (${isolated(mine.words)})` : null}</strong>${mine.did ? ` · ${mine.did === 'failed' && !mine.note ? d.notStarted : d.did[mine.did]}` : ''}${mine.note ? html`${mine.did === 'failed' ? ' ' : ' · '}${isolated(mine.note)}` : null}`}</p>
       ${mine && !mine.sending && mine.undo?.length ? html`<${Btn} u="project-undo" onClick=${undo}>${d.undo}<//>` : null}${onward}</div>
       ${gone && kept.length ? html`<p class="dlg-kept muted">${d.kept} ${kept.map((x, i) => html`<span key=${i}>${isolated(x)}</span>`)}</p>` : null}` : html`
+    ${runs[q.key] ? html`<p class="dlg-runs" role="status">${d.runs}</p>` : null}
     <div class="btn-row">
       ${plan ? html`<${Btn} variant="primary" u="project-yes" onClick=${() => send('yes')}>${d.yes}<//>` : null}
       ${q.kind === 'decision' ? html`<${Btn} title=${d.noTitle} pressed=${how === 'no'} u="project-no" onClick=${() => toggle('no')}>${d.no}<//>` : null}
@@ -165,7 +178,7 @@ function Foot({ p }) {
   const d = T().delegations
   const rows = [p.agents.length ? html`<${Dot} token="success" pulse />${d.agents(p.agents.length)}` : null,
     p.state === 'open' && !p.agents.length ? (p.waits_for.length ? d.waitsFor(p.waits_for.join(', ')) : d.canStart) : null,
-    p.held ? heldWord(p.held) : null,
+    p.held ? heldWord(p.held) : null, p.answer ? d.given[p.answer] : null,
     p.github === 'open' && p.ci === 'failing' && p.shown !== 'stuck' ? html`<${Dot} token="danger" />${d.ci.failing}` : null].filter(Boolean)
   return rows.length ? html`<span class="dlg-feet">${rows.map((x, i) => html`<span class="dlg-foot" key=${i}>${x}</span>`)}</span>` : null
 }
@@ -295,7 +308,7 @@ function PartPanel({ card, p, s, c }) {
   }, [p.id])
   const row = (name, body) => html`<dt>${name}</dt><dd>${body}</dd>`
   return html`<${Drawer} title=${isolated(p.what)} id="dlg-part" cls="dlg-panel" onClose=${() => c.projectPart(null)}>
-    <p class="dlg-panel-state"><${State} of=${p.shown} />${p.shown !== p.state ? html` <span class="muted small">(${d.state[p.state]})</span>` : null}${p.held ? html` <span class="muted small">${heldWord(p.held)}</span>` : null}<span class="muted small mono">${p.id}</span></p>
+    <p class="dlg-panel-state"><${State} of=${p.shown} />${p.shown !== p.state && !p.answer ? html` <span class="muted small">(${d.state[p.state]})</span>` : null}${p.held ? html` <span class="muted small">${heldWord(p.held)}</span>` : null}${p.answer ? html` <span class="muted small">${d.given[p.answer]}</span>` : null}<span class="muted small mono">${p.id}</span></p>
     <dl class="dlg-facts">
       ${row(f.needs, html`<${Links} ids=${p.needs} card=${card} none=${f.none} c=${c} />`)}
       ${row(f.after, html`<${Links} ids=${p.after} card=${card} none=${f.none} c=${c} />`)}
@@ -364,18 +377,19 @@ export function delegationsActions({ set, setUi, save, read, act, undo, problem 
     },
     projectPart(at) { setUi({ projectPart: at }) },
     /** `how`: yes approves (`said`: what the page said it does, the server starts no agent beyond that), no closes it as
-     *  not wanted with the reason, words close it with the answer as its note. `was`: the item as this page saw it, so
-     *  an answer given elsewhere is not overrun. {ok, undo, did, note}: what the page says in the question's place */
+     *  not wanted with the reason, words close it with the answer as its note. `was` and `unanswered`: an answer given
+     *  elsewhere, a yes included, is not overrun; `saw`: the command the page showed. `act` hands back what a verb
+     *  that failed in a step came to (app.js reply). {ok, undo, did, note}: what the page says in the question's place */
     async projectAnswer(q, how, words) {
       const text = String(words ?? '').replace(/\s+/g, ' ').trim()
       if (how === 'words' && !text) return { ok: false }
       const no = T().delegations.noNote
-      const res = how === 'yes' ? await act('do_it', { keys: [q.key], yes: true, said: q.yes.do, was: 'open' }, { quiet: true })
-        : await act('settle', { keys: [q.key], outcome: how === 'no' ? 'not_doing' : 'done', text: how === 'no' ? (text ? `${no}: ${text}` : no) : text, was: 'open' }, { quiet: true })
+      const res = how === 'yes' ? await act('do_it', { keys: [q.key], yes: true, said: q.yes.do, ...(q.yes.saw ? { saw: q.yes.saw } : {}), was: 'open' })
+        : await act('settle', { keys: [q.key], outcome: how === 'no' ? 'not_doing' : 'done', text: how === 'no' ? (text ? `${no}: ${text}` : no) : text, was: 'open', unanswered: true })
       acts.loadDelegations({ fresh: true })
       const undo = (res?.undo ?? []).map(u => u.undo)
       // an answer that went in although a later step failed is an answer: what failed stands beside it
-      return { ok: !!res?.ok || undo.length > 0, undo, did: res?.ok ? res.yes_did ?? null : null, note: res && !res.ok ? res.note ?? '' : '' }
+      return { ok: !!res?.ok || undo.length > 0, undo, did: res?.yes_did ?? null, note: res && !res.ok ? res.yes_failed ?? res.note ?? '' : '' }
     },
     /** Takes an answer back, and is done once the page read the question again */
     async projectUndo(list) {

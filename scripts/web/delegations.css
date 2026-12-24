@@ -17,6 +17,7 @@
 .dlg-ask .btn-row { margin-top: 12px; }
 .dlg-ask .dlg-next { margin-left: auto; }
 .dlg-ask .dlg-does { margin-top: 8px; max-width: 72ch; }
+.dlg-ask .dlg-runs { margin-top: 10px; max-width: 72ch; }
 .dlg-does code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); color: var(--on-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlg-result { align-items: center; }
 .dlg-result p { flex: 0 1 auto; min-width: min(240px, 100%); overflow-wrap: anywhere; }
@@ -35,6 +36,7 @@
 .dlg-bar .is-done { background: var(--success); }
 .dlg-bar .is-stuck { background: var(--danger); }
 .dlg-bar .is-decision { background: var(--warning); }
+.dlg-bar .is-answered { background: var(--secondary); }
 .dlg-bar .is-checking { background: var(--info); }
 .dlg-bar .is-building { background: var(--accent); }
 .dlg .dlg-broken { margin-top: 12px; padding: 6px 10px; border-left: 3px solid var(--warning); background: var(--surface-muted); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
@@ -53,6 +55,7 @@
 .dlg-state.is-done { color: var(--success); }
 .dlg-state.is-checking, .dlg-state.is-building { color: var(--info); }
 .dlg-state.is-decision { color: var(--warning); }
+.dlg-state.is-answered { color: var(--secondary); }
 .dlg-state.is-stuck { color: var(--danger); }
 .dlg-flow { overflow-x: auto; }
 .dlg-flow-in { position: relative; display: flex; gap: 46px; min-width: min-content; padding: 3px; }

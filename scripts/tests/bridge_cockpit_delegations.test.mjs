@@ -4,9 +4,18 @@
 //   node --test scripts/tests/bridge_cockpit_delegations.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cockpitState, loadCockpit, mount, recorder, redraw, settle } from './cockpit_render.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { WEB, cockpitState, loadCockpit, mount, recorder, redraw, settle, waitFor } from './cockpit_render.mjs'
 
-const { html, views, text, mock } = await loadCockpit()
+// a second click soon after the first is ignored: a test that means two clicks lets the clock go on between them
+const realNow = Date.now
+let ahead = 0
+Date.now = () => realNow() + ahead
+const later = () => { ahead += 600 }
+
+const { html, views, text, mock, logic } = await loadCockpit()
 const { DelegationsPage, delegationsActions, lanes } = views.delegations
 const nav = views.nav
 const PAGE = '@delegations'
@@ -14,7 +23,7 @@ const NOW = Date.parse('2026-12-01T12:00:00Z')
 const en = text.TABLES.en.delegations
 
 const agent = (description, id = description) => ({ id, type: 'general-purpose', description, since_ms: NOW - 180000, background: false })
-const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, held: null, agents: [], ...over })
+const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, held: null, agents: [], answer: null, ...over })
 const card = over => ({ key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [],
   parts: [part('plan', 'done'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 })], ...over })
 const flowing = over => card({ edges: [['plan', 'api'], ['api', 'page']], ...over })
@@ -150,8 +159,11 @@ test('the answers send do_it with what the page said, or settle with the words, 
   await c.projectAnswer(q, 'words', 'Take the second')
   await c.projectAnswer(q, 'words', '  ')
   const keys = [q.key]
-  assert.deepEqual(sent, [['do_it', { keys, yes: true, said: 'start', was: 'open' }], ['settle', { keys, outcome: 'not_doing', text: 'No: too early', was: 'open' }],
-    ['settle', { keys, outcome: 'not_doing', text: 'No', was: 'open' }], ['settle', { keys, outcome: 'done', text: 'Take the second', was: 'open' }]])
+  assert.deepEqual(sent, [['do_it', { keys, yes: true, said: 'start', was: 'open' }], ['settle', { keys, outcome: 'not_doing', text: 'No: too early', was: 'open', unanswered: true }],
+    ['settle', { keys, outcome: 'not_doing', text: 'No', was: 'open', unanswered: true }], ['settle', { keys, outcome: 'done', text: 'Take the second', was: 'open', unanswered: true }]])
+  await c.projectAnswer(ask({ yes: { do: 'run', command: 'x', saw: '0123456789abcdef' } }), 'yes', '')
+  assert.deepEqual(sent.pop()[1], { keys, yes: true, said: 'run', saw: '0123456789abcdef', was: 'open' })
+  read.pop()
   assert.deepEqual(read, new Array(4).fill({ fresh: true }))
   assert.equal(await c.projectUndo([{ verb: 'inbox_reopen', args: { id: 'a' } }]), true)
   assert.equal(undone.length, 1)
@@ -208,6 +220,138 @@ test('an answer is taken back from its place, and a refused one asks again', asy
   assert.ok(no.box().button(en.yes) && !no.box().text().includes(en.answered))
 })
 
+// ---------------------------------------------------------------- through the page's own way to the server
+
+/** The real `act` and `reply` of app.js, which mounts the whole page and so is not imported, over the real api.js and a
+ *  server whose answers the test gives: {posts, notes, ctl} */
+async function throughApp(answer) {
+  const { createApi } = await import(pathToFileURL(path.join(WEB, 'api.js')).href)
+  const source = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8')
+  const code = source.slice(source.indexOf('const refusals = new WeakMap()'), source.indexOf('/** Mark `key` busy'))
+  const spread = source.match(/\.\.\.delegationsActions\((\{.*\})\),\n/)[1]
+  const posts = []
+  const notes = []
+  const was = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+    const [status, body] = init?.method === 'POST' ? answer(posts.at(-1)) : [200, { ok: true, ...data() }]
+    return { ok: status < 400, status, statusText: '', json: async () => body }
+  }
+  const store = { value: { ui: { busy: {} } }, get() { return this.value }, set(fn) { this.value = fn(this.value) } }
+  const setUi = x => store.set(s => ({ ...s, ui: { ...s.ui, ...(typeof x === 'function' ? x(s.ui) : x) } }))
+  const deps = { ...logic, api: createApi(), store: { get: () => store.get(), set: f => store.set(f) }, setUi, T: text.T, pushNote: n => notes.push(n), failNote: r => notes.push(r), applyState: () => {}, save: () => {},
+    rowIndex: () => new Map(), ctl: { undo: async () => true }, withBusy: (key, verb, fn) => fn(), delegationsActions }
+  const ctl = new Function(...Object.keys(deps), `${code}\nreturn delegationsActions(${spread})`)(...Object.values(deps))
+  return { posts, notes, ctl, done: () => { globalThis.fetch = was } }
+}
+
+test('a yes whose agent could not be started says so with the reason and an Undo, through the real act and api', async () => {
+  const x = await throughApp(() => [200, { ok: false, verb: 'do_it', note: 'Yes given: Merge · Start failed (Do it): no terminal', yes_did: 'failed', yes_failed: 'no terminal', steps: [], settled: [],
+    undo: [{ title: 'Merge', kind: 'inbox', undo: { verb: 'inbox_reopen', args: { id: 'a' } } }] }])
+  try {
+    const shown = asking([ask()], (...a) => x.ctl.projectAnswer(...a))
+    shown.box().button(en.yes).click()
+    await waitFor(() => shown.box().button(en.undo))
+    await shown.show([])
+    const said = shown.box().text()
+    assert.ok(said.includes(`${en.answered} ${en.yes}`) && said.includes(`${en.did.failed} no terminal`) && !said.includes(en.gone), said)
+    assert.equal(x.posts.length, 1)
+    assert.deepEqual(x.notes, [], 'the card says it, no second message')
+  } finally { x.done() }
+})
+
+test('a refused answer leaves the question open and says why, through the real act and api', async () => {
+  const x = await throughApp(() => [409, { ok: false, error: { code: 'command_moved', message: 'm', field: null } }])
+  try {
+    const now = ask({ yes: { do: 'run', command: 'python3 y.py', saw: '0123456789abcdef' } })
+    const shown = asking([ask({ yes: { do: 'run', command: 'python3 x.py', saw: 'fedcba9876543210' } })], (...a) => x.ctl.projectAnswer(...a))
+    shown.box().button(en.yes).click()
+    await waitFor(() => x.notes.length)
+    await shown.show([now])
+    assert.equal(x.posts[0].args.saw, 'fedcba9876543210')
+    assert.ok(shown.box().button(en.yes) && shown.box().text().includes('python3 y.py'))
+    assert.equal(x.notes[0].text, text.TABLES.en.errors.command_moved)
+  } finally { x.done() }
+})
+
+test('a result that comes late never takes the focus out of the next answer', async () => {
+  const proto = Object.getPrototypeOf(document.createElement('div'))
+  let active = null
+  let root = null
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (active && root?.contains(active) ? active : document.body) })
+  proto.focus = function focus() { active = this }
+  proto.querySelector = function querySelector(q) { return this.$(q) }
+  try {
+    let finish
+    const x = asking([ask(), B], () => new Promise(r => { finish = r }))
+    root = x.el
+    x.box().button(en.yes).click()
+    await settle()
+    assert.equal(active, x.el.$('[data-line]'))           // with the click the focus goes to what the card says
+    x.box().button(en.next).click()
+    await settle()
+    x.box().button(en.answer).click()
+    await settle()
+    const field = x.el.$('.dlg-say input')
+    assert.equal(active, field)
+    finish({ ok: true, undo: [], did: 'start', note: '' })
+    await settle()
+    assert.equal(active, field)
+    // and where the result takes away what has the focus, it stays in the card
+    x.el.$('.dlg-say').dispatch('submit')
+    x.box().button(en.cancel)?.click()
+    await settle()
+    finish({ ok: false })
+    await settle()
+    assert.ok(x.box().contains(active) && root.contains(active))
+  } finally {
+    delete document.activeElement
+    delete proto.focus
+    delete proto.querySelector
+  }
+})
+
+test('the second click of a double click neither closes the field nor skips a question', async () => {
+  const x = asking([ask(), B, C])
+  for (const word of [en.no, en.answer]) {
+    x.box().button(word).click()
+    await settle()
+    x.box().button(word).click()
+    await settle()
+    assert.ok(x.el.$('.dlg-say'), word)
+  }
+  later()
+  x.box().button(en.answer).click()                       // a click of its own still closes it
+  await settle()
+  assert.equal(x.el.$('.dlg-say'), null)
+  x.box().button(en.next).click()
+  await settle()
+  x.box().button(en.next).click()
+  await settle()
+  assert.ok(x.box().text().includes('Ship the page?'))
+})
+
+test('a yes taken back says that the agent it started keeps running, and only then', async () => {
+  for (const did of ['start', 'approve', 'failed']) {
+    const x = asking([ask()], async () => ({ ok: true, undo: [{ verb: 'inbox_reopen' }], did, note: '' }))
+    x.box().button(en.yes).click()
+    await settle()
+    x.box().button(en.undo).click()
+    await settle()
+    assert.ok(x.box().button(en.yes))
+    assert.equal(x.box().text().includes(en.runs), did === 'start', did)
+  }
+})
+
+test('a part whose question is answered says so instead of waiting for the person', () => {
+  for (const [answer, words] of Object.entries(en.given)) {
+    const el = page(state({ cards: [card({ parts: [part('api', 'decision', { shown: 'answered', answer })] })] }))
+    const tile = el.$('button.dlg-tile').text()
+    assert.ok(tile.includes(en.state.answered) && tile.includes(words) && !tile.includes(en.state.decision), tile)
+    assert.ok(el.$('.dlg-bar .is-answered') && !el.$('.dlg-bar .is-decision'))
+  }
+})
+
 test('a live update changes the count, never the question or what is being typed', async () => {
   const x = asking([ask(), B])
   x.box().button(en.answer).click()
@@ -221,8 +365,10 @@ test('a live update changes the count, never the question or what is being typed
   x.box().button(en.next).click()
   await settle()
   assert.ok(x.box().text().includes('Rename the button?') && !x.el.$('.dlg-say'))
+  later()
   x.box().button(en.next).click()
   await settle()
+  later()
   x.box().button(en.next).click()
   await settle()
   assert.ok(x.box().text().includes('Merge the export?'))
@@ -256,6 +402,7 @@ test('Escape in the field closes it, keeps the text and goes no further', async 
   await settle()
   assert.equal(x.el.$('.dlg-say'), null)
   assert.equal(further, 0)
+  later()
   x.box().button(en.answer).click()
   await settle()
   assert.equal(typedIn(x.el), 'Take the second')

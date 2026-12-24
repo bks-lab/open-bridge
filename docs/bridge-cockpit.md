@@ -3903,15 +3903,19 @@ From top to bottom:
   | has none, and no terminal could start an agent | only approves it |
 
   The server works this out again at the click (`do_it` with `said`): it starts an agent only where the page said so and
-  it still holds, and refuses the yes when the item has a command the page did not show.
+  it still holds, and refuses the yes when the item's command is not the one the page showed (`saw`), which then shows
+  the new one. An agent that could not be started leaves the yes standing: the card says why, with **Undo**. Undo takes
+  back the yes, not an agent it started: the card says that it keeps running. A **No** or an answer from this page is
+  refused once the question has any answer, a yes included (`settle` with `unanswered`), also while the agent of that
+  yes is still starting; every other page hears of the answer before the start is over.
 - **Does not add up**: where two sources say different things.
 
   | The list says | and |
   |---|---|
-  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ..." |
+  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ...". One answered and not taken up yet is none either, see below |
   | done | GitHub says the pull request is still open, in an answer read after the STATUS.md was last changed |
   | not done | GitHub says it is merged, or closed without a merge |
-  | being built or checked | it is certain that no session works on it: its sessions rest, none without a task is at work or in a state nobody could read, and nothing of the task moved for 15 minutes. A part whose open pull request waits for its CI is left out |
+  | being built or checked | it is certain that no session works on it: its own sessions rest, or, where it has none, none without a task is at work or in a state nobody could read (the control tab does not count), and nothing of the task moved for 15 minutes. A part whose open pull request waits for its CI is left out |
 
   A source that did not answer contradicts nothing. What could not be read is said in a line at the end of the page.
 - **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
@@ -3923,7 +3927,10 @@ From top to bottom:
 that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
 parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
 built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
-request has a failing check. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
+request has a failing check. **Answered** is a part the list still says waits for you, whose question you approved, or
+whose question was closed or dropped in the last 24 hours: your answer is given, the coordinator has not taken it up
+yet. It is no contradiction and does not count as waiting for you; a question the inbox closed on its own (a probe that
+held, a mute rule) is no answer. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
 answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
 needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
 
