@@ -46,7 +46,7 @@ SERVICE = "daily-block"
 STEPS = ("done", "outdated", "later", "waiting", "bridge", "mine")
 VERDICT = ("approve", "reject")  # the only steps of an inbox item that waits for a yes or a no
 DEFAULTS = {"size": 8,           # points in the stale part
-            "due": 5,            # due points that may come on top
+            "due": 5,            # due points that may come on top; an answer about to expire comes beside them
             "grace_days": 3,     # days after a date before it counts as passed
             "later_days": 14,    # "later" is the Monday after this many days
             "rest_days": 7,      # "stays with me" and "you do it" are not asked again for this long
@@ -447,6 +447,10 @@ class Block:
 
     def due(self, items: list | None = None) -> list:
         """[(id, reason)] of what is due today or tomorrow or urgent. Resting, ideas and what the Bridge may do alone are not."""
+        return [(pid, why) for pid, why, _ in self.due_points(items)]
+
+    def due_points(self, items: list | None = None) -> list:
+        """What due() answers, each with whether it is an answer about to expire: that one waits behind no limit."""
         tomorrow = self.today + dt.timedelta(days=1)
 
         def near(d):
@@ -455,7 +459,7 @@ class Block:
         def words(d):
             return self.t("due_today") if d == self.today else self.t("due_tomorrow") if d == tomorrow \
                 else self.t("due_was", day=self.date(d))
-        out, tasks = [], set()
+        out, tasks, ending = [], set(), set()
         for it in self.inbox_items() if items is None else items:
             back, d = day(it.get("deferred_until")), day(it.get("due"))
             if it.get("kind") == "idea" or it.get("gate") == "free" or (back and back > self.today):
@@ -463,6 +467,7 @@ class Block:
             ends = day(it.get("expires_at")) if verdict_only(it) else None
             if ends and self.today <= ends <= tomorrow:       # after that nobody waits for the answer any more
                 out.append((ends, f"inbox:{it['id']}", self.t("ends_today" if ends == self.today else "ends_tomorrow")))
+                ending.add(f"inbox:{it['id']}")
                 tasks.add(it.get("task"))
             elif near(d) or it.get("urgency") == "now":
                 out.append((d or self.today, f"inbox:{it['id']}", words(d) if near(d) else self.t("urgent")))
@@ -473,18 +478,23 @@ class Block:
             d = day(nxt.get("due") or nxt.get("check"))
             if fm.get("status") in ("doing", "review") and near(d) and not (quiet and quiet > self.today) and path.parent.name not in tasks:
                 out.append((d, f"task:{path.parent.name}", words(d)))
-        return [(pid, why) for _, pid, why in sorted(out)]
+        return [(pid, why, pid in ending) for _, pid, why in sorted(out)]
 
     def with_due(self, st: dict) -> dict:
         """What falls due comes to the front during the day too, as soon as it is in the inbox or in a task."""
         try:
-            found = self.due()
+            found = self.due_points()
         except (OSError, ValueError, AttributeError):
             return st                  # the block stays usable while the inbox cannot be read
         skip = {p["id"] for p in st["points"]} | {k for k, v in st["resting"].items() if v > self.today.isoformat()}
         at = sum(1 for p in st["points"] if p.get("due"))
-        new = [{"id": i, "why": w, "suggest": "waiting" if self.held_by(i) else None, "left": 0, "due": True}
-               for i, w in found if i not in skip][:max(0, self.set["due"] - at)]
+        room, new = self.set["due"] - sum(1 for p in st["points"] if p.get("due") and not p.get("ends")), []
+        for i, why, ends in found:
+            if i in skip or (not ends and room <= 0):
+                continue
+            room -= not ends
+            new.append({"id": i, "why": why, "suggest": "waiting" if self.held_by(i) else None, "left": 0, "due": True,
+                        **({"ends": True} if ends else {})})
         if new:
             st["points"][at:at] = new
             self.save(st)

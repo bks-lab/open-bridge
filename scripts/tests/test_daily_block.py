@@ -234,6 +234,20 @@ def test_an_answer_is_due_before_it_expires_and_an_expired_one_is_an_ordinary_po
     assert "done" in [a["id"] for a in row["actions"]]
 
 
+def test_an_answer_about_to_expire_comes_in_whatever_the_limit(tmp_path):
+    day = dt.date(2099, 12, 22)
+    late = [task(tmp_path, f"t{n}", "next: {what: x, who: me, check: 2099-12-21}\n") for n in range(3)]
+    ends = [held(tmp_path, i, "2099-12-23T09:00:00+01:00") for i in ("1a", "1b")]
+    ids = [r["id"] for r in block(tmp_path, day, due=2).rows()]
+    assert ids == [*late[:2], *ends], "two places for what is due, and both answers beside them"
+    ends.append(held(tmp_path, "1c", "2099-12-22T18:00:00+01:00"))
+    ids = [r["id"] for r in block(tmp_path, day, due=2).rows()]
+    assert set(ids) == {*late[:2], *ends} and len(ids) == 5, "one that comes in later, the block already full"
+    (tmp_path / "work/tasks/t0/STATUS.md").write_text("---\nslug: t0\nstatus: done\n---\n", encoding="utf-8")
+    block(tmp_path, day, due=2).act(late[1], "mine")
+    assert late[2] in [r["id"] for r in block(tmp_path, day, due=2).rows()], "the answers take no place of the others"
+
+
 def test_an_answer_given_on_the_phone_leaves_the_block(tmp_path):
     pid = held(tmp_path, "1a", urgency="now")
     lay(block(tmp_path), [found(pid)])
