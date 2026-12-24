@@ -10,11 +10,14 @@ contradict each other; the page only draws it. It reads and never writes: an ans
 - **A contradiction** is a kind and the ids it is about, the words are the page's (text-delegations.js). A source that
   did not answer contradicts nothing: `scanned`, `inbox` and a pull request's state are then unknown.
 - **GitHub** is asked through `briefing.py detail`, which keeps an answer for ten minutes, on a thread of its own: at
-  most ASK_MAX pull requests a time, never two times within ASK_GAP_S, the ones not looked at for longest first.
+  most ASK_MAX calls a time, never two times within ASK_GAP_S, the ones not looked at for longest first. "Done, but its
+  pull request is open" needs an answer read after the list was last written, so such a part is asked past that keep.
+- **What a Yes does** (`yes_plan`) is worked out here for the page and again for the click (actions_work.py do_it `said`).
 - Every page holds `state()` (is there a tab, its count, a number that moves with each change) and reads the rest.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import threading
@@ -22,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import parts as pt
-from . import details
+from . import details, model as m
 
 PAGE = "@delegations"
 ASK_MAX = 12                # pull requests per refresh
@@ -30,7 +33,10 @@ ASK_GAP_S = 60              # between two refreshes
 PULL_FRESH_S = 600          # as long as briefing.py keeps an answer
 GIVE_UP = 3                 # calls in a row without an answer end a refresh
 ASK_TIMEOUT = 40
+INBOX_GAP_S = 60            # after an inbox that did not answer
+QUIET_S = 900               # nothing of a task moved for this long before "nobody is at work" is said
 DETAIL_MAX = 600
+COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
 ASKS = ("decision", "question")
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
@@ -78,6 +84,17 @@ def at_work(session: dict) -> bool | None:
     return None if session.get("status") == "unknown" else False
 
 
+def surely_idle(session: dict) -> bool:
+    """Known to rest: neither in a shell command nor in a state nobody could read"""
+    return session.get("status") == "idle" and at_work(session) is False
+
+
+def nobody_there(own: list[dict], free: list[dict], moved_ms: float, now: float) -> bool:
+    """Whether it is certain that no session works on a task. `own`: its sessions, `free`: those that belong to no task,
+    any of which could be its coordinator; `moved_ms`: when something of the task or of one of them last moved"""
+    return all(surely_idle(x) for x in (*own, *free)) and now - moved_ms >= QUIET_S * 1000
+
+
 def tab_of(sessions: list[dict]) -> dict | None:
     """The tab to go to: of a session at work first"""
     tab = next((x["tab"] for x in sorted(sessions, key=lambda x: not at_work(x)) if x.get("tab")), None)
@@ -85,50 +102,67 @@ def tab_of(sessions: list[dict]) -> dict | None:
 
 
 def pull_of(data: Any) -> dict:
-    """{state, ci} from an answer of `briefing.py detail`; nothing from an issue or an old kept answer that may have moved on"""
+    """{state, ci, read} from an answer of `briefing.py detail`, `read` its own time where it says it; nothing from an
+    issue or an old kept answer that may have moved on"""
     if not isinstance(data, dict) or data.get("type") != "pr" or (data.get("stale") and data.get("state") != "merged"):
         return {}
     checks = (data.get("pr") or {}).get("checks") or {}
     word = checks.get("state")
     ci = ("failing" if checks.get("failing") or word in ("failure", "error") else "running" if checks.get("running") or word in ("pending", "expected")
           else "passed" if word == "success" else None)
-    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci}
+    try:
+        read = dt.datetime.fromisoformat(data["fetched_at"]).timestamp() * 1000
+    except (KeyError, TypeError, ValueError):
+        read = None
+    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci, "read": read}
 
 
-def question_of(item: dict, titles: dict[str, str]) -> dict | None:
-    """An open decision or question of one of these tasks as the page asks it"""
-    slug = item.get("task")
-    if item.get("state") != "open" or item.get("kind") not in ASKS or slug not in titles or not details.INBOX_ID_RE.match(str(item.get("id"))):
-        return None
+def part_of(item: dict) -> str | None:
+    """The part a question names in its key (`delegate:<task>:<part>:...`)"""
     named = KEY_RE.match(str(item.get("key") or ""))
+    return named[2] if named and named[1] == item.get("task") else None
+
+
+def question_of(item: dict, card: dict) -> dict | None:
+    """An open decision or question of a task as the page asks it; what its yes does is added by the caller"""
+    if item.get("state") != "open" or not details.INBOX_ID_RE.match(str(item.get("id"))):
+        return None
     return {"key": f"inbox:{item['id']}", "id": item["id"], "kind": item["kind"], "gate": item.get("gate"), "urgency": item.get("urgency"),
-            "summary": str(item.get("summary") or item["id"]), "detail": str(item.get("detail") or "").strip()[:DETAIL_MAX], "task": slug, "title": titles[slug],
-            "part": named[2] if named and named[1] == slug else None}
+            "summary": str(item.get("summary") or item["id"]), "detail": str(item.get("detail") or "").strip()[:DETAIL_MAX], "task": card["slug"], "title": card["title"],
+            "part": part_of(item)}
 
 
-def answered_parts(items: list[dict]) -> set[tuple[str, str]]:
-    """(task, part) of every question that named its part and is open no more"""
-    named = (KEY_RE.match(str(i.get("key") or "")) for i in items if i.get("kind") in ASKS and i.get("state") in ("approved", "done", "dropped"))
-    return {(m[1], m[2]) for m in named if m}
+def held_of(item: dict) -> dict | None:
+    """A question that exists but asks nobody now: put off until a day, or waiting for a condition"""
+    if item.get("state") == "deferred":
+        return {"state": "deferred", "until": str(item["deferred_until"]) if item.get("deferred_until") else None}
+    return {"state": "waiting", "until": None} if item.get("state") == "waiting" else None
 
 
-def contradictions(parts: list[dict], asked: bool | None, idle: bool, answered: set[str] = frozenset()) -> list[dict]:
-    """Where the list and another source say different things. `asked`: a question that names no part of this list is
-    open (None: the inbox did not answer); `idle`: the sessions were read and none of the task is at work;
-    `answered`: the parts whose question the person settled already"""
+def command_of(item: dict) -> str | None:
+    """The command a yes to this item runs, as the item's own card shows it (details.py action_display)"""
+    argv = item["action"].get("argv") if isinstance(item.get("action"), dict) else None
+    text = " ".join(str(a) for a in argv) if isinstance(argv, list) else ""
+    return (text if len(text) <= COMMAND_MAX else f"{text[:COMMAND_MAX]} ...") or None
+
+
+def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[dict]:
+    """Where the list and another source say different things. `asked`: a question that names no part of this list
+    exists (None: the inbox did not answer); `idle`: it is certain that no session works on the task"""
     def of(test: Callable[[dict], bool]) -> list[str]:
         return [p["id"] for p in parts if test(p)]
-    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"]) if asked is False else [],
+    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"]) if asked is False else [],
              "still_open": of(lambda p: p["state"] == "done" and p["github"] == "open"),
              "merged": of(lambda p: p["state"] not in ("done", "dropped") and p["github"] == "merged"),
              "closed": of(lambda p: p["state"] != "dropped" and p["github"] == "closed"),
              "nobody": of(lambda p: p["state"] in pt.WORKING and not (p["github"] == "open" and p["ci"] == "running")) if idle else []}
     red = {p["id"] for p in parts if p["ci"] == "failing" and p["github"] == "open"}
-    return [{"kind": kind, "parts": ids, **({"red": [i for i in ids if i in red], "answered": [i for i in ids if i in answered]} if kind == "no_question" else {})} for kind, ids in found.items() if ids]
+    return [{"kind": kind, "parts": ids, **({"red": [i for i in ids if i in red]} if kind == "no_question" else {})} for kind, ids in found.items() if ids]
 
 
-def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, pulls: dict[str, dict], scanned: bool, answered: set[str] = frozenset()) -> dict:
-    """One project. `questions`: the open ones of this task, None when the inbox did not answer"""
+def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held: list[tuple[str | None, dict]], pulls: dict[str, dict], idle: bool, twin: bool = False) -> dict:
+    """One project. `questions`: the open ones of this task, None when the inbox did not answer; `held`: (part, held_of)
+    of the others that exist; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
     raw = task["parts"]["list"]
     by_id, place = {p["id"]: p for p in raw}, columns(raw)
     named: dict[str, list] = {i: [] for i in by_id}
@@ -137,33 +171,39 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, pull
         for a in x["agents"]["running"]:
             word = AGENT_RE.match(a.get("description") or "")
             named.get(word[1].lower() if word else "", loose).append(a)
-    asks = {q["part"] for q in questions or []}
+    asks, off = {q["part"] for q in questions or []}, dict(held)
+    asked = None if questions is None or twin else any(i not in by_id for i in (*asks, *off))
     parts = []
     for p in raw:
         i, pull = p["id"], pulls.get(p.get("pr") or "") or {}
+        if p["state"] == "done" and pull.get("state") == "open" and pull["read"] < task["changed_ms"]:
+            pull = {}               # read before the list was last written: it may have been merged since
         github, ci = pull.get("state"), pull.get("ci")
-        hangs = github == "open" and ci == "failing" and (p["state"] in pt.WORKING or (p["state"] == "decision" and i not in asks))
+        unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off
+        hangs = github == "open" and ci == "failing" and (p["state"] in pt.WORKING or unasked)
         parts.append({**p, "needs": p.get("needs") or [], "after": [q["id"] for q in raw if i in (q.get("needs") or [])],
                       "waits_for": [n for n in p.get("needs") or [] if not pt.ground(by_id[n])], "column": place[i],
-                      "github": github, "ci": ci, "shown": "stuck" if hangs else p["state"], "asks": i in asks, "agents": named[i]})
+                      "github": github, "ci": ci, "shown": "stuck" if hangs else p["state"], "asks": i in asks, "held": None if i in asks else off.get(i),
+                      "agents": named[i]})
     running = sum(x["agents"]["running_count"] for x in sessions)
-    states = [at_work(x) for x in sessions]
-    return {"slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
+    return {"key": task["key"], "slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
             "done": task["parts"]["done"], "total": task["parts"]["total"], "parts": parts, "edges": edges(raw), "agents": loose, "running": running,
-            "more_agents": running - len(loose) - sum(len(v) for v in named.values()), "tab": tab_of(sessions), "at_work": True in states,
-            "asks": len(questions or []),
-            "contradictions": contradictions(parts, None if questions is None else any(i not in by_id for i in asks),
-                                             scanned and all(s is False for s in states), answered)}
+            "more_agents": running - len(loose) - sum(len(v) for v in named.values()), "tab": tab_of(sessions), "at_work": any(at_work(x) for x in sessions),
+            "asks": len(questions or []), "contradictions": contradictions(parts, asked, idle and not twin)}
 
 
 class Delegations:
     def __init__(self, app: Any):
         self.app = app
         self.lock = threading.Lock()            # the fields below, held for moments only
+        self.building = threading.Lock()        # one build at a time, so the last one saw the newest of every source
         self.files: dict[str, tuple] = {}       # path -> (mtime, size, what read_task found)
         self.items: list | None = None          # the inbox as last read; None: it did not answer
+        self.reads = self.read = 0              # readings of the inbox begun, and the newest one that came in
+        self.failed_ms: float | None = None     # when the inbox last did not answer
+        self.moved: dict[str, float] = {}       # card key -> when a session was last seen at work on it
         self.scanned = False                    # whether the sessions of this machine were read at all
-        self.pulls: dict[str, dict] = {}        # owner/repo#n -> {at, state, ci}
+        self.pulls: dict[str, dict] = {}        # owner/repo#n -> {at, state, ci, read}
         self.asked_ms: float | None = None
         self.asking = False
         self.built: dict = {"cards": [], "questions": [], "loose": [], "running": 0}
@@ -192,102 +232,171 @@ class Delegations:
                     kept = (st.st_mtime_ns, st.st_size, read_task(path))
                 seen[str(path)] = kept
                 if kept[2]:
-                    out.append({"slug": slug, "stream": kind == "streams", **kept[2]})
+                    out.append({"key": f"{kind}/{slug}", "slug": slug, "stream": kind == "streams", "changed_ms": st.st_mtime_ns / 1e6, **kept[2]})
         self.files = seen
         return out
+
+    def read_inbox(self, force: bool = False) -> None:
+        """The inbox anew; one that did not answer is left alone for INBOX_GAP_S, unless the person just answered"""
+        now = self.app.clock()
+        with self.lock:
+            if not force and self.failed_ms is not None and 0 <= now - self.failed_ms < INBOX_GAP_S * 1000:
+                return
+            self.reads += 1
+            mine = self.reads
+        rows = self.app.inbox_listing()
+        with self.lock:
+            if mine > self.read:            # a later reading may have come in first
+                self.read, self.items, self.failed_ms = mine, rows, None if rows is not None else now
 
     def ask_github(self, tasks: list[dict]) -> None:
         """Start a refresh for what is due, never two at once; a merged pull request stays merged"""
         now = self.app.clock()
+        # each pull request with the time an answer about it must be younger than (a part the list calls done)
+        needed: dict[str, float] = {}
+        for t in tasks:
+            for p in t["parts"]["list"]:
+                if p.get("pr") and p["state"] != "dropped":
+                    needed[p["pr"]] = max(needed.get(p["pr"], 0), t["changed_ms"] if p["state"] == "done" else 0)
         with self.lock:
-            refs = dict.fromkeys(p["pr"] for t in tasks for p in t["parts"]["list"] if p.get("pr") and p["state"] != "dropped")
-            due = [r for r in refs if self.pulls.get(r, {}).get("state") != "merged" and not 0 <= now - self.pulls.get(r, {"at": -1e15})["at"] < PULL_FRESH_S * 1000]
-            due = sorted(due, key=lambda r: self.pulls.get(r, {}).get("at", 0))[:ASK_MAX]
+            kept = dict(self.pulls)
+            old = {r for r, at in needed.items() if kept.get(r, {}).get("state") == "open" and kept[r]["read"] < at}
+            due = [r for r in needed if r in old or (kept.get(r, {}).get("state") != "merged" and not 0 <= now - kept.get(r, {"at": -1e15})["at"] < PULL_FRESH_S * 1000)]
+            due.sort(key=lambda r: (r not in old, kept.get(r, {}).get("at", 0)))
             if self.asking or not due or (self.asked_ms is not None and 0 <= now - self.asked_ms < ASK_GAP_S * 1000):
                 return
             self.asking, self.asked_ms = True, now
 
         def run() -> None:
-            silent = 0
+            silent = calls = 0
             try:
                 for ref in due:
-                    found = self.ask_one(ref)
+                    if calls >= ASK_MAX or silent >= GIVE_UP:
+                        break
+                    found = self.ask_one(ref, ref in old)
+                    calls += 1
+                    if ref not in old and found.get("state") == "open" and found["read"] < needed[ref] and calls < ASK_MAX:
+                        found = self.ask_one(ref, True)         # briefing.py kept it from before the list was written
+                        calls += 1
                     with self.lock:
                         self.pulls[ref] = {"at": self.app.clock(), **found}
                     silent = 0 if found else silent + 1
-                    if silent >= GIVE_UP:
-                        break
             except Exception as exc:  # noqa: BLE001 - what was not answered reads as unknown
                 self.app.log_error(f"delegations: GitHub: {exc!r}")
             finally:
                 with self.lock:
                     self.asking = False
-                self.update()
+                self.update(tell=True)          # also without news: the page says that GitHub is being asked
         self.start_thread(run)
 
-    def ask_one(self, ref: str) -> dict:
-        runner = self.app.runner
-        run = self.app.run([runner.python, runner.script("scripts/briefing.py"), "--root", str(self.app.root), "detail", ref], ASK_TIMEOUT)
+    def ask_one(self, ref: str, fresh: bool = False) -> dict:
+        runner, began = self.app.runner, self.app.clock()
+        run = self.app.run([runner.python, runner.script("scripts/briefing.py"), "--root", str(self.app.root), "detail", ref, *(["--fresh"] if fresh else [])], ASK_TIMEOUT)
         try:
-            return pull_of(json.loads(run.out.strip().splitlines()[-1])) if run.ok else {}
+            found = pull_of(json.loads(run.out.strip().splitlines()[-1])) if run.ok else {}
         except (ValueError, IndexError):
             return {}
+        return {**found, "read": found["read"] if found["read"] is not None else began} if found else {}
+
+    # ------------------------------------------------------------ what a yes does
+
+    def yes_plan(self, item: dict) -> dict:
+        """What the yes to this inbox item does right now: {do: run, command}, its own action on the next pass;
+        {do: start}, an agent; {do: approve, why}, only the yes, since a session or a tab works on the task already
+        (`works`, every way the server knows) or no driver could start one (`no_driver`)"""
+        command = command_of(item)
+        if command:
+            return {"do": "run", "command": command}
+        slug, iid = item.get("task"), item.get("id")
+        works = (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
+                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") == iid) for t in self.app.tabs.tab_list())
+                 or bool({slug, iid} & set(self.app.collector.starting_items())))
+        if works:
+            return {"do": "approve", "why": "works"}
+        return {"do": "start"} if "launch" in self.app.driver_caps() else {"do": "approve", "why": "no_driver"}
 
     # ------------------------------------------------------------ putting them together
 
-    def update(self, inbox: bool = False, tasks: list[dict] | None = None) -> None:
-        """Build the page's data anew, with `inbox` from a new reading of it, and tell every page when it changed"""
+    def update(self, inbox: bool = False, tasks: list[dict] | None = None, force: bool = False, tell: bool = False) -> None:
+        """Build the page's data anew, with `inbox` from a new reading of it (`force`: even right after one that
+        failed), and tell every page when it changed, or in any case with `tell`"""
         self.looked = True
-        tasks = self.tasks() if tasks is None else tasks
-        built = {"cards": [], "questions": [], "loose": [], "running": 0}
-        if tasks:
-            if inbox:
-                self.items = self.app.inbox_listing()
-            built = self.build(tasks)
-        said = json.dumps(built, sort_keys=True, default=str)
-        with self.lock:
-            self.built = built
-            if said == self.told or (not tasks and not self.told):
-                return
-            self.told = said
-            self.rev += 1
+        if inbox and (self.tasks() if tasks is None else tasks):
+            self.read_inbox(force)
+        with self.building:
+            tasks = self.tasks()
+            built = self.build(tasks) if tasks else {"cards": [], "questions": [], "loose": [], "running": 0}
+            said = json.dumps(built, sort_keys=True, default=str)
+            with self.lock:
+                self.built = built
+                if (said == self.told and not tell) or (not tasks and not self.told):
+                    return
+                self.told = said
+                self.rev += 1
         self.app.broadcast("delegations", self.state())
 
     def build(self, tasks: list[dict]) -> dict:
-        titles, works = {t["slug"]: t["title"] for t in tasks}, self.app.session_tasks()
-        questions = None
-        if self.items is not None:
-            rows = sorted((i for i in self.items if isinstance(i, dict)), key=lambda i: (i.get("urgency") != "now", str(i.get("created") or "")))
-            questions = [q for q in (question_of(i, titles) for i in rows) if q]
-        of: dict[str, list] = {slug: [] for slug in titles}
-        loose = []
+        works, now = self.app.session_tasks(), self.app.clock()
+        of_slug: dict[str, list] = {}           # a task before a stream of the same name
+        for t in tasks:
+            of_slug.setdefault(t["slug"], []).append(t)
+
+        def card_for(item: dict) -> dict:
+            named, both = part_of(item), of_slug[item["task"]]
+            return next((t for t in both if any(p["id"] == named for p in t["parts"]["list"])), both[0])
+        with self.lock:
+            pulls, items = dict(self.pulls), self.items
+        questions: list[dict] = []
+        asks: dict[str, list] = {t["key"]: [] for t in tasks}
+        held: dict[str, list] = {t["key"]: [] for t in tasks}
+        for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("kind") in ASKS and i.get("task") in of_slug),
+                        key=lambda i: (i.get("urgency") != "now", str(i.get("created") or ""))):
+            card, off = card_for(i), held_of(i)
+            q = question_of(i, card)
+            if q:
+                # a yes only where the question is one, and never for what is the person's alone to do
+                questions.append({**q, "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
+                asks[card["key"]].append(q)
+            elif off:
+                held[card["key"]].append((part_of(i), off))
+        own: dict[str, list] = {t["key"]: [] for t in tasks}
+        loose, free = [], []
         for x in self.app.sessions.state():
             slug = (works.get(x.get("sid") or "") or {}).get("task")
-            if slug in of:
-                of[slug].append(x)
-            elif not slug and x["agents"]["running_count"]:
-                loose.append({"id": x["id"], "name": x["name"], "project": x["project"], "tab": tab_of([x]), "running": x["agents"]["running_count"],
-                              "agents": x["agents"]["running"], "more_agents": x["agents"]["running_count"] - len(x["agents"]["running"])})
-        with self.lock:
-            pulls = dict(self.pulls)
-        settled = answered_parts([i for i in self.items or [] if isinstance(i, dict)])
-        cards = [card_of(t, of[t["slug"]], None if questions is None else [q for q in questions if q["task"] == t["slug"]], pulls, self.scanned,
-                         {part for slug, part in settled if slug == t["slug"]}) for t in tasks]
+            if slug in of_slug:
+                own[of_slug[slug][0]["key"]].append(x)
+            elif not slug:
+                free.append(x)
+                if x["agents"]["running_count"]:
+                    loose.append({"id": x["id"], "name": x["name"], "project": x["project"], "tab": tab_of([x]), "running": x["agents"]["running_count"],
+                                  "agents": x["agents"]["running"], "more_agents": x["agents"]["running_count"] - len(x["agents"]["running"])})
+        free_moved = max((self.app.sessions.moved_ms(x["sid"]) for x in free), default=0)
+        cards = []
+        for t in tasks:
+            key, mine = t["key"], own[t["key"]]
+            if any(at_work(x) for x in mine):
+                self.moved[key] = now
+            moved = max(t["changed_ms"], self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0 if mine else free_moved)
+            cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
+                                 self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1))
 
         def rank(card: dict) -> int:
-            asks = card["asks"] or (questions is None and any(p["state"] == "decision" for p in card["parts"]))
-            return 0 if asks else 1 if card["contradictions"] or card["problem"] else 2 if card["at_work"] else 3
+            waits = card["asks"] or (items is None and any(p["state"] == "decision" for p in card["parts"]))
+            return 0 if waits else 1 if card["contradictions"] or card["problem"] else 2 if card["at_work"] else 3
         cards.sort(key=rank)
-        return {"cards": cards, "questions": questions or [], "loose": loose, "running": sum(c["running"] for c in (*cards, *loose)),
-                "inbox": questions is not None}
+        return {"cards": cards, "questions": questions, "loose": loose, "running": sum(c["running"] for c in (*cards, *loose)),
+                "inbox": items is not None}
 
     # ------------------------------------------------------------ when something may have changed
 
     def on_sessions(self) -> None:
-        """After each scan of the sessions; the inbox is not read again for it"""
+        """After each scan of the sessions, on the thread of the tab poll: the inbox is never read on it"""
         self.scanned = True
         tasks = self.tasks()
-        self.update(inbox=bool(tasks) and self.items is None, tasks=tasks)
+        self.update(tasks=tasks)
+        now = self.app.clock()
+        if tasks and self.items is None and not (self.failed_ms is not None and 0 <= now - self.failed_ms < INBOX_GAP_S * 1000):
+            self.on_model()
         if tasks and self.app.hub.shows(PAGE):
             self.ask_github(tasks)
 
@@ -319,7 +428,7 @@ class Delegations:
             self.app.inbox_cache = (0.0, None)
         tasks = self.tasks()
         self.ask_github(tasks)
-        self.update(inbox=True, tasks=tasks)
+        self.update(inbox=True, tasks=tasks, force=fresh)
         with self.lock:
             built = {k: v for k, v in self.built.items() if k != "inbox"}
             return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "inbox": self.items is not None, "asking": self.asking}}

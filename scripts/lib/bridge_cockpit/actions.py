@@ -45,7 +45,7 @@ from .actions_base import (ACCOUNT_STATUSES, ASK_HASH_RE, BOARD_DEFAULTS, BOARD_
                            READ_ONLY_VERBS, REASON_MAX, FINDING_KEY_RE, ROUTE_BY, ROW_REF_RE, ROW_STEP_RE, RUN_ID_RE, SESSION_ID_RE, SLUG_RE, SPEC, TAB_REF_RE,
                            POINT_STATES, STEP_MAX, TAB_STATES, TEAM_RE, TILE_ID_RE, TITLE_MAX, TOUR_HOW, UNDO_TOKEN_RE, URGENCIES, WORKER_REF_RE, WS_REF_RE,
                            ActionError, Ctx, bad_arg, check_date, check_day, check_key, check_later_day, check_term_steps,
-                           check_text)
+                           check_text, YES_PLANS)
 from .actions_chats import ChatVerbs
 from .actions_launch import LaunchSteps
 from .actions_pages import PageVerbs
@@ -122,6 +122,7 @@ CHOICE_KINDS: dict[str, tuple[tuple, str]] = {
     "tour_how": (TOUR_HOW, "finished or skipped"),
     "themes_mode": (thm.MODES, "assign or regroup"),
     "by": (BY_CHOICES, "suggestion, batch or instruction"),
+    "yes_plan": (YES_PLANS, "run, start or approve"),
 }
 
 

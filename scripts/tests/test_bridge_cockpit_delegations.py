@@ -6,7 +6,9 @@ Neither GitHub nor a session of this machine is ever read.
 """
 from __future__ import annotations
 
+import itertools
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,8 +20,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.bridge_cockpit import access, delegations as dg  # noqa: E402
 from lib.bridge_cockpit.runner import RunResult  # noqa: E402
-from test_bridge_cockpit import World, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
+from test_bridge_cockpit import NOW, World, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
 
+STAMP = itertools.count()
 SID = "00000000-0000-4000-8000-00000000000{}"
 
 
@@ -34,7 +37,13 @@ def write_task(root: Path, slug: str, parts, title="Export for app", kind="tasks
     folder.mkdir(parents=True, exist_ok=True)
     head = f"---\nstatus: {status}\nparts: {json.dumps(parts)}\n---\n" if parts is not None else f"---\nstatus: {status}\n---\n"
     (folder / "STATUS.md").write_text(f"{head}\n# {title}\n", encoding="utf-8")
-    return folder / "STATUS.md"
+    return at(folder / "STATUS.md", NOW - 3_600_000 + next(STAMP))
+
+
+def at(path: Path, ms: float) -> Path:
+    """The file as last written then, on the test's clock"""
+    os.utime(path, ns=(int(ms * 1e6), int(ms * 1e6)))
+    return path
 
 
 def agent(description, since=1):
@@ -63,6 +72,7 @@ class Bridge:
         self.pulls: dict = {}
         self.items: list | None = []
         self.asked: list[str] = []
+        self.fresh: list[bool] = []
         self.events: list = []
         real = self.app.broadcast
         self.app.broadcast = lambda name, payload: (self.events.append((name, payload)), real(name, payload))[1]
@@ -70,8 +80,9 @@ class Bridge:
         world.runner.handlers["briefing.detail"] = self.detail
 
     def detail(self, argv):
-        ref = argv[-1]
+        ref = argv[argv.index("detail") + 1]
         self.asked.append(ref)
+        self.fresh.append("--fresh" in argv)
         if ref not in self.pulls:
             return RunResult(False, 1, "", json.dumps({"ok": False, "error": "no answer"}), 1)
         return ok({"ok": True, "ref": ref, "type": "pr", "state": "open", "pr": {"checks": {"state": None, "failing": [], "running": []}}, **self.pulls[ref]})
@@ -182,19 +193,25 @@ def test_sessions_with_agents_and_no_task_run_without_a_project(b):
 
 def test_a_decision_without_a_question_is_named_and_one_with_a_question_is_not(b):
     write_task(b.root, "export", [part("write", "decision"), part("page", "decision")])
-    assert b.card()["contradictions"] == [{"kind": "no_question", "parts": ["write", "page"], "red": [], "answered": []}]
+    assert b.card()["contradictions"] == [{"kind": "no_question", "parts": ["write", "page"], "red": []}]
     b.items = [question(key="delegate:export:write:merge")]
-    assert b.card()["contradictions"] == [{"kind": "no_question", "parts": ["page"], "red": [], "answered": []}]
+    assert b.card()["contradictions"] == [{"kind": "no_question", "parts": ["page"], "red": []}]
     b.items = [question(key=None)]                   # which part it means is not known: nothing is claimed
     assert b.kinds() == []
     b.items = [question(state="closed"), question(2, kind="fyi"), question(3, task="other")]
     assert b.kinds() == ["no_question"]
 
 
-def test_a_question_the_person_settled_is_said_to_be_answered(b):
-    write_task(b.root, "export", [part("write", "decision"), part("page", "decision")])
-    b.items = [question(key="delegate:export:write:merge", state="approved"), question(2, key="delegate:other:page:merge", state="done")]
-    assert b.card()["contradictions"] == [{"kind": "no_question", "parts": ["write", "page"], "red": [], "answered": ["write"]}]
+def test_a_question_put_off_or_waiting_exists(b):
+    write_task(b.root, "export", [part("write", "decision"), part("page", "decision"), part("ship", "decision")])
+    b.items = [question(key="delegate:export:write:merge", state="deferred", deferred_until="2026-10-20"),
+               question(2, key="delegate:export:page:merge", state="waiting")]
+    card = b.card()
+    assert card["contradictions"] == [{"kind": "no_question", "parts": ["ship"], "red": []}]
+    assert [p["held"] for p in card["parts"]] == [{"state": "deferred", "until": "2026-10-20"}, {"state": "waiting", "until": None}, None]
+    assert b.view()["questions"] == []
+    b.items = [question(key=None, state="deferred", deferred_until="2026-10-20")]      # whichever part it means
+    assert b.kinds() == []
 
 
 def test_an_inbox_that_did_not_answer_is_no_contradiction(b):
@@ -215,17 +232,36 @@ def test_github_against_the_list(b):
     assert by_id(b.card())["e"]["github"] is None and by_id(b.card())["a"]["url"] == "https://github.com/acme/app/pull/1"
 
 
-def test_nobody_at_work_is_said_only_after_a_scan(b):
+def test_nobody_at_work_is_said_only_when_it_is_certain(b):
     write_task(b.root, "export", [part("a", "building"), part("b", "checking"), part("c")])
+    write_task(b.root, "plain", None)
     b.page.scanned = False
     assert b.kinds() == []
     b.sessions()
     assert b.card()["contradictions"] == [{"kind": "nobody", "parts": ["a", "b"]}]
-    b.sessions(session(1, "export", status="idle"))
+    b.sessions(session(1, "export", status="idle"), session(2, "plain"))
     assert b.kinds() == ["nobody"]
-    for at_work in (session(1, "export"), session(1, "export", [agent("x")], status="idle"), session(1, "export", status="unknown")):
-        b.sessions(at_work)
-        assert b.kinds() == [], at_work["status"]
+    b.sessions(session(1, None, status="idle"))
+    assert b.kinds() == ["nobody"]
+    for kind in ({"status": "busy"}, {"status": "shell"}, {"status": "unknown"}, {"status": "idle", "agents": [agent("x")]}):
+        for task in ("export", None):                       # a session of the task, then one that belongs to none
+            b.page.moved.clear()
+            b.sessions(session(3 if task else 4, task, **kind))
+            assert b.kinds() == [], (kind, task)
+
+
+def test_an_agent_that_is_silent_for_a_while_is_not_gone(b):
+    path = write_task(b.root, "export", [part("a", "building")])
+    b.sessions(session(1, "export", [agent("a: x")], status="idle"))
+    b.sessions(session(1, "export", status="idle"))         # no agent wrote for two minutes
+    assert b.kinds() == []
+    b.world.clock.now += dg.QUIET_S * 1000
+    assert b.kinds() == ["nobody"]
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now - 60_000}
+    assert b.kinds() == []
+    b.app.sessions.moved = {}
+    at(path, b.world.clock.now - 60_000)
+    assert b.kinds() == []
 
 
 def test_a_part_that_waits_for_its_ci_is_not_stalled_and_one_with_red_ci_hangs(b):
@@ -237,9 +273,13 @@ def test_a_part_that_waits_for_its_ci_is_not_stalled_and_one_with_red_ci_hangs(b
     card = b.card()
     assert [p["shown"] for p in card["parts"]] == ["checking", "stuck", "checking"]
     assert [p["ci"] for p in card["parts"]] == ["running", "failing", None]
-    assert card["contradictions"] == [{"kind": "no_question", "parts": ["b"], "red": ["b"], "answered": []}, {"kind": "nobody", "parts": ["c"]}]
+    assert card["contradictions"] == [{"kind": "no_question", "parts": ["b"], "red": ["b"]}, {"kind": "nobody", "parts": ["c"]}]
     b.items = [question(key="delegate:export:b:merge")]
     assert by_id(b.card())["b"]["shown"] == "decision"       # it does wait for the person
+    for rows in ([question(key=None)], [question(key="delegate:export:b:merge", state="deferred", deferred_until="2026-10-20")], None):
+        b.items = rows
+        b.app.inbox_cache = (0.0, None)
+        assert (by_id(b.card())["b"]["shown"], by_id(b.card())["b"]["ci"]) == ("decision", "failing")
 
 
 # ------------------------------------------------------------ GitHub is asked within a limit
@@ -289,7 +329,167 @@ def test_a_merged_one_is_not_asked_again_and_a_silent_github_is_left_alone(b):
     assert len(b.asked) == n == 3 + 8
 
 
+def test_done_but_open_needs_an_answer_read_after_the_list_was_written(b):
+    path = write_task(b.root, "export", [part("a", "checking", pr="acme/app#1"), part("b", "checking", pr="acme/app#2")])
+    b.view()
+    b.pulls = {"acme/app#1": {"state": "open"}, "acme/app#2": {"state": "open"}}
+    b.world.clock.now += dg.PULL_FRESH_S * 1000
+    b.view()
+    b.asked.clear(), b.fresh.clear()
+    b.world.clock.now += dg.ASK_GAP_S * 1000 / 2
+    write_task(b.root, "export", [part("a", "done", pr="acme/app#1"), part("b", "checking", pr="acme/app#2")])
+    at(path, b.world.clock.now)
+    assert b.kinds() == [] and by_id(b.card())["a"]["github"] is None and by_id(b.card())["b"]["github"] == "open"
+    assert b.asked == []                                  # the gap holds
+    b.world.clock.now += dg.ASK_GAP_S * 1000
+    b.view()
+    assert (b.asked, b.fresh) == (["acme/app#1"], [True])  # only this one, past the ten minutes of briefing.py
+    assert b.kinds() == ["still_open"]
+
+
+def test_an_answer_briefing_kept_from_before_is_asked_again_at_once(b):
+    import datetime as dt
+    write_task(b.root, "export", [part(f"p{i}", "done", pr=f"acme/app#{i}") for i in range(1, 9)])
+    kept = dt.datetime.fromtimestamp((NOW - 7_200_000) / 1000).astimezone().isoformat(timespec="seconds")
+    b.pulls = {f"acme/app#{i}": {"state": "open", "fetched_at": kept} for i in range(1, 9)}
+    b.view()
+    assert len(b.asked) == dg.ASK_MAX and b.fresh == [False, True] * 6
+    assert b.kinds() == []                                # what it still says is from before
+
+
+def test_the_end_of_a_round_is_told_without_news(b):
+    write_task(b.root, "export", [part("a", "checking", pr="acme/app#1")])
+    later = []
+    b.page.start_thread = later.append
+    b.view()
+    b.events.clear()
+    later[0]()                                            # GitHub did not answer
+    assert [n for n, _ in b.events] == ["delegations"] and b.view()["sources"]["asking"] is False
+
+
+def test_a_failing_inbox_is_left_alone_and_never_read_on_the_poll(b):
+    write_task(b.root, "export", [part("a", "building")])
+    b.items, later = None, []
+    b.page.start_thread = later.append
+    count = lambda: len(b.world.runner.of("inbox.list"))  # noqa: E731
+    before = count()
+    b.page.on_sessions()
+    assert count() == before and len(later) == 1          # on a thread of its own
+    later.pop()()
+    assert count() == before + 1
+    b.page.on_sessions()
+    b.page.view()
+    assert count() == before + 1 and later == []
+    b.world.clock.now += dg.INBOX_GAP_S * 1000
+    b.page.on_sessions()
+    assert len(later) == 1
+
+
+# ------------------------------------------------------------ what a yes does
+
+def drives(b, *caps):
+    b.app.driver_caps = lambda fresh=False: list(caps)
+
+
+def test_what_the_yes_does_is_worked_out_for_every_question(b):
+    write_task(b.root, "export", [part("write", "decision")])
+    b.items = [question(key="delegate:export:write:merge")]
+    drives(b, "launch")
+    yes = lambda: b.view()["questions"][0]["yes"]         # noqa: E731
+    assert yes() == {"do": "start"}
+    drives(b)
+    assert yes() == {"do": "approve", "why": "no_driver"}
+    drives(b, "launch")
+    b.sessions(session(1, "export", status="idle"))       # a tab of it is open
+    assert yes() == {"do": "approve", "why": "works"}
+    b.sessions(session(5, None))
+    assert yes() == {"do": "start"}
+    b.app.store.link_session(SID.format(5), "export", "s", "/x", "hand")
+    assert yes() == {"do": "approve", "why": "works"}     # linked by hand
+    b.app.store.session_links().clear()
+    b.sessions(session(6, None))
+    b.app.infer_on, b.app.sessions.seen_state = (lambda: True), (lambda: {SID.format(6): {"task": "export", "since_ms": 1}})
+    b.app.open_slugs = lambda: {"export"}
+    assert yes() == {"do": "approve", "why": "works"}     # seen working on it
+    b.items = [question(action={"argv": ["python3", "scripts/merge.py", "--pr", "7"]})]
+    assert yes() == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}
+    for other in ({"kind": "question"}, {"gate": "only-you"}):
+        b.items = [question(**other)]
+        assert yes() is None
+
+
+@pytest.fixture
+def asked(b):
+    """One open question whose yes is sent as the page sends it, with what the inbox and the driver were told"""
+    write_task(b.root, "export", [part("write", "decision")])
+    b.items = [question(key="delegate:export:write:merge")]
+    iid = b.items[0]["id"]
+    folder = b.root / "work" / "inbox" / iid
+    (folder / "events").mkdir(parents=True)
+    (folder / "item.yaml").write_text("schema_version: 1\nkind: decision\nsummary: Merge the export?\ngate: your-yes\nurgency: today\ntask: export\n", encoding="utf-8")
+
+    def approve(argv):
+        b.items = [{**i, "state": "approved"} for i in b.items]
+        return ok("")
+    b.world.runner.handlers["inbox.approve"] = approve
+    b.starts = []
+    b.app.actions.launch = lambda ctx, rows, *a, **k: b.starts.append([r["key"] for r in rows]) or "started"
+    b.yes = lambda said: b.world.act("do_it", keys=[f"inbox:{iid}"], yes=True, was="open", said=said)
+    drives(b, "launch")
+    b.view()
+    return b
+
+
+def test_a_yes_starts_an_agent_only_where_the_page_said_so_and_it_still_holds(asked):
+    res = asked.yes("start")
+    assert res["ok"] and res["yes_did"] == "start" and len(asked.starts) == 1
+
+
+def test_a_second_click_starts_nothing(asked):
+    asked.yes("start")
+    with pytest.raises(Exception) as refused:
+        asked.yes("start")
+    assert refused.value.code == "point_moved"
+    assert len(asked.starts) == 1 and len(asked.world.runner.of("inbox.approve")) == 1
+
+
+def test_a_yes_that_only_approves_never_starts_even_when_nobody_works_any_more(asked):
+    res = asked.yes("approve")
+    assert res["yes_did"] == "approve" and asked.starts == [] and "next pass" not in res["note"]
+
+
+def test_a_yes_that_would_start_does_not_when_somebody_works_meanwhile(asked):
+    asked.sessions(session(5, None, status="idle"))
+    asked.app.store.link_session(SID.format(5), "export", "s", "/x", "hand")
+    assert asked.yes("start")["yes_did"] == "approve" and asked.starts == []
+
+
+def test_a_command_the_page_did_not_show_is_not_approved(asked):
+    asked.items = [{**asked.items[0], "action": {"argv": ["python3", "x.py"]}}]
+    with pytest.raises(Exception) as refused:
+        asked.yes("approve")
+    assert refused.value.code == "point_moved" and asked.world.runner.of("inbox.approve") == []
+    assert asked.yes("run")["yes_did"] == "run" and asked.starts == []
+
+
+def test_said_needs_the_yes(asked):
+    with pytest.raises(Exception) as refused:
+        asked.world.act("do_it", keys=[f"inbox:{asked.items[0]['id']}"], said="approve")
+    assert refused.value.code == "not_applicable" and asked.starts == []
+
+
 # ------------------------------------------------------------ order, questions, the tab
+
+def test_a_task_and_a_stream_of_one_name_are_two_cards(b):
+    write_task(b.root, "export", [part("write", "decision")])
+    write_task(b.root, "export", [part("ci", "decision")], title="Upkeep", kind="streams")
+    b.items = [question(key="delegate:export:ci:merge")]
+    cards = {c["key"]: c for c in b.view()["cards"]}
+    assert set(cards) == {"tasks/export", "streams/export"}
+    assert (cards["streams/export"]["asks"], cards["tasks/export"]["asks"]) == (1, 0)
+    assert b.view()["questions"][0]["title"] == "Upkeep"
+    assert [c["contradictions"] for c in cards.values()] == [[], []]      # whose question is missing is not known
+
 
 def test_the_cards_stand_in_the_order_of_what_they_want(b):
     write_task(b.root, "a-rest", [part("x")])

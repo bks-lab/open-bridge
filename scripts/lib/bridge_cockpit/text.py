@@ -97,6 +97,7 @@ EN: dict = {
 
     # result notes (keys after the text.ts key)
     "approved_note": "Yes given, it runs on the next pass",
+    "approved_only": "Yes given",
     "approved_pending": "runs on the next pass: {title}",
     "approve_failed": "Let AI do it failed: {err}",
     "later_back": "Later, back on {until}",
@@ -586,6 +587,7 @@ DE: dict = {
     "control_not_waiting": "Der {ws}-Tab arbeitet gerade, nichts getippt",
 
     "approved_note": "Freigegeben, es läuft beim nächsten Durchlauf",
+    "approved_only": "Freigegeben",
     "approved_pending": "läuft beim nächsten Durchlauf: {title}",
     "approve_failed": "AI machen lassen ging nicht: {err}",
     "later_back": "Später, zurück am {until}",

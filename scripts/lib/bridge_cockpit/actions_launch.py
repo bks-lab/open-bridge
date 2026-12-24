@@ -30,7 +30,9 @@ class LaunchSteps:
         ctx.note(f"{text}: {m.short(row['title'], 60)}")
         ctx.delta()
 
-    def approve(self, ctx: Ctx, row: dict) -> bool:
+    def approve(self, ctx: Ctx, row: dict, word: str | None = None) -> bool:
+        """`word`: what the note says instead of "it runs on the next pass", for a yes that runs nothing"""
+        word = word or self.tx["approved_note"]
         item = self.inbox_id(row)
         run = ctx.call("inbox.approve", item, self.inbox("approve", item), SHORT_TIMEOUT)
         if not run.ok:
@@ -42,11 +44,11 @@ class LaunchSteps:
         if self.buckets_on():
             # the point stays: a yes given is the Bridge's to run, it stands in I'll do (round 1 of the four answers:
             # settled, it left every bucket while the briefing listed it there, and By source offered Do it again)
-            ctx.note(f"{self.tx['approved_note']}: {m.short(row['title'], 60)}")
+            ctx.note(f"{word}: {m.short(row['title'], 60)}")
             ctx.delta()
             self.app.collector.request("both")
             return True
-        self.settle(ctx, row, self.tx["approved_note"])
+        self.settle(ctx, row, word)
         return True
 
     def clear_twins(self, key: str) -> None:

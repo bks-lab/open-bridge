@@ -139,13 +139,18 @@ class WorkVerbs:
         return run.ok
 
     def v_do_it(self, ctx: Ctx, keys: list[str], target: str | None = None, note: str | None = None,
-                yes: bool = False) -> None:
+                yes: bool = False, said: str | None = None) -> None:
         """Let the AI do it: a your-yes item with an action of its own is approved, everything else started on.
         With `yes` (Do's first answer) it is the briefing's yes (control.md: yes = inbox.py approve): every inbox item
         but an only-you one is approved, so the briefing no longer asks for it, and the Bridge starts on the ones
         whose yes nothing would run (no action of their own, no tab at work on them)."""
         entries = self.entries(keys)
         rows = [e["row"] for e in entries]
+        if said:
+            if not yes or note:
+                raise self.not_applicable("`said` goes with a plain yes", "said")
+            self.yes_as_said(ctx, rows, said, target)
+            return
         if yes and not note and rows and all(r.get("inbox_state") == "approved" for r in rows):
             # Do it in I'll do on an item whose yes is given: it starts now instead of on the next pass (round 3 of the
             # four answers: the bucket promised it, the card had no Do it)
@@ -175,6 +180,28 @@ class WorkVerbs:
             self.launch(ctx, rest, "go", target or self.app.cfg.target)
         if not approve and not rest and not ctx.failed:
             ctx.note(self.tx["nothing_to_do"])
+
+    def yes_as_said(self, ctx: Ctx, rows: list[dict], said: str, target: str | None) -> None:
+        """The yes of a page that said beforehand what it does (delegations.py yes_plan), worked out again at the click:
+        an agent starts only where both say so. Anything that moved on since refuses the yes or leaves it at the
+        approval; `yes_did` of the answer is what it came to."""
+        self.app.inbox_cache = (0.0, None)      # a second click a moment later must see the first one's yes
+        items = {i.get("id"): i for i in self.app.inbox_listing() or [] if isinstance(i, dict)}
+        found = [items.get(r.get("inbox_id")) for r in rows]
+        if any(i is None or i.get("gate") == "only-you" for i in found):
+            raise self.not_applicable("a yes with `said` goes to inbox items a yes can approve", "keys")
+        plans = [self.app.delegations.yes_plan(i) for i in found]
+        if any(i.get("state") != "open" for i in found) or (said != "run" and any(p["do"] == "run" for p in plans)):
+            raise ActionError(409, "point_moved", self.tx["point_moved"], None)
+        did = []
+        for row, plan in zip(rows, plans):
+            does = plan["do"] if plan["do"] == said else "approve"
+            if not self.approve(ctx, row, None if does == "run" else self.tx["approved_only"]):
+                return
+            if does == "start":
+                self.launch(ctx, [row], "go", target or self.app.cfg.target)
+            did.append(does)
+        ctx.extra["yes_did"] = did[0] if len(set(did)) == 1 else "approve"
 
     def run_now(self, ctx: Ctx, entries: list[dict], target: str | None) -> None:
         """Approved items started now: one with an action of its own by the runner's pass (inbox.py run, as the

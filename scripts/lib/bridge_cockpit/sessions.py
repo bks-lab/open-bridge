@@ -443,6 +443,7 @@ class Sessions:
         self.alive = alive
         self.lock = threading.Lock()
         self.surfaces: dict[int, tuple[str | None, str | None]] = {}
+        self.moved: dict[str, int] = {}     # sid -> when its transcript or one of its agents' last grew (moved_ms)
         self.last: list[dict] = []
         self.run_cache: dict[str, tuple[tuple, dict | None]] = {}   # path -> ((mtime, size), read_run)
         self.runs: list[dict] = []
@@ -482,6 +483,7 @@ class Sessions:
         except OSError:
             files = []
         alive_pids = set()
+        moved: dict[str, int] = {}
         own = own_folders(Path(self.app.root))
         for path in files:
             data = _json(path)
@@ -512,11 +514,19 @@ class Sessions:
                 "agents": subagents(folder / "subagents", now_ms, started),
                 "workflows": workflows(folder / "workflows"),
             })
+            moved[sid] = max([_mtime_ms(folder.with_suffix(".jsonl")), *(_mtime_ms(p) for p in (folder / "subagents").glob("agent-*.jsonl"))])
         with self.lock:
             self.surfaces = {p: s for p, s in self.surfaces.items() if p in alive_pids}
+            self.moved = moved
         # this Bridge first, then the busy ones, then by when they started
         out.sort(key=lambda s: (not s["here"], s["project"], s["status"] != "busy", s["started_ms"]))
         return out
+
+    def moved_ms(self, sid: str) -> int:
+        """When the transcript of a live session, or of one of its agents, last grew. Beside the list and not in it:
+        it moves with every line, and the list is sent whenever it changes"""
+        with self.lock:
+            return self.moved.get(sid, 0)
 
     def state(self) -> list[dict]:
         with self.lock:
