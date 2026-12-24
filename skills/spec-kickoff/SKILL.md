@@ -124,6 +124,10 @@ Recap: `SPEC.md` path · autonomy level · slice 1 + its verifier + gate strengt
 > "Start a fresh session and build slice 1 against the spec → verify with `<check>` →
 > checkpoint → repeat."
 
+A spec with several slices that can each be checked on their own: offer
+[`/delegate`](../delegate/SKILL.md) instead. It hands every slice to an agent and brings
+only decisions back.
+
 Closing loop (Cherny): when you hit an anti-pattern mid-build, feed it back into
 CLAUDE.md / a skill so the next session catches it automatically.
 

@@ -120,6 +120,30 @@ properties:
           In progress, task.py next --who --check): until then the task stands
           under Running elsewhere, on that day it comes back and asks how it stands.
 
+  parts:
+    type: array
+    description: |
+      The parts of a task that several agents build (skill delegate), written by
+      `task.py part`, read by `task.py parts`. scripts/lib/parts.py checks what a schema
+      cannot: no part starts before what it needs, done takes a check and something to show.
+      Whether a pull request is merged is GitHub's to say (`task.py parts --live`).
+    items:
+      type: object
+      required: [id, what, state]
+      additionalProperties: false
+      properties:
+        id: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,39}$"}
+        what: {type: string, minLength: 1, maxLength: 140, description: "What it delivers, one line"}
+        state:
+          enum: [open, building, checking, decision, done, dropped]
+          description: "decision: it waits for the person, the question is an inbox item of this task"
+        needs: {type: array, items: {type: string}, description: "ids of the parts it needs first"}
+        repo: {type: string, pattern: "^[\\w.-]+/[\\w.-]+$"}
+        branch: {type: string}
+        pr: {type: string, pattern: "^[\\w.-]+/[\\w.-]+#\\d+$"}
+        result: {type: string, description: "The file it made, when there is no pull request"}
+        checked: {type: string, description: "What somebody other than its author ran or read"}
+
   outcome:
     enum: [declined, merged]
     description: |

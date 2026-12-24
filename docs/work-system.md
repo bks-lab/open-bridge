@@ -90,6 +90,24 @@ Two things that are **not** statuses:
 `waiting`, `building`, `in-progress`, `in_review`, `active`, `cancelled` are all
 **invalid** — they fail the schema.
 
+## Parts: one task, several agents
+
+A goal that several agents build is still **one task**. Its parts stand in a `parts:` list in
+the frontmatter, one line each: what the part delivers, what it needs first, its branch or
+pull request, and what somebody other than its author checked. The skill
+[`delegate`](../skills/delegate/SKILL.md) works by it; `task.py` writes and reads it:
+
+```bash
+python3 scripts/task.py part <slug> page --what "The page shows it" --needs format
+python3 scripts/task.py parts <slug>           # where each stands, what can start, what waits for you
+python3 scripts/task.py parts <slug> --live    # and where GitHub says something else
+```
+
+A part has its own states: `open`, `building`, `checking`, `decision` (it waits for the
+person), `done`, `dropped`. The task's `status:` stays one of the four above. A list that
+does not hold is refused: a part that starts before what it needs, two that work on one
+branch, a part that is `done` without a check or without anything to show.
+
 ## Generated board
 
 `board.md` is **generated from the task directories** — never hand-curated. Its
