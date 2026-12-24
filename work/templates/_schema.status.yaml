@@ -141,7 +141,7 @@ properties:
         repo: {type: string, description: "owner/repo, or the folder name of one that is not on GitHub"}
         branch: {type: string}
         pr: {type: string, pattern: "^[\\w.-]+/[\\w.-]+#\\d+$"}
-        result: {type: string, description: "The file it made, when there is no pull request"}
+        result: {type: string, description: "Without a pull request: the file it made, or where it landed"}
         checked: {type: string, description: "What somebody other than its author ran or read"}
 
   outcome:

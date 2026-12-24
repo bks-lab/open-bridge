@@ -125,7 +125,7 @@ from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 from lib.parts import STATES as PART_STATES
 from lib.parts import block as parts_block
-from lib.parts import live_notes, overview
+from lib.parts import live_notes, overview, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
 PRIORITIES = ("P0", "P1", "P2", "P3")      # work/templates/_schema.status.yaml: priority.enum
@@ -738,9 +738,14 @@ def _strict_front(text: str) -> dict:
     return front
 
 
+def _parts_in(front: dict):
+    """`parts:` as written, [] where there is none; anything else that is no list stays what it is and is refused"""
+    return [] if front.get("parts") is None else front["parts"]
+
+
 def read_parts(root: Path, slug: str) -> list:
     """The parts of an open task as they stand, unchecked; [] without any"""
-    return _strict_front(find_status(root, slug).read_bytes().decode("utf-8")).get("parts") or []
+    return _parts_in(_strict_front(find_status(root, slug).read_bytes().decode("utf-8")))
 
 
 @contextlib.contextmanager
@@ -766,10 +771,20 @@ def set_part(root: Path, slug: str, part_id: str, changes: dict | None, *, today
         return _set_part(root, path, part_id, changes, today or dt.date.today().isoformat())
 
 
+def _has_comment(block: str) -> bool:
+    """Whether a piece of YAML that parses holds a comment: a # outside everything it reads as a token"""
+    import yaml
+    at, between = 0, []
+    for token in yaml.scan(block):
+        between.append(block[at:token.start_mark.index])
+        at = max(at, token.end_mark.index)
+    return "#" in "".join(between) + block[at:]
+
+
 def _set_part(root: Path, path: Path, part_id: str, changes: dict | None, today: str) -> list:
     old = path.read_bytes().decode("utf-8")
     front = _strict_front(old)
-    parts = front.get("parts") or []
+    parts = _parts_in(front)
     if not isinstance(parts, list) or not all(isinstance(p, dict) for p in parts):
         raise ValueError("parts: not a list of parts")
     was = next((p for p in parts if p.get("id") == part_id), None)
@@ -781,15 +796,19 @@ def _set_part(root: Path, path: Path, part_id: str, changes: dict | None, today:
         changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
         new = {k: v for k, v in {"id": part_id, "state": "open", **(was or {}), **changes}.items() if v}
         parts = [new if p is was else p for p in parts] if was else [*parts, new]
-        if new.get("state") == "done" and not new.get("pr") and (file := new.get("result")) \
-                and not any((base / file).exists() for base in (path.parent, root)):
+        file = new.get("result") or ""
+        # a name with an ending is a file and has to be there; anything else says in words where it landed
+        if new.get("state") == "done" and not new.get("pr") and (re.fullmatch(r"\S+\.\w+|[./\\]+", file)) \
+                and not any((base / file).is_file() for base in (path.parent, root)):
             raise ValueError(f"{part_id}: no file {file} in the task's folder or the repository")
     if errors := part_problems(parts):
         raise ValueError("; ".join(errors))
+    if changes and ("state" in changes or "needs" in changes) and (wait := unmet(parts, part_id)):
+        raise ValueError(f"{part_id}: needs {', '.join(wait)} first, checked")
     lines = set_fields(old, [("last_updated", today, None)]).splitlines(keepends=True)
     start, end = _front_bounds(lines)
     first, past = _parts_span(lines, start, end) or (end, end)
-    if any(re.search(r"(^|\s)#", re.sub(r"\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'", "", ln)) for ln in lines[first:past]):
+    if _has_comment("".join(lines[first:past])):
         raise ValueError("a comment stands in the parts list and would be lost: move it into the text below first")
     nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
     text = "".join(lines[:first]) + parts_block(parts, nl) + "".join(lines[past:])
@@ -2226,7 +2245,7 @@ def main(argv=None) -> int:
     pa.add_argument("--repo", help="owner/repo, or the folder name of a repository that is not on GitHub")
     pa.add_argument("--branch")
     pa.add_argument("--pr", help="owner/repo#number")
-    pa.add_argument("--result", help="the file it made, when there is no pull request")
+    pa.add_argument("--result", help="without a pull request: the file it made, or where it landed ('merged to main 179245b')")
     pa.add_argument("--checked", help="what somebody other than its author ran or read, one line")
     pa.add_argument("--remove", action="store_true")
     pa.add_argument("--json", action="store_true")

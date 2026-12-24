@@ -21,14 +21,14 @@ STATUS.md, so that any later session can go on from there.
 
 ## When not
 
-- One change that one session makes in one go: do it, without any of this. That is for you
-  to judge only when the person left it open. **Did they ask to split it or hand it out,
-  then do so**, also when you could build it alone: the second pair of eyes is half of what
-  they asked for.
+- One change that one session makes in one go, when nobody asked for more: do it, without
+  any of this.
 - The goal itself is unclear ("should we ..."): answer in chat, or `spec-kickoff` first.
 - Work whose value is one person's judgement, such as a letter or a price: one session.
 
-A goal that turns out to be one part is no failure: one part, one agent, one check. Say so.
+**Did the person ask to split it or hand it out, then do so**, also when you could build it
+alone: the second pair of eyes is half of what they asked for. If it turns out to be a single
+part, that is no failure: one part, one agent, one check, and say so.
 
 ## 1. Take it on
 
@@ -111,7 +111,11 @@ the list:
 | before the agent starts | `task.py part <slug> <id> --state building --branch <branch>` |
 | its report is in, the check starts | `task.py part <slug> <id> --state checking` |
 | checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<what the second agent ran>"` |
+| a later finding hits it | `task.py part <slug> <id> --state building` |
 | landed | `task.py part <slug> <id> --state done` |
+
+Without a pull request (a repository that is not on GitHub, a file) `--result` says what
+there is to show: the file, or `"merged to main 179245b"`.
 
 A part whose need is not checked yet does not start, and the command refuses it.
 
@@ -133,7 +137,9 @@ A report is a claim. Before a part counts:
    It runs the program: the repository's `verify` skill, or whatever starts it when there
    is none. Its model is never weaker than the author's.
 3. **Findings go back to the author**, who still knows the code, and are fixed on the
-   part's own branch, not on one that builds on it. After the second round,
+   part's own branch, also when the check of a later part found them: set that part back to
+   `building`, fix it there, and bring the fix into the branches built on it. The checker
+   repeats its steps on the fix. After the second round,
    decide yourself: fix it, cut the part smaller, or make it a question for the person.
 4. **Push, open the pull request, wait for CI on that commit.** Red is a finding too.
    Nobody repairs it by weakening the test.

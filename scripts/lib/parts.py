@@ -76,8 +76,6 @@ def problems(parts) -> list[str]:
         needs = p.get("needs") or []
         out += [f"{i}: needs {n}, which is no part of this task" for n in needs if n not in by_id]
         state = p["state"]
-        if (state in WORKING or state == "done" or (state == "decision" and _said(p, "checked"))) and (wait := [n for n in needs if n in by_id and not ground(by_id[n])]):
-            out.append(f"{i}: needs {', '.join(wait)} first, checked")
         if state == "done" and not _said(p, "checked"):
             out.append(f"{i}: done takes a check by somebody other than its author (--checked: what they ran or read)")
         if state == "done" and not (_said(p, "pr") or _said(p, "result")):
@@ -92,6 +90,20 @@ def problems(parts) -> list[str]:
     if _circle(by_id):
         out.append("needs: the parts wait for each other in a circle")
     return out
+
+
+def unmet(parts: list[dict], part_id: str) -> list[str]:
+    """What a part that is worked on or finished needs and does not have yet. Asked when that part moves; one it builds
+    on may go back at any time, a later finding does not wait (`shaky` names it then)"""
+    by_id = {p["id"]: p for p in parts}
+    p = by_id[part_id]
+    if p["state"] not in (*WORKING, "done") and not (p["state"] == "decision" and _said(p, "checked")):
+        return []
+    return [n for n in p.get("needs") or [] if not ground(by_id[n])]
+
+
+def shaky(parts: list[dict]) -> list[str]:
+    return [f"{p['id']} builds on {', '.join(wait)}, which is not checked" for p in parts if (wait := unmet(parts, p["id"]))]
 
 
 def overview(parts: list[dict]) -> dict:
@@ -161,4 +173,5 @@ def render(parts: list[dict], notes: list[str] = ()) -> str:
         out.append(f"can start: {', '.join(o['can_start'])}")
     if o["waits_for_you"]:
         out.append(f"waits for you: {', '.join(o['waits_for_you'])}")
+    out += shaky(parts)
     return "\n".join([*out, *(f"live: {n}" for n in notes)])

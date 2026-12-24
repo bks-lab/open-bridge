@@ -224,6 +224,38 @@ def test_the_same_branch_is_the_same_whatever_its_repository_is_written_like(rep
     ok(repo, *b, "--repo", "shoplist")      # a repository without a GitHub name has one too
 
 
+def test_what_landed_without_a_pull_request_is_said_in_words(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "ran it")
+    assert "no file" in refused(repo, "part", "alpha", "a", "--state", "done", "--result", "..")
+    assert "no file" in refused(repo, "part", "alpha", "a", "--state", "done", "--result", "deliverables/gone.html")
+    ok(repo, "part", "alpha", "a", "--state", "done", "--result", "merged to main 179245b")
+
+
+def test_a_part_goes_back_while_another_builds_on_it_and_the_list_says_so(repo):
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "ran it")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a", "--state", "building")
+    out = ok(repo, "part", "alpha", "a", "--state", "building")
+    assert "b builds on a, which is not checked" in out
+    ok(repo, "part", "alpha", "b", "--branch", "feat/b")
+    assert "needs a" in refused(repo, "part", "alpha", "b", "--state", "checking")
+    assert "b builds on a" in ok(repo, "parts", "alpha")
+
+
+def test_a_hash_inside_a_text_is_no_comment(repo):
+    ok(repo, "part", "alpha", "a", "--what", 'Fix # in "names"')
+    ok(repo, "part", "alpha", "a", "--state", "building")
+    write(repo, "parts:\n  - id: a\n    what: |-\n      issue #7 and # more\n    state: open\n")
+    ok(repo, "part", "alpha", "a", "--state", "building")
+    assert front(repo)["parts"][0]["what"] == "issue #7 and # more"
+
+
+@pytest.mark.parametrize("value", ["0", "''", "false"])
+def test_something_that_is_no_list_is_not_no_parts(repo, value):
+    write(repo, f"parts: {value}\n")
+    assert run(repo, "parts", "alpha").returncode == 1
+    refused(repo, "part", "alpha", "a", "--what", "first")
+
+
 @pytest.mark.parametrize("bad", ["a\x7fb", "a\u2028b", "a\u0085b", "a\x00b".replace("\x00", "\x1b")])
 def test_invisible_characters_are_refused(repo, bad):
     assert "invisible" in refused(repo, "part", "alpha", "a", "--what", bad)
