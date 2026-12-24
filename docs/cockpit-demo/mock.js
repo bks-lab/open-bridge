@@ -1704,10 +1704,10 @@ function demoDelegations(now, answered = null) {
     const by = new Map(list.map(p => [p.id, p]))
     const holds = id => by.get(id)?.state === 'done'
     const column = id => 1 + Math.max(-1, ...(by.get(id).needs ?? []).map(column))
-    const parts = list.map(p => ({ needs: [], ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
+    const parts = list.map(p => ({ needs: [], held: null, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
-    return { stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, done: list.filter(p => p.state === 'done').length,
+    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, done: list.filter(p => p.state === 'done').length,
       total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
   }
   const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
@@ -1716,7 +1716,7 @@ function demoDelegations(now, answered = null) {
     project({ slug: 'demo-task', title: 'Guide for new team members', asks: answered ? 0 : 1, tab: { ref: 'surface:12', name: 'demo-task research', workspace: 'Demo', state: 'waiting' } }, guide,
       { screenshots: [agent('p1', 'screenshots: take the setup steps', 6)] }, { outline: { github: 'merged' }, report: { asks: !answered }, tests: { github: 'open', ci: 'running' } }),
     project({ slug: 'alpha-release', title: 'Reports as a file in the app', agents: [agent('p4', 'Look for a library that writes the format', 2)], tab: { ref: 'surface:7', name: 'alpha-release', workspace: 'Ops', state: 'working' },
-      contradictions: [{ kind: 'no_question', parts: ['pilot'], red: [], answered: [] }] }, [
+      contradictions: [{ kind: 'no_question', parts: ['pilot'], red: [] }] }, [
       { id: 'format', what: 'The file format, written down and agreed', state: 'done', repo: 'acme/app', pr: 'acme/app#21', url: url(21), checked: 'a second agent wrote and read a file' },
       { id: 'jobs', what: 'The job that writes the file every night', state: 'building', needs: ['format'], repo: 'acme/app', branch: 'feat/export-job' },
       { id: 'notice', what: 'A notice when a file is ready', state: 'checking', needs: ['format'], repo: 'acme/app', branch: 'feat/notice', pr: 'acme/app#22', url: url(22) },
@@ -1728,7 +1728,7 @@ function demoDelegations(now, answered = null) {
     agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }]
   return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
     questions: answered ? [] : [{ key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
-      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report' }] }
+      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'works' } }] }
 }
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],
@@ -3022,7 +3022,13 @@ export function createMockTransport(opts = {}) {
           reload: 'none', jump: null, relay: null, confirm: null }
         if (keys.includes(DEMO_QUESTION) && ['do_it', 'settle', 'done', 'drop'].includes(verb)) {
           projectAnswer = args.yes ? 'yes' : 'no'
+          if (args.yes) Object.assign(result, { yes_did: 'approve', undo: [{ title: DEMO_QUESTION, kind: 'inbox', undo: { verb: 'inbox_reopen', args: { id: DEMO_QUESTION.slice(6) } } }] })
           state.delegations = { ...state.delegations, waiting: 0, rev: state.delegations.rev + 1 }
+          wait(() => emit('delegations', state.delegations), 60)
+        }
+        if (verb === 'inbox_reopen' && args.id === DEMO_QUESTION.slice(6) && projectAnswer) {
+          projectAnswer = null
+          state.delegations = { ...state.delegations, waiting: 1, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)
         }
         if (verb === 'approve_all' && !args.confirm) return ok({ ...result, note: '', confirm: { count: keys.length } })

@@ -4,24 +4,30 @@
 //   node --test scripts/tests/bridge_cockpit_delegations.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cockpitState, loadCockpit, mount, recorder } from './cockpit_render.mjs'
+import { cockpitState, loadCockpit, mount, recorder, redraw, settle } from './cockpit_render.mjs'
 
 const { html, views, text, mock } = await loadCockpit()
-const { DelegationsPage, delegationsActions } = views.delegations
+const { DelegationsPage, delegationsActions, lanes } = views.delegations
 const nav = views.nav
 const PAGE = '@delegations'
 const NOW = Date.parse('2026-12-01T12:00:00Z')
 const en = text.TABLES.en.delegations
 
 const agent = (description, id = description) => ({ id, type: 'general-purpose', description, since_ms: NOW - 180000, background: false })
-const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, agents: [], ...over })
-const card = over => ({ slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [],
+const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, held: null, agents: [], ...over })
+const card = over => ({ key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [],
   parts: [part('plan', 'done'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 })], ...over })
 const flowing = over => card({ edges: [['plan', 'api'], ['api', 'page']], ...over })
-const ask = over => ({ key: 'inbox:20261201-0900-merge-aaaa', id: '20261201-0900-merge-aaaa', kind: 'decision', gate: 'your-yes', urgency: 'today', summary: 'Merge the export?', detail: 'Recommendation: yes.', task: 'export', title: 'Export for app', part: 'api', ...over })
+const ask = over => ({ key: 'inbox:20261201-0900-merge-aaaa', id: '20261201-0900-merge-aaaa', kind: 'decision', gate: 'your-yes', urgency: 'today', summary: 'Merge the export?', detail: 'Recommendation: yes.', task: 'export', title: 'Export for app', part: 'api', yes: { do: 'start' }, ...over })
 const data = over => ({ cards: [card()], questions: [], loose: [], running: 0, rev: 1, sources: { sessions: true, inbox: true, asking: false }, ...over })
 const state = (over = {}, ui = {}) => cockpitState(NOW, { delegations: { on: true, waiting: 0, rev: 1 }, projects: { status: 'ok', data: data(over), error: null }, ui: { page: PAGE, projectView: 'tiles', projectPart: null, ...ui } })
-const page = (s, c = recorder()) => mount(html`<${DelegationsPage} s=${s} c=${c} />`)
+// an open part is drawn, read and put away before its drawer reaches for the focus, which this DOM has none of
+const page = (s, c = recorder()) => {
+  const el = mount(html`<${DelegationsPage} s=${s} c=${c} />`)
+  if (s.ui.projectPart) queueMicrotask(() => redraw(el, null))
+  return el
+}
+const typedIn = el => { const f = el.$('.dlg-say input'); return f.value ?? f.getAttribute('value') }
 
 test('the tab stands after the briefing, only where a task has parts, and counts what waits for the person', () => {
   const on = state()
@@ -75,20 +81,20 @@ test('the choice of view goes to the controller and is kept', () => {
 test('a part opens with state, needs, what comes after it, pull request, branch, check and agents', () => {
   const api = part('api', 'checking', { needs: ['plan'], after: ['page'], pr: 'acme/app#7', url: 'https://example.org/7', github: 'open', ci: 'running', branch: 'feat/api', checked: 'Kim ran it', agents: [agent('api: look at it')] })
   const c = recorder()
-  const s = state({ cards: [card({ parts: [part('plan', 'done', { after: ['api'] }), api, part('page', 'open')] })] }, { projectPart: 'export/api' })
+  const s = state({ cards: [card({ parts: [part('plan', 'done', { after: ['api'] }), api, part('page', 'open')] })] }, { projectPart: 'tasks/export/api' })
   const el = page(s, c)
   const panel = el.$('[role="dialog"]')
   for (const w of ['Deliver api', en.state.checking, 'Deliver plan', 'Deliver page', 'acme/app#7', en.github.open, en.ci.running, 'feat/api', 'Kim ran it', 'api: look at it']) assert.ok(panel.text().includes(w), w)
   assert.equal(panel.$('a').getAttribute('href'), 'https://example.org/7')
   assert.equal(el.$$('button.dlg-tile').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
   panel.$$('button.dlg-link')[0].click()
-  assert.deepEqual(c.calls.at(-1), ['projectPart', 'export/plan'])
+  assert.deepEqual(c.calls.at(-1), ['projectPart', 'tasks/export/plan'])
   // a part that is gone opens nothing
-  assert.equal(page(state({}, { projectPart: 'export/gone' })).$('[role="dialog"]'), null)
+  assert.equal(page(state({}, { projectPart: 'tasks/export/gone' })).$('[role="dialog"]'), null)
 })
 
 test('what nobody could ask reads as unknown, never as fine', () => {
-  const el = page(state({ cards: [card({ parts: [part('api', 'checking', { pr: 'acme/app#7', url: 'https://example.org/7' })] })] }, { projectPart: 'export/api' }))
+  const el = page(state({ cards: [card({ parts: [part('api', 'checking', { pr: 'acme/app#7', url: 'https://example.org/7' })] })] }, { projectPart: 'tasks/export/api' }))
   assert.ok(el.$('[role="dialog"]').text().includes(en.github.unknown))
   assert.ok(page(state({ sources: { sessions: false, inbox: false, asking: false } })).text().includes(en.noInbox))
 })
@@ -101,10 +107,10 @@ test('agents without a part stand on the project, and what the scan cut off is c
 })
 
 test('contradictions are sentences with the parts in them', () => {
-  const el = page(state({ cards: [card({ contradictions: [{ kind: 'no_question', parts: ['api', 'page'], red: ['api'], answered: ['page'] }, { kind: 'nobody', parts: ['api'] }] })] }))
+  const el = page(state({ cards: [card({ contradictions: [{ kind: 'no_question', parts: ['api', 'page'], red: ['api'] }, { kind: 'nobody', parts: ['api'] }] })] }))
   const rows = el.$$('.dlg-odd li').map(x => x.text())
   assert.equal(rows.length, 2)
-  assert.ok(rows[0].includes('api, page') && rows[0].includes('Export for app') && rows[0].includes('no question is open') && rows[0].includes('api hangs on red CI') && rows[0].includes('answered the question about page'))
+  assert.ok(rows[0].includes('api, page') && rows[0].includes('Export for app') && rows[0].includes('no question is open') && rows[0].includes('api hangs on red CI'))
   assert.ok(rows[1].includes('no session'))
   assert.equal(page(state()).$('.dlg-odd'), null)
   for (const kind of ['no_question', 'still_open', 'merged', 'closed', 'nobody']) {
@@ -117,33 +123,177 @@ test('a decision is answered with the verbs that exist, one at a time', async ()
   const el = page(state({ questions: [ask(), ask({ key: 'inbox:b', id: 'b', summary: 'Second?' })] }), c)
   const box = el.$('.dlg-ask')
   assert.ok(box.text().includes('Merge the export?') && box.text().includes('Recommendation: yes.') && box.text().includes('1 of 2') && !box.text().includes('Second?'))
-  box.button(en.yes).click()
-  assert.deepEqual(c.calls.at(-1), ['projectAnswer', 'inbox:20261201-0900-merge-aaaa', 'yes', ''])
   box.button(en.more).click()
   assert.deepEqual(c.calls.at(-1), ['openItem', 'inbox:20261201-0900-merge-aaaa'])
+  box.button(en.yes).click()
+  assert.deepEqual(c.calls.at(-1), ['projectAnswer', ask(), 'yes', ''])
 })
 
 test('a question that is no yes or no takes words, and what only the person can do gets no yes', () => {
-  const words = page(state({ questions: [ask({ kind: 'question' })] })).$('.dlg-ask').$$('button').map(x => x.text())
+  const words = page(state({ questions: [ask({ kind: 'question', yes: null })] })).$('.dlg-ask').$$('button').map(x => x.text())
   assert.ok(!words.includes(en.yes) && !words.includes(en.no) && words.includes(en.answer))
-  const mine = page(state({ questions: [ask({ gate: 'only-you' })] })).$('.dlg-ask').$$('button').map(x => x.text())
+  const mine = page(state({ questions: [ask({ gate: 'only-you', yes: null })] })).$('.dlg-ask').$$('button').map(x => x.text())
   assert.ok(!mine.includes(en.yes) && mine.includes(en.answer))
 })
 
-test('the answers send do_it with the yes, or settle with the words, and read the page again', async () => {
+test('the answers send do_it with what the page said, or settle with the words, and read the page again', async () => {
   const sent = []
   const read = []
-  const c = delegationsActions({ get: () => ({ ui: {} }), set: () => {}, setUi: () => {}, save: () => {}, problem: String,
-    read: async q => { read.push(q); return { ok: true, data: data() } }, act: async (verb, args) => { sent.push([verb, args]); return { ok: true } } })
-  const key = 'inbox:20261201-0900-merge-aaaa'
-  await c.projectAnswer(key, 'yes', '')
-  await c.projectAnswer(key, 'no', ' too early ')
-  await c.projectAnswer(key, 'no', '')
-  await c.projectAnswer(key, 'words', 'Take the second')
-  await c.projectAnswer(key, 'words', '  ')
-  assert.deepEqual(sent, [['do_it', { keys: [key], yes: true, was: 'open' }], ['settle', { keys: [key], outcome: 'not_doing', text: 'No: too early', was: 'open' }],
-    ['settle', { keys: [key], outcome: 'not_doing', text: 'No', was: 'open' }], ['settle', { keys: [key], outcome: 'done', text: 'Take the second', was: 'open' }]])
+  const undone = []
+  let res = { ok: true, yes_did: 'approve', undo: [{ title: 'x', undo: { verb: 'inbox_reopen', args: { id: 'a' } } }] }
+  const c = delegationsActions({ set: () => {}, setUi: () => {}, save: () => {}, problem: String, undo: async u => { undone.push(u); return { ok: true } },
+    read: async q => { read.push(q); return { ok: true, data: data() } }, act: async (verb, args) => { sent.push([verb, args]); return res } })
+  const q = ask()
+  assert.deepEqual(await c.projectAnswer(q, 'yes', ''), { ok: true, undo: [{ verb: 'inbox_reopen', args: { id: 'a' } }], did: 'approve', note: '' })
+  await c.projectAnswer(q, 'no', ' too early ')
+  await c.projectAnswer(q, 'no', '')
+  await c.projectAnswer(q, 'words', 'Take the second')
+  await c.projectAnswer(q, 'words', '  ')
+  const keys = [q.key]
+  assert.deepEqual(sent, [['do_it', { keys, yes: true, said: 'start', was: 'open' }], ['settle', { keys, outcome: 'not_doing', text: 'No: too early', was: 'open' }],
+    ['settle', { keys, outcome: 'not_doing', text: 'No', was: 'open' }], ['settle', { keys, outcome: 'done', text: 'Take the second', was: 'open' }]])
   assert.deepEqual(read, new Array(4).fill({ fresh: true }))
+  assert.equal(await c.projectUndo([{ verb: 'inbox_reopen', args: { id: 'a' } }]), true)
+  assert.equal(undone.length, 1)
+  res = null                                    // refused: nothing was answered
+  assert.equal((await c.projectAnswer(q, 'yes', '')).ok, false)
+  res = { ok: false, note: 'no agent', undo: [{ undo: { verb: 'inbox_reopen', args: { id: 'a' } } }] }     // the yes went in, the start failed
+  assert.deepEqual([(await c.projectAnswer(q, 'yes', '')).ok, (await c.projectAnswer(q, 'yes', '')).note], [true, 'no agent'])
+})
+
+// ---------------------------------------------------------------- one click answers one question, and it stays
+
+const B = ask({ key: 'inbox:b', id: 'b', summary: 'Ship the page?' })
+const C = ask({ key: 'inbox:c', id: 'c', summary: 'Rename the button?' })
+/** The page over a controller whose answers the test counts; `show` draws it with other questions, as a live update does */
+function asking(list, answer = async () => ({ ok: true, undo: [{ verb: 'inbox_reopen' }], did: 'start', note: '' })) {
+  const calls = []
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectAnswer' ? async (...a) => { calls.push([a[0].key, a[1], a[2]]); return answer(...a) }
+    : name === 'projectUndo' ? async u => { calls.push(['undo', u]); return true } : () => {}) })
+  const draw = (questions, inbox = true) => html`<${DelegationsPage} s=${state({ questions, sources: { sessions: true, inbox, asking: false } })} c=${c} />`
+  const el = mount(draw(list))
+  return { el, calls, show: async (questions, inbox) => { redraw(el, draw(questions, inbox)); await settle() }, box: () => el.$('.dlg-ask'), type: v => { const f = el.$('.dlg-say input'); f.value = v; f.dispatch('input') } }
+}
+
+test('a second click on Yes answers nothing, whatever came in meanwhile', async () => {
+  const x = asking([ask(), B, C])
+  const yes = x.box().button(en.yes)
+  yes.click()
+  yes.click()                                   // before the page was drawn again
+  await settle()
+  await x.show([B, C])                          // the answered one left the list
+  assert.ok(!x.box().button(en.yes), 'no Yes stands where the first one was')
+  assert.ok(x.box().text().includes('Merge the export?') && !x.box().text().includes('Ship the page?'))
+  assert.ok(x.box().text().includes(`${en.answered} ${en.yes}`) && x.box().text().includes(en.did.start) && x.box().text().includes('2 more'))
+  assert.deepEqual(x.calls, [['inbox:20261201-0900-merge-aaaa', 'yes', '']])
+  const last = x.box().$$('.btn-row button').at(-1)
+  assert.equal(last.text(), en.next)            // at the far right, never the first of the row
+  last.click()
+  await settle()
+  assert.ok(x.box().text().includes('Ship the page?') && x.box().button(en.yes))
+})
+
+test('an answer is taken back from its place, and a refused one asks again', async () => {
+  const x = asking([ask()])
+  x.box().button(en.yes).click()
+  await settle()
+  await x.show([])
+  x.box().button(en.undo).click()
+  await x.show([ask()])
+  assert.deepEqual(x.calls.at(-1), ['undo', [{ verb: 'inbox_reopen' }]])
+  assert.ok(x.box().button(en.yes))
+  const no = asking([ask()], async () => ({ ok: false }))
+  no.box().button(en.yes).click()
+  await settle()
+  assert.ok(no.box().button(en.yes) && !no.box().text().includes(en.answered))
+})
+
+test('a live update changes the count, never the question or what is being typed', async () => {
+  const x = asking([ask(), B])
+  x.box().button(en.answer).click()
+  await settle()
+  const field = x.el.$('.dlg-say input')
+  x.type('Take the second')
+  await x.show([C, B, ask()])                   // an urgent one went to the front
+  assert.ok(x.box().text().includes('Merge the export?') && x.box().text().includes('3 of 3') && !x.box().text().includes('Rename'))
+  assert.equal(x.el.$('.dlg-say input'), field)
+  assert.equal(typedIn(x.el), 'Take the second')
+  x.box().button(en.next).click()
+  await settle()
+  assert.ok(x.box().text().includes('Rename the button?') && !x.el.$('.dlg-say'))
+  x.box().button(en.next).click()
+  await settle()
+  x.box().button(en.next).click()
+  await settle()
+  assert.ok(x.box().text().includes('Merge the export?'))
+  assert.equal(typedIn(x.el), 'Take the second')
+  x.el.$('.dlg-say').dispatch('submit')
+  await settle()
+  assert.deepEqual(x.calls, [['inbox:20261201-0900-merge-aaaa', 'words', 'Take the second']])
+})
+
+test('a question settled elsewhere says so in its place and keeps what was typed; a silent inbox settles nothing', async () => {
+  const x = asking([ask(), B])
+  x.box().button(en.answer).click()
+  await settle()
+  x.type('Take the second')
+  await x.show([], false)
+  assert.ok(x.box().button(en.yes) && typedIn(x.el) === 'Take the second')
+  await x.show([B])
+  assert.ok(x.box().text().includes(en.gone) && x.box().text().includes('Merge the export?') && x.box().text().includes('Take the second') && !x.box().button(en.yes))
+  await x.show([ask(), B])                      // and back again
+  assert.ok(x.box().button(en.yes))
+})
+
+test('Escape in the field closes it, keeps the text and goes no further', async () => {
+  const x = asking([ask()])
+  x.box().button(en.answer).click()
+  await settle()
+  x.type('Take the second')
+  let further = 0
+  x.el.addEventListener('keydown', () => { further++ })
+  x.el.$('.dlg-say input').dispatch('keydown', { key: 'Escape' })
+  await settle()
+  assert.equal(x.el.$('.dlg-say'), null)
+  assert.equal(further, 0)
+  x.box().button(en.answer).click()
+  await settle()
+  assert.equal(typedIn(x.el), 'Take the second')
+})
+
+test('what the Yes does stands under the buttons', () => {
+  const said = yes => page(state({ questions: [ask({ yes })] })).$('.dlg-does').text()
+  assert.equal(said({ do: 'start' }), en.does.start)
+  assert.equal(said({ do: 'approve', why: 'works' }), en.does.works)
+  assert.equal(said({ do: 'approve', why: 'no_driver' }), en.does.no_driver)
+  assert.equal(said({ do: 'run', command: 'python3 scripts/merge.py --pr 7' }), `${en.does.run} python3 scripts/merge.py --pr 7`)
+})
+
+test('a part that waits for the person keeps saying so, with its red CI and its put-off question beside it', () => {
+  const tile = over => page(state({ cards: [card({ parts: [part('api', 'decision', over)] })] })).$('button.dlg-tile').text()
+  const red = tile({ github: 'open', ci: 'failing' })
+  assert.ok(red.includes(en.state.decision) && red.includes(en.ci.failing) && !red.includes(en.state.stuck))
+  assert.ok(tile({ held: { state: 'deferred', until: '2026-12-20' } }).includes('put off until'))
+  assert.ok(tile({ held: { state: 'waiting', until: null } }).includes(en.held.waits))
+})
+
+test('a line that skips a column gets a free slot in it', () => {
+  const p = (id, column) => part(id, 'open', { column })
+  const list = [p('a', 0), p('b', 1), p('c', 2), p('d', 3), p('e', 1)]
+  const { cols, ways } = lanes(list, [['a', 'b'], ['b', 'c'], ['c', 'd'], ['a', 'd'], ['a', 'e']])
+  assert.deepEqual(ways['a>d'], ['a', 'a@1', 'a@2', 'd'])
+  assert.deepEqual(cols.map(x => x.map(n => n.id ?? n.slot).sort()), [['a'], ['a@1', 'b', 'e'], ['a@2', 'c'], ['d']])
+  const el = page(state({ cards: [card({ parts: list, edges: [['a', 'b'], ['b', 'c'], ['c', 'd'], ['a', 'd'], ['a', 'e']] })] }, { projectView: 'flow' }))
+  assert.equal(el.$$('[data-slot]').length, 2)
+})
+
+test('foreign text is isolated, a task and a stream of one name are told apart, the header counts who works', () => {
+  const title = '\u05D0\u05D1\u05D2 (1)'
+  const el = page(state({ questions: [ask({ title, summary: title })], cards: [card({ title, at_work: true }), card({ key: 'streams/export', stream: true })] }, { projectPart: 'streams/export/api' }))
+  assert.ok(el.$$('bdi').filter(x => x.text() === title).length >= 3)
+  assert.equal(el.$$('button.dlg-tile').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
+  assert.equal(new Set(el.$$('.dlg-card h3').map(x => x.getAttribute('id'))).size, 2)
+  assert.ok(el.$('.dlg-top').text().includes('2 projects, 1 at work'))
 })
 
 test('sessions with agents and no task stand under their own heading', () => {

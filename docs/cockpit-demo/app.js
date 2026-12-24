@@ -240,7 +240,7 @@ const store = createStore({
     area: load('bridge-cockpit.area', '') || load('bridge-cockpit.homeProject', '') || null, pinnedOnly: load('bridge-cockpit.pinnedOnly', '0') === '1',
     tickerOnStart: load('bridge-cockpit.tickerOnStart', '0') === '1',
     roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundFind: '', roundsEarlier: false,
-    // Projects: tiles or flow, kept in this browser, and the part that is open ("task/part")
+    // Projects: tiles or flow, kept in this browser, and the part that is open ("tasks/<slug>/<part>")
     projectView: load('bridge-cockpit.projectView', 'tiles') === 'flow' ? 'flow' : 'tiles', projectPart: null,
     coreConv: null, coreBrief: false, focusKey: null, picked: [], expanded: {}, sent: [],
     // the view of the work tab (due, area, jev); a page with jev: outside it reads area and jev the same way
@@ -1947,7 +1947,7 @@ const ctl = {
     }
   },
   // the page "Projects": its reading, the view, the open part, an answer
-  ...delegationsActions({ get: store.get, set: store.set, setUi, save, act, read: q => api.delegations(q), problem: e => errorText(e, T()) }),
+  ...delegationsActions({ set: store.set, setUi, save, act, undo: u => ctl.undo(u), read: q => api.delegations(q), problem: e => errorText(e, T()) }),
   // the Bridges page: its reading, the question being written and the one place it is sent from
   ...roundActions({ get: store.get, set: store.set, setUi, load, save, act, rounds: q => api.rounds(q), refusal: args => refusals.get(args)?.error, visible: () => document.visibilityState !== 'hidden', problem: e => errorText(e, T()) }),
   // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter

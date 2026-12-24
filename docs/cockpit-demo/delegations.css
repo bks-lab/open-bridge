@@ -13,7 +13,17 @@
 .dlg-dots i.is-now { background: var(--warning); border-color: var(--warning); }
 .dlg .dlg-question { margin-top: 6px; max-width: 70ch; font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .dlg .dlg-why { margin-top: 4px; max-width: 72ch; white-space: pre-line; overflow-wrap: anywhere; }
+.dlg-ask.is-over { border-color: var(--border); }
 .dlg-ask .btn-row { margin-top: 12px; }
+.dlg-ask .dlg-next { margin-left: auto; }
+.dlg-ask .dlg-does { margin-top: 8px; max-width: 72ch; }
+.dlg-does code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); color: var(--on-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dlg-result { align-items: center; }
+.dlg-result p { flex: 0 1 auto; min-width: min(240px, 100%); overflow-wrap: anywhere; }
+.dlg .dlg-kept { margin-top: 8px; }
+.dlg-kept span { display: block; color: var(--on-surface); overflow-wrap: anywhere; }
+.dlg [data-line]:focus { outline: none; }
+.dlg [data-line]:focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; border-radius: var(--radius-sm); }
 .dlg-odd ul { list-style: none; margin: 6px 0 0; padding: 0; }
 .dlg-odd li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .dlg-odd li:last-child { padding-bottom: 0; }
@@ -36,7 +46,8 @@
 .dlg-tile.is-open, .dlg-tile.is-dropped { border-style: dashed; }
 .dlg-tile.is-open .dlg-what, .dlg-tile.is-dropped .dlg-what { color: var(--on-surface-muted); }
 .dlg-what { font-size: 13px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
-.dlg-foot { display: flex; align-items: center; gap: 6px; margin-top: auto; font-size: 12px; color: var(--on-surface-muted); overflow-wrap: anywhere; }
+.dlg-feet { display: flex; flex-direction: column; gap: 1px; margin-top: auto; }
+.dlg-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--on-surface-muted); overflow-wrap: anywhere; }
 .dlg-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--on-surface-muted); }
 .dlg-state svg { flex: none; }
 .dlg-state.is-done { color: var(--success); }
@@ -46,6 +57,7 @@
 .dlg-flow { overflow-x: auto; }
 .dlg-flow-in { position: relative; display: flex; gap: 46px; min-width: min-content; padding: 3px; }
 .dlg-col { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 10px; flex: 1 0 200px; max-width: 290px; }
+.dlg-slot { display: block; flex: none; height: 16px; }
 .dlg-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .dlg-lines path { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
 .dlg-lines path.is-near { stroke: var(--secondary); stroke-width: 2.5; }
@@ -69,4 +81,4 @@
 @media (max-width: 480px) { .dlg-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; } .dlg-facts dd { margin-bottom: 10px; } }
 .dlg-panel .drawer-head { align-items: flex-start; }
 .dlg-panel .drawer-head .sec-title { font: 600 18px/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--on-surface); overflow-wrap: anywhere; }
-@media (max-width: 480px) { .dlg-tile { min-height: 0; } }
+@media (max-width: 480px) { .dlg-tile { min-height: 0; } .dlg-result p { flex-basis: 100%; } .dlg-result .btn { margin-left: auto; } .dlg-result .btn + .btn { margin-left: 0; } }

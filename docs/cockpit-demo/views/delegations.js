@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The cockpit, the page "Projects": every task with parts that several agents build, as one card. On top what waits
-// for the person, one question at a time, then what contradicts itself, the projects, and the sessions with agents
+// for the person, one question at a time (it stays until the person moves on), then what contradicts itself, the projects, and the sessions with agents
 // that belong to no task. The server put it together (delegations.py, GET /api/delegations); nothing is worked out
 // here but where the lines of the flow run. An answer goes through the verbs every inbox item has.
 // Styles: delegations.css under .dlg.
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { T } from '../text.js'
-import { duration } from '../logic.js'
+import { T, language } from '../text.js'
+import { duration, formatDay } from '../logic.js'
 import { Segmented } from './detail.js'
 import { jumpToTab } from './home.js'
 import { Drawer } from './overlays.js'
@@ -30,82 +30,201 @@ function State({ of }) {
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d=${MARKS[of]} stroke-dasharray=${of === 'open' ? '2.2 2.6' : undefined} />${of === 'building' ? html`<path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" stroke="none" />` : null}</svg>${T().delegations.state[of]}</span>`
 }
 
-/** A text with {ids} and {title} put in bold */
-function Said({ words, ids, title }) {
-  return words.split(/(\{ids\}|\{title\})/).map((w, i) => (w === '{ids}' ? html`<b key=${i}>${ids.join(', ')}</b>` : w === '{title}' ? html`<b key=${i}>${title}</b>` : w))
-}
+/** What somebody else wrote (a title, a name, a description), kept from turning the text around it when it runs the other way */
+const isolated = x => html`<bdi>${x}</bdi>`
 
-/** One question, answered with the verbs of its inbox item. Another one is a click away, answered or not */
-function Asks({ list, s, c }) {
+/** A text of ours with {ids}, {title} and the like filled in by `put` */
+function Said({ words, put }) {
+  return words.split(/(\{\w+\})/).map((w, i) => html`<${Keep} key=${i}>${put[w.slice(1, -1)] ?? w}<//>`)
+}
+const Keep = ({ children }) => children
+const bold = x => html`<b>${isolated(x)}</b>`
+const Dots = ({ list }) => list.filter(Boolean).map((x, i) => html`<${Keep} key=${i}>${i ? ' · ' : ''}${x}<//>`)
+
+/** One question, answered with the verbs of its inbox item. It is held by its key: whatever comes in meanwhile, it stays
+ *  until "Next question", also once it is answered or gone, so one click never answers a second one */
+function Asks({ list, known, c }) {
   const d = T().delegations
-  const [at, setAt] = useState(0)
-  const [say, setSay] = useState(null)        // {key, how, text}: the line for a reason or an answer in words
-  const field = useRef(null)
-  useLayoutEffect(() => { if (say) field.current?.focus?.() }, [say?.key, say?.how])
-  if (!list.length) return null
-  const i = Math.min(at, list.length - 1)
-  const q = list[i]
-  const busy = !!s.ui.busy?.[q.key]
-  const open = say?.key === q.key ? say : null
-  const send = async () => { if (await c.projectAnswer(q.key, open.how, open.text)) setSay(null) }
-  const toggle = how => setSay(open?.how === how ? null : { key: q.key, how, text: '' })
-  // yes and no only where the question is one; what is the person's alone to do has nothing to approve
-  const yes = q.kind === 'decision' && q.gate !== 'only-you'
-  return html`<section class="panel panel-pad dlg-ask" aria-labelledby="dlg-ask-head">
+  const held = useRef(null)                     // the question shown, as last seen
+  const place = useRef(0)                       // where it stood, for the next one after it left
+  const [given, setGiven] = useState({})        // key -> {how, words, sending, undo, did, note, left}: what was answered here
+  const [field, setField] = useState({})        // key -> which line is open ('no' or 'words')
+  const [typed, setTyped] = useState({})        // key/how -> the text, kept until it is sent
+  const box = useRef(null)
+  const want = useRef(null)                     // where the focus goes after the next drawing
+  const sending = useRef(new Set())             // a second click before the page was drawn again
+  const inside = !!box.current?.contains?.(document.activeElement)
+  useLayoutEffect(() => {
+    const el = box.current
+    const to = want.current
+    want.current = null
+    const line = () => el?.querySelector?.('[data-line]')
+    if (to) (el?.querySelector?.(to) ?? line())?.focus?.()
+    else if (inside && !el?.contains?.(document.activeElement)) line()?.focus?.()       // what had the focus is gone
+  })
+  // an answered one that left the list and is back was taken back elsewhere: it asks again
+  useEffect(() => {
+    const has = new Set(list.map(x => x.key))
+    const next = Object.fromEntries(Object.entries(given).filter(([k, g]) => !(g.left && has.has(k) && !g.sending)).map(([k, g]) => [k, g.left || has.has(k) || !known ? g : { ...g, left: true }]))
+    if (JSON.stringify(next) !== JSON.stringify(given)) setGiven(next)
+  }, [list, given, known])
+
+  const open = list.filter(x => !given[x.key])
+  if (!held.current) held.current = open[0] ?? null
+  const live = held.current && list.find(x => x.key === held.current.key)
+  if (live) held.current = live
+  const q = held.current
+  if (!q) return null
+  const at = open.findIndex(x => x.key === q.key)
+  if (at >= 0) place.current = at
+  const others = open.filter(x => x.key !== q.key)
+  const mine = given[q.key]
+  const gone = !mine && !live && known
+  const how = field[q.key] ?? null
+  const text = typed[`${q.key}/${how}`] ?? ''
+  const line = '[data-line]'
+  const patch = (key, g) => setGiven(x => { const next = { ...x }; if (g) next[key] = { ...x[key], ...g }; else delete next[key]; return next })
+  const send = async (by, words = '') => {
+    if (sending.current.has(q.key) || mine || (by === 'words' && !words.trim())) return
+    sending.current.add(q.key)
+    want.current = line
+    patch(q.key, { how: by, words: words.trim(), sending: true })
+    const res = await c.projectAnswer(q, by, words)
+    sending.current.delete(q.key)
+    want.current = line
+    patch(q.key, res?.ok ? { sending: false, undo: res.undo ?? [], did: res.did ?? null, note: res.note ?? '' } : null)
+    if (res?.ok) { setField(x => ({ ...x, [q.key]: null })); setTyped(x => ({ ...x, [`${q.key}/${by}`]: '' })) }
+  }
+  const undo = async () => {
+    if (sending.current.has(q.key)) return
+    sending.current.add(q.key)
+    want.current = line
+    patch(q.key, { sending: true })
+    const ok = await c.projectUndo(mine.undo)
+    sending.current.delete(q.key)
+    want.current = line
+    patch(q.key, ok ? null : { sending: false })
+  }
+  const toggle = to => {
+    want.current = how === to ? `[data-u="project-${to}"]` : '.dlg-say input'
+    setField(x => ({ ...x, [q.key]: how === to ? null : to }))
+  }
+  const fold = keep => {
+    want.current = `[data-u="project-${how}"]`
+    setField(x => ({ ...x, [q.key]: null }))
+    if (!keep) setTyped(x => ({ ...x, [`${q.key}/${how}`]: '' }))
+  }
+  const next = () => {
+    held.current = at >= 0 ? open[(at + 1) % open.length] : others[place.current % others.length]
+    want.current = line
+    setField(x => ({ ...x }))
+  }
+  const onward = others.length ? html`<${Btn} variant="ghost" cls="dlg-next" u="project-next" onClick=${next}>${d.next}<//>` : null
+  const plan = q.yes
+  const kept = ['words', 'no'].map(k => typed[`${q.key}/${k}`]).filter(Boolean)
+  const label = how === 'no' ? d.noLabel : d.answerLabel
+  return html`<section class=${`panel panel-pad dlg-ask${mine || gone ? ' is-over' : ''}`} aria-labelledby="dlg-ask-head" ref=${box}>
     <div class="dlg-label"><h3 class="dlg-label-word" id="dlg-ask-head">${d.asks}</h3>
-      ${list.length > 1 ? html`<span class="dlg-dots" aria-hidden="true">${list.map((x, n) => html`<i key=${x.key} class=${n === i ? 'is-now' : ''}></i>`)}</span>` : null}
-      <span class="muted">${d.of(i + 1, list.length)} · ${q.title}</span></div>
-    <p class="dlg-question">${q.summary}</p>
-    ${q.detail ? html`<p class="dlg-why muted">${q.detail}</p>` : null}
+      ${at >= 0 && open.length > 1 ? html`<span class="dlg-dots" aria-hidden="true">${open.map((x, n) => html`<i key=${x.key} class=${n === at ? 'is-now' : ''}></i>`)}</span>` : null}
+      <span class="muted"><${Dots} list=${[at >= 0 ? d.of(at + 1, open.length) : d.left(others.length), isolated(q.title)]} /></span></div>
+    <p class="dlg-question" tabindex="-1" data-line=${mine || gone ? undefined : ''}>${isolated(q.summary)}</p>
+    ${q.detail ? html`<p class="dlg-why muted">${isolated(q.detail)}</p>` : null}
+    ${mine || gone ? html`<div class="btn-row dlg-result">
+      <p role="status" tabindex="-1" data-line="">${gone ? d.gone : mine.sending ? html`<${Spinner} /> ${d.sending}`
+        : html`<strong>${d.answered} ${mine.how === 'words' ? isolated(mine.words) : d[mine.how]}${mine.how === 'no' && mine.words ? html` (${isolated(mine.words)})` : null}</strong>${mine.did ? ` · ${d.did[mine.did]}` : ''}${mine.note ? html` · ${isolated(mine.note)}` : null}`}</p>
+      ${mine && !mine.sending && mine.undo?.length ? html`<${Btn} u="project-undo" onClick=${undo}>${d.undo}<//>` : null}${onward}</div>
+      ${gone && kept.length ? html`<p class="dlg-kept muted">${d.kept} ${kept.map((x, i) => html`<span key=${i}>${isolated(x)}</span>`)}</p>` : null}` : html`
     <div class="btn-row">
-      ${yes ? html`<${Btn} variant="primary" busy=${busy} title=${d.yesTitle} u="project-yes" onClick=${() => c.projectAnswer(q.key, 'yes', '')}>${d.yes}<//>` : null}
-      ${q.kind === 'decision' ? html`<${Btn} busy=${busy} title=${d.noTitle} pressed=${open?.how === 'no'} u="project-no" onClick=${() => toggle('no')}>${d.no}<//>` : null}
-      <${Btn} variant=${q.kind === 'question' ? 'primary' : 'secondary'} busy=${busy} pressed=${open?.how === 'words'} u="project-words" onClick=${() => toggle('words')}>${d.answer}<//>
-      <${Btn} variant="ghost" u="project-more" onClick=${() => c.openItem(q.key)}>${d.more}<//>
-      ${list.length > 1 ? html`<${Btn} variant="ghost" u="project-next" onClick=${() => { setSay(null); setAt((i + 1) % list.length) }}>${d.next}<//>` : null}
+      ${plan ? html`<${Btn} variant="primary" u="project-yes" onClick=${() => send('yes')}>${d.yes}<//>` : null}
+      ${q.kind === 'decision' ? html`<${Btn} title=${d.noTitle} pressed=${how === 'no'} u="project-no" onClick=${() => toggle('no')}>${d.no}<//>` : null}
+      <${Btn} variant=${q.kind === 'question' ? 'primary' : 'secondary'} pressed=${how === 'words'} u="project-words" onClick=${() => toggle('words')}>${d.answer}<//>
+      <${Btn} variant="ghost" u="project-more" onClick=${() => c.openItem(q.key)}>${d.more}<//>${onward}
     </div>
-    ${open ? html`<form class="field-row dlg-say" onSubmit=${e => { e.preventDefault?.(); send() }}>
-      <input class="input" type="text" maxlength="1000" ref=${field} value=${open.text} aria-label=${open.how === 'no' ? d.noLabel : d.answerLabel} placeholder=${open.how === 'no' ? d.noLabel : d.answerLabel}
-        onInput=${e => setSay({ ...open, text: e.currentTarget.value })} />
-      <${Btn} variant="primary" busy=${busy} disabled=${open.how === 'words' && !open.text.trim()} u="project-send" onClick=${send}>${open.how === 'no' ? d.sendNo : d.send}<//>
-      <${Btn} variant="ghost" u="project-cancel" onClick=${() => setSay(null)}>${d.cancel}<//>
-    </form>` : null}
+    ${plan ? html`<p class="dlg-does muted small">${d.does[plan.why ?? plan.do]}${plan.command ? html` <code dir="ltr">${plan.command}</code>` : null}</p>` : null}
+    ${how ? html`<form class="field-row dlg-say" onSubmit=${e => { e.preventDefault?.(); send(how, text) }}>
+      <input class="input" type="text" maxlength="1000" dir="auto" value=${text} aria-label=${label} placeholder=${label}
+        onInput=${e => { const v = e.currentTarget.value; setTyped(x => ({ ...x, [`${q.key}/${how}`]: v })) }}
+        onKeyDown=${e => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); fold(true) } }} />
+      <${Btn} variant="primary" disabled=${how === 'words' && !text.trim()} u="project-send" onClick=${() => send(how, text)}>${how === 'no' ? d.sendNo : d.send}<//>
+      <${Btn} variant="ghost" u="project-cancel" onClick=${() => fold(false)}>${d.cancel}<//>
+    </form>` : null}`}
   </section>`
 }
 
 function Odd({ cards }) {
   const d = T().delegations
-  const rows = cards.flatMap(x => x.contradictions.map(o => ({ ...o, title: x.title, slug: x.slug })))
+  const rows = cards.flatMap(x => x.contradictions.map(o => ({ ...o, title: x.title, at: x.key })))
   if (!rows.length) return null
   return html`<section class="panel panel-pad dlg-odd" aria-labelledby="dlg-odd-head"><h3 class="dlg-label-word" id="dlg-odd-head">${d.oddTitle}</h3>
-    <ul>${rows.map(o => html`<li key=${`${o.slug}/${o.kind}`}><${Said} words=${d.odd[o.kind](o.parts.length)} ids=${o.parts} title=${o.title} />${o.answered?.length
-      ? html`<${Said} words=${d.answered} ids=${o.answered} />` : null}${o.red?.length
-      ? html`<${Said} words=${d.red(o.red.length)} ids=${o.red} />` : null}</li>`)}</ul></section>`
+    <ul>${rows.map(o => html`<li key=${`${o.at}/${o.kind}`}><${Said} words=${d.odd[o.kind](o.parts.length)} put=${{ ids: bold(o.parts.join(', ')), title: bold(o.title) }} />${o.red?.length
+      ? html`<${Said} words=${d.red(o.red.length)} put=${{ ids: bold(o.red.join(', ')) }} />` : null}</li>`)}</ul></section>`
 }
+
+/** What stands under a part: who works on it, what it waits for, and a red CI the state itself does not name */
+function Foot({ p }) {
+  const d = T().delegations
+  const rows = [p.agents.length ? html`<${Dot} token="success" pulse />${d.agents(p.agents.length)}` : null,
+    p.state === 'open' && !p.agents.length ? (p.waits_for.length ? d.waitsFor(p.waits_for.join(', ')) : d.canStart) : null,
+    p.held ? heldWord(p.held) : null,
+    p.github === 'open' && p.ci === 'failing' && p.shown !== 'stuck' ? html`<${Dot} token="danger" />${d.ci.failing}` : null].filter(Boolean)
+  return rows.length ? html`<span class="dlg-feet">${rows.map((x, i) => html`<span class="dlg-foot" key=${i}>${x}</span>`)}</span>` : null
+}
+
+const heldWord = h => (h.until ? T().delegations.held.until(formatDay(h.until, language())) : T().delegations.held.waits)
 
 function Tile({ p, at, open, c }) {
   const d = T().delegations
   return html`<button type="button" class=${`dlg-tile is-${p.shown}${open ? ' is-picked' : ''}`} data-part=${p.id} data-u="project-part" aria-haspopup="dialog" onClick=${() => c.projectPart(at)}>
-    <${State} of=${p.shown} /><span class="dlg-what">${p.what}</span>
-    ${p.agents.length ? html`<span class="dlg-foot"><${Dot} token="success" pulse />${d.agents(p.agents.length)}</span>`
-      : p.state === 'open' ? html`<span class="dlg-foot">${p.waits_for.length ? d.waitsFor(p.waits_for.join(', ')) : d.canStart}</span>` : null}
+    <${State} of=${p.shown} /><span class="dlg-what">${isolated(p.what)}</span>
+    <${Foot} p=${p} />
   </button>`
+}
+
+/** The columns of the flow, from the left, each a list of parts (`id`) and free slots (`slot`). A need that skips a column
+ *  gets a slot in it, so its line runs through free ground and never behind a tile; `ways` names what each line passes */
+export function lanes(parts, edges) {
+  const col = Object.fromEntries(parts.map(p => [p.id, p.column]))
+  const cols = Array.from({ length: Math.max(...parts.map(p => p.column)) + 1 }, (_, n) => parts.filter(p => p.column === n).map(p => ({ id: p.id, before: [] })))
+  const nodes = new Map(cols.flat().map(x => [x.id, x]))
+  const ways = {}
+  for (const [a, z] of edges) {
+    const way = [a]
+    for (let n = col[a] + 1; n < col[z]; n++) {
+      const slot = `${a}@${n}`                 // the needs of one part share its slot
+      if (!nodes.has(slot)) {
+        nodes.set(slot, { slot, before: [way.at(-1)] })
+        cols[n].push(nodes.get(slot))
+      }
+      way.push(slot)
+    }
+    nodes.get(z).before.push(way.at(-1))
+    ways[`${a}>${z}`] = [...way, z]
+  }
+  // each stands level with what it follows, as far as the others allow
+  const level = new Map()
+  cols.forEach((list, n) => {
+    if (n) list.forEach(x => { x.level = x.before.length ? x.before.reduce((sum, b) => sum + level.get(b), 0) / x.before.length : 1 })
+    if (n) list.sort((x, y) => x.level - y.level)
+    list.forEach((x, i) => level.set(x.id ?? x.slot, (i + 0.5) / list.length))
+  })
+  return { cols, ways }
 }
 
 /** The parts in columns by what they need, a line for each need. The lines are measured after the tiles stand */
 function Flow({ card, open, tile }) {
   const box = useRef(null)
   const [lines, setLines] = useState({})
+  const { cols, ways } = lanes(card.parts, card.edges)
   const draw = () => {
     const el = box.current
     if (!el?.getBoundingClientRect) return
     const base = el.getBoundingClientRect()
-    const spot = Object.fromEntries([...el.querySelectorAll('[data-part]')].map(x => [x.getAttribute('data-part'), x.getBoundingClientRect()]))
-    const next = Object.fromEntries(card.edges.filter(([a, z]) => spot[a] && spot[z]).map(([a, z]) => {
-      const x1 = spot[a].right - base.left, y1 = spot[a].top + spot[a].height / 2 - base.top
-      const x2 = spot[z].left - base.left, y2 = spot[z].top + spot[z].height / 2 - base.top
-      return [`${a}>${z}`, `M${x1} ${y1}H${x2 - 40}C${x2 - 18} ${y1} ${x2 - 22} ${y2} ${x2} ${y2}`]
-    }))
+    const spot = Object.fromEntries([...el.querySelectorAll('[data-part], [data-slot]')].map(x => [x.getAttribute('data-part') ?? x.getAttribute('data-slot'), x.getBoundingClientRect()]))
+    const mid = id => spot[id].top + spot[id].height / 2 - base.top
+    const next = Object.fromEntries(Object.entries(ways).filter(([, way]) => way.every(x => spot[x])).map(([edge, way]) => [edge, way.slice(1).reduce((path, id, i) => {
+      const x = spot[id].left - base.left
+      return `${path}H${x - 40}C${x - 18} ${mid(way[i])} ${x - 22} ${mid(id)} ${x} ${mid(id)}`
+    }, `M${spot[way[0]].right - base.left} ${mid(way[0])}`)]))
     setLines(was => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
   }
   useEffect(draw)
@@ -114,18 +233,18 @@ function Flow({ card, open, tile }) {
     const eye = new ResizeObserver(draw)
     eye.observe(box.current)
     return () => eye.disconnect()
-  }, [card.slug])
-  const last = Math.max(...card.parts.map(p => p.column))
+  }, [card.key])
+  const by = new Map(card.parts.map(p => [p.id, p]))
   return html`<div class="dlg-flow" role="group" aria-label=${T().delegations.parts(card.title)}><div class="dlg-flow-in" ref=${box}>
     <svg class="dlg-lines" aria-hidden="true" focusable="false">${card.edges.map(([a, z]) => html`<path key=${`${a}>${z}`} data-edge=${`${a}>${z}`}
       class=${open === a || open === z ? 'is-near' : ''} d=${lines[`${a}>${z}`] ?? ''} />`)}</svg>
-    ${Array.from({ length: last + 1 }, (_, n) => html`<div class="dlg-col" key=${n}>${card.parts.filter(p => p.column === n).map(tile)}</div>`)}
+    ${cols.map((list, n) => html`<div class="dlg-col" key=${n}>${list.map(x => (x.slot ? html`<span class="dlg-slot" key=${x.slot} data-slot=${x.slot} aria-hidden="true"></span>` : tile(by.get(x.id))))}</div>`)}
   </div></div>`
 }
 
 function AgentRow({ a, s }) {
   const d = T().delegations
-  return html`<li><${Dot} token="success" pulse /><span>${a.description || `${a.type}, ${d.unnamed}`}</span>${a.since_ms
+  return html`<li><${Dot} token="success" pulse /><span>${a.description ? isolated(a.description) : `${a.type}, ${d.unnamed}`}</span>${a.since_ms
     ? html`<span class="muted small mono">${duration(Math.max(0, (s.now || Date.now()) - a.since_ms))}</span>` : null}</li>`
 }
 
@@ -136,17 +255,17 @@ function Agents({ list, more, s }) {
 
 function Card({ card, s, c }) {
   const d = T().delegations
-  const [slug, part] = String(s.ui.projectPart ?? '').split('/')
-  const open = slug === card.slug ? part : null
+  const open = card.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)?.id ?? null
+  const id = `dlg-${card.key.replace('/', '-')}`
   const count = st => card.parts.filter(p => p.shown === st).length
-  const tile = p => html`<${Tile} key=${p.id} p=${p} at=${`${card.slug}/${p.id}`} open=${open === p.id} c=${c} />`
+  const tile = p => html`<${Tile} key=${p.id} p=${p} at=${`${card.key}/${p.id}`} open=${open === p.id} c=${c} />`
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
   const meta = [card.problem ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
-    card.stream ? d.stream : null, card.tab?.workspace ? d.workspace(card.tab.workspace) : null].filter(Boolean)
-  return html`<section class="panel panel-pad dlg-card" aria-labelledby=${`dlg-${card.slug}`}>
-    <div class="dlg-card-head"><div><h3 class="dlg-title" id=${`dlg-${card.slug}`}>${card.title}</h3><p class="muted small">${meta.join(' · ')}</p></div>
+    card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null]
+  return html`<section class="panel panel-pad dlg-card" aria-labelledby=${id}>
+    <div class="dlg-card-head"><div><h3 class="dlg-title" id=${id}>${isolated(card.title)}</h3><p class="muted small"><${Dots} list=${meta} /></p></div>
       ${card.tab ? html`<${Btn} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}</div>
-    ${card.problem ? html`<p class="dlg-broken" role="note">${d.broken} <span>${card.problem}</span></p>` : html`
+    ${card.problem ? html`<p class="dlg-broken" role="note">${d.broken} ${isolated(card.problem)}</p>` : html`
       <div class="dlg-bar" aria-hidden="true">${BAR.flatMap(st => card.parts.filter(p => p.shown === st).map(p => html`<i key=${p.id} class=${`is-${st}`}></i>`))}</div>
       ${s.ui.projectView === 'flow' && card.edges.length ? html`<${Flow} card=${card} open=${open} tile=${tile} />`
         : html`<div class="dlg-tiles" role="group" aria-label=${d.parts(card.title)}>${card.parts.map(tile)}</div>`}`}
@@ -157,7 +276,7 @@ function Card({ card, s, c }) {
 function Links({ ids, card, none, c }) {
   if (!ids.length) return html`<span class="muted">${none}</span>`
   const by = new Map(card.parts.map(p => [p.id, p]))
-  return html`<ul class="dlg-links">${ids.map(id => html`<li key=${id}><button type="button" class="dlg-link" data-u="project-part-link" onClick=${() => c.projectPart(`${card.slug}/${id}`)}>${by.get(id)?.what ?? id}</button>
+  return html`<ul class="dlg-links">${ids.map(id => html`<li key=${id}><button type="button" class="dlg-link" data-u="project-part-link" onClick=${() => c.projectPart(`${card.key}/${id}`)}>${isolated(by.get(id)?.what ?? id)}</button>
     ${by.get(id) ? html`<${State} of=${by.get(id).shown} />` : null}</li>`)}</ul>`
 }
 
@@ -165,18 +284,27 @@ function Links({ ids, card, none, c }) {
 function PartPanel({ card, p, s, c }) {
   const d = T().delegations
   const f = d.part
+  // a link to another part changes the panel under the reader: the focus goes to its new heading
+  const was = useRef(p.id)
+  useLayoutEffect(() => {
+    if (was.current === p.id) return
+    was.current = p.id
+    const head = document.getElementById?.('dlg-part-title')
+    head?.setAttribute('tabindex', '-1')
+    head?.focus?.()
+  }, [p.id])
   const row = (name, body) => html`<dt>${name}</dt><dd>${body}</dd>`
-  return html`<${Drawer} title=${p.what} id="dlg-part" cls="dlg-panel" onClose=${() => c.projectPart(null)}>
-    <p class="dlg-panel-state"><${State} of=${p.shown} />${p.shown !== p.state ? html` <span class="muted small">(${d.state[p.state]})</span>` : null}<span class="muted small mono">${p.id}</span></p>
+  return html`<${Drawer} title=${isolated(p.what)} id="dlg-part" cls="dlg-panel" onClose=${() => c.projectPart(null)}>
+    <p class="dlg-panel-state"><${State} of=${p.shown} />${p.shown !== p.state ? html` <span class="muted small">(${d.state[p.state]})</span>` : null}${p.held ? html` <span class="muted small">${heldWord(p.held)}</span>` : null}<span class="muted small mono">${p.id}</span></p>
     <dl class="dlg-facts">
       ${row(f.needs, html`<${Links} ids=${p.needs} card=${card} none=${f.none} c=${c} />`)}
       ${row(f.after, html`<${Links} ids=${p.after} card=${card} none=${f.none} c=${c} />`)}
       ${row(f.pull, p.pr ? html`<a href=${p.url} target="_blank" rel="noopener noreferrer">${p.pr}</a> <span class="muted">${[d.github[p.github] ?? d.github.unknown, p.github === 'open' ? d.ci[p.ci] : null].filter(Boolean).join(', ')}</span>`
         : html`<span class="muted">${f.noPull}</span>`)}
-      ${p.repo ? row(f.repo, p.repo) : null}
-      ${p.branch ? row(f.branch, html`<code>${p.branch}</code>`) : null}
-      ${p.result ? row(f.result, p.result) : null}
-      ${row(f.checked, p.checked ? p.checked : html`<span class="muted">${f.notChecked}</span>`)}
+      ${p.repo ? row(f.repo, isolated(p.repo)) : null}
+      ${p.branch ? row(f.branch, html`<code>${isolated(p.branch)}</code>`) : null}
+      ${p.result ? row(f.result, isolated(p.result)) : null}
+      ${row(f.checked, p.checked ? isolated(p.checked) : html`<span class="muted">${f.notChecked}</span>`)}
       ${row(f.agents, p.agents.length ? html`<${Agents} list=${p.agents} more=${0} s=${s} />` : html`<span class="muted">${d.noAgent}</span>`)}
     </dl>
     ${card.tab ? html`<${Btn} title=${card.tab.name} u="project-part-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
@@ -187,8 +315,8 @@ function Loose({ list, s, c }) {
   const d = T().delegations
   if (!list.length) return null
   return html`<section class="panel panel-pad dlg-loose" aria-labelledby="dlg-loose-head"><h3 class="dlg-title" id="dlg-loose-head">${d.loose}</h3><p class="muted small">${d.looseSub}</p>
-    ${list.map(x => html`<div class="dlg-loose-row" key=${x.id}><div class="dlg-card-head"><div><strong>${x.tab?.name ?? x.name}</strong>
-      <p class="muted small">${[x.tab?.workspace ? d.workspace(x.tab.workspace) : x.project, d.agents(x.running)].join(' · ')}</p></div>
+    ${list.map(x => html`<div class="dlg-loose-row" key=${x.id}><div class="dlg-card-head"><div><strong>${isolated(x.tab?.name ?? x.name)}</strong>
+      <p class="muted small"><${Dots} list=${[x.tab?.workspace ? html`${d.workspace} ${isolated(x.tab.workspace)}` : isolated(x.project), d.agents(x.running)]} /></p></div>
       ${x.tab ? html`<${Btn} title=${x.tab.name} u="project-loose-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${T().btnToTab}<//>` : null}</div>
       <${Agents} list=${x.agents} more=${x.more_agents} s=${s} /></div>`)}</section>`
 }
@@ -203,18 +331,17 @@ export function DelegationsPage({ s, c }) {
     return html`<div class="col col-page dlg"><section class="panel panel-pad" role="status">${status === 'error' ? html`<p>${d.failed} ${error}</p>
       <${Btn} u="project-retry" onClick=${() => c.loadDelegations()}>${t.retry}<//>` : html`<p class="muted"><${Spinner} /> ${d.loading}</p>`}</section></div>`
   }
-  const [slug, id] = String(s.ui.projectPart ?? '').split('/')
-  const card = data.cards.find(x => x.slug === slug)
-  const part = card?.parts.find(p => p.id === id)
+  const card = data.cards.find(x => String(s.ui.projectPart ?? '').startsWith(`${x.key}/`))
+  const part = card?.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)
   const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions ? null : d.noSessions, data.sources.asking ? d.asking : null].filter(Boolean)
   return html`<div class="col col-page dlg">
     <div class="dlg-top"><div><h2 class="dlg-h">${d.tab}</h2>
-      <p class="muted">${[d.head.projects(data.cards.length), d.head.agents(data.running), d.head.waits(data.questions.length)].join(', ')}</p></div>
+      <p class="muted">${[d.head.projects(data.cards.length), d.head.working(data.cards.filter(x => x.at_work).length), d.head.agents(data.running), d.head.waits(data.questions.length)].join(', ')}</p></div>
       <${Segmented} label=${d.view.label} values=${[['tiles', d.view.tiles], ['flow', d.view.flow]]} current=${s.ui.projectView === 'flow' ? 'flow' : 'tiles'} onPick=${v => c.projectView(v)} u="project-view" /></div>
     ${status === 'error' ? html`<p class="dlg-broken" role="status">${d.failed} ${error}</p>` : null}
-    <${Asks} list=${data.questions} s=${s} c=${c} />
+    <${Asks} list=${data.questions} known=${data.sources.inbox} c=${c} />
     <${Odd} cards=${data.cards} />
-    ${data.cards.length ? data.cards.map(x => html`<${Card} key=${x.slug} card=${x} s=${s} c=${c} />`) : html`<${Empty}>${d.empty}<//>`}
+    ${data.cards.length ? data.cards.map(x => html`<${Card} key=${x.key} card=${x} s=${s} c=${c} />`) : html`<${Empty}>${d.empty}<//>`}
     <${Loose} list=${data.loose} s=${s} c=${c} />
     ${notes.length ? html`<p class="muted small dlg-notes" role="status">${notes.join(' ')}</p>` : null}
     ${part ? html`<${PartPanel} card=${card} p=${part} s=${s} c=${c} />` : null}
@@ -222,7 +349,7 @@ export function DelegationsPage({ s, c }) {
 }
 
 /** The page's steps for the controller (app.js) */
-export function delegationsActions({ get, set, setUi, save, read, act, problem }) {
+export function delegationsActions({ set, setUi, save, read, act, undo, problem }) {
   let asked = 0
   const acts = {
     async loadDelegations(q = {}) {
@@ -236,16 +363,26 @@ export function delegationsActions({ get, set, setUi, save, read, act, problem }
       setUi({ projectView: v })
     },
     projectPart(at) { setUi({ projectPart: at }) },
-    /** `how`: yes approves, no closes it as not wanted with the reason, words close it with the answer as its note.
-     *  True once it went through. `was`: the item as this page saw it, so an answer given elsewhere is not overrun */
-    async projectAnswer(key, how, words) {
+    /** `how`: yes approves (`said`: what the page said it does, the server starts no agent beyond that), no closes it as
+     *  not wanted with the reason, words close it with the answer as its note. `was`: the item as this page saw it, so
+     *  an answer given elsewhere is not overrun. {ok, undo, did, note}: what the page says in the question's place */
+    async projectAnswer(q, how, words) {
       const text = String(words ?? '').replace(/\s+/g, ' ').trim()
-      if (how === 'words' && !text) return false
+      if (how === 'words' && !text) return { ok: false }
       const no = T().delegations.noNote
-      const res = how === 'yes' ? await act('do_it', { keys: [key], yes: true, was: 'open' })
-        : await act('settle', { keys: [key], outcome: how === 'no' ? 'not_doing' : 'done', text: how === 'no' ? (text ? `${no}: ${text}` : no) : text, was: 'open' })
+      const res = how === 'yes' ? await act('do_it', { keys: [q.key], yes: true, said: q.yes.do, was: 'open' }, { quiet: true })
+        : await act('settle', { keys: [q.key], outcome: how === 'no' ? 'not_doing' : 'done', text: how === 'no' ? (text ? `${no}: ${text}` : no) : text, was: 'open' }, { quiet: true })
       acts.loadDelegations({ fresh: true })
-      return !!res?.ok
+      const undo = (res?.undo ?? []).map(u => u.undo)
+      // an answer that went in although a later step failed is an answer: what failed stands beside it
+      return { ok: !!res?.ok || undo.length > 0, undo, did: res?.ok ? res.yes_did ?? null : null, note: res && !res.ok ? res.note ?? '' : '' }
+    },
+    /** Takes an answer back, and is done once the page read the question again */
+    async projectUndo(list) {
+      let ok = true
+      for (const u of list) ok = !!(await undo(u)) && ok
+      await acts.loadDelegations({ fresh: true })
+      return ok
     },
   }
   return acts
