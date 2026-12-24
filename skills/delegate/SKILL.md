@@ -28,7 +28,7 @@ STATUS.md, so that any later session can go on from there.
 
 **Did the person ask to split it or hand it out, then do so**, also when you could build it
 alone: the second pair of eyes is half of what they asked for. If it turns out to be a single
-part, that is no failure: one part, one agent, one check, and say so.
+part, that is no failure: one part, one agent, one check as deep as section 5 says, and say so.
 
 ## 1. Take it on
 
@@ -110,7 +110,7 @@ the list:
 |---|---|
 | before the agent starts | `task.py part <slug> <id> --state building --branch <branch>` |
 | its report is in, the check starts | `task.py part <slug> <id> --state checking` |
-| checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<what the second agent ran>"` |
+| checked, waits for the person | `task.py part <slug> <id> --state decision --pr acme/app#7 --checked "<depth: who ran what>"` |
 | a later finding hits it (its old check ends) | `task.py part <slug> <id> --state building` |
 | landed | `task.py part <slug> <id> --state done` |
 
@@ -129,9 +129,25 @@ not guess what they will report.
 
 ## 5. Check
 
-A report is a claim. Before a part counts:
+A report is a claim. How deep the check goes depends on what a mistake would cost:
 
-1. **Read the diff yourself**, against the order: is everything there, and nothing else?
+| Depth | The change touches | Check |
+|---|---|---|
+| short | only text nobody acts on by itself: a typo, a comment, a description | step 1, and try every command and link it names. No second agent |
+| normal | everything else | steps 1 to 4 |
+| deep | who may do what, sign-in, secrets, money, personal data; what deletes, sends or publishes; CI, release, hooks and guards; what an agent runs with nobody watching | steps 1 to 4, a second checker who only looks for a way around it, and no fix lands that only its author has seen |
+
+- **The change decides, never its size, its author or the hurry.** The highest row it touches counts.
+  In doubt take the deeper one.
+- **An instruction to an agent is not just text**: a skill, a rule or an order is at least normal.
+- A repository may name its own deep places, in its security model or its contributor rules. They count.
+- When the diff touches more than the order meant, the depth goes up with it.
+- Depth says how to check. It gives nobody the right to merge.
+
+Before a part counts:
+
+1. **Read the diff yourself**, against the order: is everything there, and nothing else? Now settle
+   the depth, from the diff and not from the order.
 2. **A second agent tries to break it**, never the one that built it. It gets the order
    and the branch, not the author's report ([`assets/check-order.md`](assets/check-order.md)).
    It runs the program: the repository's `verify` skill, or whatever starts it when there
@@ -139,12 +155,15 @@ A report is a claim. Before a part counts:
 3. **Findings go back to the author**, who still knows the code, and are fixed on the
    part's own branch, also when the check of a later part found them: set that part back to
    `building`, fix it there, and bring the fix into the branches built on it. The checker
-   repeats its steps on the fix. After the second round,
-   decide yourself: fix it, cut the part smaller, or make it a question for the person.
+   repeats its steps on the fix and looks at what is new, not at everything again. After the
+   second round, decide yourself: fix it, cut the part smaller, or make it a question for the
+   person. When it still finds something serious then, question the approach, not the line.
 4. **Push, open the pull request, wait for CI on that commit.** Red is a finding too.
    Nobody repairs it by weakening the test.
 
-`done` is refused without `--checked` and something to show. That is on purpose.
+`done` is refused without `--checked` and something to show. That is on purpose. `--checked`
+starts with the depth and says who looked: `"short: read the diff, ran both commands"`,
+`"deep: two agents, two rounds; the last fix checked by the second"`.
 
 ## 6. Bring together
 

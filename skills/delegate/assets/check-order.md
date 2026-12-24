@@ -23,5 +23,12 @@ Then list what you could not check. If you found nothing, say what you tried.
 Do not push, merge, deploy or write to anybody. Stop only what you started.
 ```
 
-One check is enough for most parts. Take a second, with another focus, where a mistake
-costs somebody else: rights, money, personal data, data that would be lost.
+For a **deep** part ([the table](../SKILL.md#5-check)) a second checker gets the same text with this
+in place of steps 1 to 3, and does not hear what the first one found:
+
+```text
+Look for one thing only: a way around it. Who could make this do what its owner would refuse, and
+through what: a file, a link, an option of an allowed command, a text an agent reads, a second user,
+an old state, a step left out? Prove each way with harmless test data. Then compare every promise the
+change makes in its text with what you saw it do.
+```
