@@ -2,6 +2,7 @@
 
 Fill the angle brackets, delete what does not apply, send it as the sub-agent's whole
 prompt. It knows nothing else: no history, no other part, no preference of the person.
+Its description begins with the part's id and a colon: `jobs: build the notice`.
 
 ```text
 You build one part of a larger goal. Work only in <absolute path of the worktree>, on the

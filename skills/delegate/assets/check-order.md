@@ -1,7 +1,8 @@
 # The order for the check of one part
 
 For a new sub-agent, never the author. Leave the author's report out: whoever has read
-that it works looks for proof that it does.
+that it works looks for proof that it does. Its description begins with the part's id and a
+colon as well: `jobs: check the notice`.
 
 ```text
 Somebody built the change below. Find out whether it does what was ordered, and try to break it.
