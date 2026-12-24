@@ -37,7 +37,7 @@ PERSON_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}\Z")      # the same words as memb
 PUBLIC = frozenset({"/api/health"})
 PERSON_GET = frozenset({"/api/bootstrap", "/api/state", "/api/events", "/api/task", "/api/inbox", "/api/records"})
 OWNER_GET = frozenset({
-    "/api/agents", "/api/chats/archive", "/api/costs", "/api/costs/statement", "/api/find", "/api/flow/activity",
+    "/api/agents", "/api/chats/archive", "/api/costs", "/api/costs/statement", "/api/delegations", "/api/find", "/api/flow/activity",
     "/api/flow/doc", "/api/github", "/api/graph", "/api/graph/node", "/api/history", "/api/inbox/noise", "/api/issue",
     "/api/logrange", "/api/page", "/api/relay", "/api/rounds", "/api/tab-history", "/api/tab/screen", "/api/ticker",
     "/api/timeline", "/api/usage", "/api/workers"})
@@ -78,7 +78,7 @@ OWNER_VERBS = frozenset("""
 PERSON_EVENTS = frozenset({"view", "workspaces", "loading"})
 OWNER_EVENTS = frozenset({"ticker", "guide", "quick", "sessions", "agents", "relay", "acks", "triage", "quick_live",
                           "home", "view_pages", "tour", "themes", "seen", "tabs", "relay_state", "note", "launch", "describe",
-                          "alert", "views", "features", "terminal", "rounds"})
+                          "alert", "views", "features", "terminal", "rounds", "delegations"})
 
 # the state as a person gets it: these are worked out below, the rest is the empty shape the page knows
 STATE_PERSON = frozenset({"ok", "server", "model", "loading", "workspaces", "work", "person_ask"})
@@ -90,6 +90,7 @@ STATE_NEUTRAL: dict[str, Any] = {
     "quick": {"available": False, "default": None, "models": [], "keep_hours": 0, "config_error": None, "providers": {}, "convs": []},
     "quick_live": {}, "agents": {"peers": [], "convs": [], "keep_hours": 0},
     "rounds": {"on": False, "unread": 0, "rev": 0, "polling": False, "sending": []},
+    "delegations": {"on": False, "waiting": 0, "rev": 0},
     "triage": {"running": None, "error": None, "last": None, "items": {}},
     "jev": {"enabled": False, "ready": False, "reason": "off"},
     "views": {"rev": 0, "pages_off": [], "sections_off": [], "catalog": []},
