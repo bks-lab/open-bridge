@@ -257,9 +257,23 @@ def core_only(repo: Path, paths: set[str]) -> set[str]:
         os.chdir(here)
 
 
+def left_out(repo: Path) -> set[str]:
+    """The test files a workflow line ignores. Where a directory is split, whatever one half leaves out the other has
+    to run, whoever the file belongs to: the whole directory ran it before the split. The two patterns do differ, the
+    shell's `*` stops at a folder and pytest's does not."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo / ".github" / "workflows").glob("*.y*ml")))
+    ignores = [(bool(m["glob"]), m["path"]) for m in IGNORE.finditer(text)]
+    return {t for t in _test_files(repo) if _ignored(t, Path("."), ignores)}
+
+
+def must_run(repo: Path) -> set[str]:
+    """The unreached test files somebody has to wire"""
+    _, unreached = wiring(repo)
+    return core_only(repo, unreached) | (unreached & left_out(repo))
+
+
 def test_every_test_file_is_run_by_a_ci_job():
-    _, unreached = wiring(REPO)
-    unreached = core_only(REPO, unreached)
+    unreached = must_run(REPO)
     assert not unreached, (
         "These test files are run by no CI job. Wire each into a job in "
         ".github/workflows/ (a path, a glob or its directory on a pytest line):\n  "
@@ -447,6 +461,13 @@ def test_a_file_the_complement_ignores_and_nobody_else_runs_is_unreached(tmp_pat
     workflow = SPLIT.replace("pytest scripts/tests/test_cockpit*.py", "pytest scripts/tests/test_cockpit_b*.py")
     _, unreached = wiring(_repo(tmp_path, workflow, SPLIT_FILES))
     assert unreached == {"scripts/tests/test_cockpit_a.py"}
+
+
+def test_a_folder_whose_name_fits_the_glob_does_not_fall_between_the_halves(tmp_path):
+    # The first half's shell glob does not look into the folder, the second half's ignore does.
+    # The router calls such a file nobody's, which must not hide it.
+    lost = "scripts/tests/test_cockpit_dir/test_new.py"
+    assert must_run(_repo(tmp_path, SPLIT, {**SPLIT_FILES, lost: ""})) == {lost}
 
 
 def test_an_ignored_file_or_directory_is_not_reached(tmp_path):
