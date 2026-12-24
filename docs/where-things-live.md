@@ -53,6 +53,7 @@ searches again.
 | What does a session check before it answers the first message? | [`AGENTS.md`](../AGENTS.md#session-start-detection-automatic); special states: [`rules/session-start.md`](../rules/session-start.md) |
 | Do I have to ask before I start changing things? | [`AGENTS.md`](../AGENTS.md#consult-before-write), [`rules/task-management-workflow.md`](../rules/task-management-workflow.md#intent-classification) |
 | Which working rules does a repository have before I write to it (issues, PRs, labels, commits)? | [`rules/operations.md`](../rules/operations.md#context-switching), then `python3 scripts/repo-rules.py <path or owner/repo>` |
+| What is a repository missing before an agent can work in it alone? | [`skills/repo-readiness/SKILL.md`](../skills/repo-readiness/SKILL.md#1-scan), `python3 scripts/repo-rules.py --readiness <path or owner/repo>` |
 | What must I read before I create a new file? | [`rules/file-creation.md`](../rules/file-creation.md#pre-write-checklist) |
 | May I push this branch to that remote? | [`rules/push-guard.md`](../rules/push-guard.md#the-invariant) |
 | What is scanned before a file moves to open-bridge? | [`rules/promote-safety.md`](../rules/promote-safety.md#what-to-scan) |

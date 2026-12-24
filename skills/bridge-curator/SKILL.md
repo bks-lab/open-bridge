@@ -20,12 +20,13 @@ metadata:
 # Bridge Curator
 
 `bridge-curator` is the periodic background-reflection skill. Once a week
-(configurable), it walks the Bridge's own state and asks three orthogonal
+(configurable), it walks the Bridge's own state and asks four orthogonal
 questions:
 
 1. **Is the skill library still coherent?** (Library pass)
 2. **Is the proposal queue still actionable?** (Queue pass)
 3. **What has the system observed about how this user works lately?** (User-pattern pass)
+4. **What are the repositories this user works in missing?** (Repo pass)
 
 The output of every pass, including the on-request Learnings pass, is **always proposals** — markdown files
 under `work/_learning/proposals/` with `source.type: curator-suggestion`.
@@ -51,15 +52,16 @@ the full design rationale.
 
 | Argument | Effect | Default |
 |---|---|---|
-| `(none)` | Run the three default passes sequentially (not Learnings) | — |
+| `(none)` | Run the four default passes sequentially (not Learnings) | — |
 | `--pass library` | Only library consolidation | all |
 | `--pass queue` | Only proposal-queue consolidation | all |
 | `--pass user-patterns` | Only user-pattern synthesis | all |
+| `--pass repos` | Only the repositories the log names in the window | all |
 | `--pass learnings <skill>` | Only the learnings pass, for one skill (`--all` for every skill with a journal). Never part of the default run | off |
 | `--dry-run` | Surface findings, do NOT write proposals or user-patterns | false |
 | `--since <date>` | Scan window starts at this date (default: last curator run) | last run |
 
-## Passes (three by default, a fourth on request)
+## Passes (four by default, a fifth on request)
 
 ### Pass 1 — Library
 
@@ -149,6 +151,18 @@ Reads one skill's `LEARNINGS.md` and the global memory base. Writes:
 - one proposal per global memory fact that is really a trap of this skill,
   moving it into the skill's journal. The memory fact stays until accepted.
 
+### Pass 5: Repos
+
+Takes the repositories `work/log.md` names in the scan window, resolves their local
+paths through the registries (`python3 scripts/context-index.py --registries`) and runs
+`python3 scripts/repo-rules.py --readiness <path> [...]` once for all of them.
+
+At most **one** proposal per run, for the repository with the most log rows that misses
+something: `severity: P3`, `target.type: doc`, `target.path` the file to create, the
+body naming `/repo-readiness <path>` as the way to do it. Skip `unknown`, a repository
+without a program to run, one the user does not maintain, and one whose offer was declined
+(`python3 scripts/learning-ledger.py prior-rejections <target.path>`).
+
 ## Output: Curator Report
 
 After running, emit a single block:
@@ -167,6 +181,10 @@ Queue pass:    <N> findings → <K> meta-proposals written
 User-patterns: <N> observations appended to work/_learning/user-patterns.md
                 <K> strong-pattern proposals (target.type: memory)
   • <observation excerpt>
+  ...
+
+Repos:         <N> looked at, <K> miss something → <0 or 1> proposal written
+  • <repo>: missing <piece>
   ...
 
 → Review via /bridge-learn  (current pending: <total>)

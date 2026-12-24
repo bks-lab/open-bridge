@@ -5,6 +5,7 @@
     python3 scripts/repo-rules.py <path | owner/repo> [...] [--ref REF]
     python3 scripts/repo-rules.py example-org/example-repo --print
     python3 scripts/repo-rules.py ../example-repo --json
+    python3 scripts/repo-rules.py ../example-repo ../other-repo --readiness
 
 A Bridge that writes to a repository (an issue, a PR, a commit, a label, a
 board move) follows that repository's rules, not its own habits. Reading
@@ -17,12 +18,18 @@ set of a GitHub repository, so the agent reads them instead of guessing.
 Targets: a local directory, or `owner/repo` read through `gh api` (contents
 and labels; `--ref` picks a branch, tag or SHA for a remote target only).
 
+It also names what an agent would need there and does not find: a skill that says
+how to prove a change in the running program (`verify`). `--readiness` prints only
+that. It is an offer for the repository's owner (skill `repo-readiness`), never a
+reason not to work there, and a tree that cannot be read counts as unknown.
+
 Output: a summary by default, `--print` adds every file's text, `--json` is
 the machine form (with the text when `--print` is also given).
 
 Exit: 0 rule files found, 3 none found (the summary says "no working rules
 found, Bridge defaults apply"), 4 a target could not be read. An access error
-is never reported as "no rules". Several targets: the worst one decides.
+is never reported as "no rules". Several targets: the worst one decides. With
+`--readiness`: 0, or 4 when a target could not be read.
 
 The rule this serves: `rules/operations.md` § Context Switching.
 Contract: `scripts/tests/test_repo_rules.py`.
@@ -34,6 +41,7 @@ import argparse
 import base64
 import fnmatch
 import json
+import os
 import posixpath
 import re
 import subprocess
@@ -70,6 +78,16 @@ DOC_PATH = re.compile(
     r"(?<![\w/.-])(/?(?:[\w.-]+/)*[\w.-]+\.(?:md|markdown|mdx|rst|txt))(?![\w/-])",
     re.IGNORECASE)
 URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
+
+
+# What an agent needs in a repository to work there on its own: (piece, the path
+# that shows it is there, what it is for). A skill lives in `<root>/<name>/SKILL.md`,
+# the root may sit in a subfolder of a monorepo.
+PIECES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("verify skill",
+     re.compile(r"(?:^|/)skills/[^/]*verify[^/]*/SKILL\.md$", re.IGNORECASE),
+     "how to start the program, prove a change in it and try to break it"),
+)
 
 
 class AccessError(Exception):
@@ -128,6 +146,14 @@ def extract_links(text: str, entry: str) -> list[str]:
     return out
 
 
+def readiness(paths: list[str] | None) -> list[dict] | None:
+    """The PIECES no path shows, or None when the tree is unknown."""
+    if paths is None:
+        return None
+    return [{"piece": piece, "why": why} for piece, shows, why in PIECES
+            if not any(shows.search(p) for p in paths)]
+
+
 def collect(source, with_content: bool = False) -> dict:
     """Discover the working rules behind `source`. Raises AccessError."""
     listing: dict[str, int] = {}
@@ -170,6 +196,7 @@ def collect(source, with_content: bool = False) -> dict:
         "files": files,
         "dangling": dangling,
         "labels": source.labels(),
+        "gaps": readiness(source.tree()),
     }
 
 
@@ -213,6 +240,23 @@ class LocalSource:
 
     def labels(self):
         return None
+
+    def tree(self) -> list[str] | None:
+        """Every file git knows or would add; a plain folder is walked."""
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(self.root), "ls-files", "-z", "-co", "--exclude-standard"],
+                capture_output=True, text=True, timeout=60)
+            if proc.returncode == 0:
+                return [p for p in proc.stdout.split("\0") if p]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        found: list[str] = []
+        for here, dirs, names in os.walk(self.root):
+            dirs[:] = [d for d in dirs if d not in {".git", "node_modules", ".venv"}]
+            base = Path(here).relative_to(self.root)
+            found.extend((base / n).as_posix() for n in names)
+        return found
 
 
 def run_gh(args: list[str]) -> tuple[int, str, str]:
@@ -287,6 +331,20 @@ class RemoteSource:
             raise AccessError(f"{self.repo}/{path}: no file content returned")
         return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
 
+    def tree(self) -> list[str] | None:
+        """Every file of the ref, None when GitHub refuses or cuts the answer."""
+        self._check_repo()
+        rc, out, _ = self._api(f"repos/{self.repo}/git/trees/{self.ref or 'HEAD'}?recursive=1")
+        if rc != 0:
+            return None
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError:
+            return None
+        if data.get("truncated"):
+            return None
+        return [e["path"] for e in data.get("tree", []) if e.get("type") == "blob"]
+
     def labels(self):
         self._check_repo()
         rc, out, err = self._api(
@@ -332,7 +390,7 @@ def _report_one(target: str, ref: str | None, with_content: bool) -> dict:
         entry["error"] = None
     except AccessError as exc:
         entry.update({"status": "error", "files": [], "dangling": [], "labels": None,
-                      "error": str(exc)})
+                      "gaps": None, "error": str(exc)})
     return entry
 
 
@@ -358,11 +416,24 @@ def _human(entry: dict, with_content: bool) -> str:
     else:
         names = ", ".join(lbl["name"] for lbl in labels) or "none"
         lines.append(f"labels ({len(labels)}): {names}")
+    if entry["gaps"]:
+        names = ", ".join(g["piece"] for g in entry["gaps"])
+        lines.append(f"not in place: {names}. Offer it once to the user: /repo-readiness")
     if with_content:
         for f in entry["files"]:
             lines.append(f"\n----- {f['path']} -----")
             lines.append(f["content"].rstrip("\n"))
     return "\n".join(lines)
+
+
+def _readiness_line(entry: dict) -> str:
+    if entry["status"] == "error":
+        return f"{entry['target']}: ACCESS ERROR: {entry['error']}"
+    if entry["gaps"] is None:
+        return f"{entry['target']}: unknown, the file tree could not be read"
+    if not entry["gaps"]:
+        return f"{entry['target']}: nothing missing"
+    return f"{entry['target']}: missing: " + ", ".join(g["piece"] for g in entry["gaps"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -371,6 +442,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("targets", nargs="+", metavar="path|owner/repo")
     parser.add_argument("--ref", help="branch, tag or SHA (owner/repo targets only)")
     parser.add_argument("--print", dest="show", action="store_true", help="emit each file's text")
+    parser.add_argument("--readiness", action="store_true",
+                        help="only what an agent would need there and does not find")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
 
@@ -382,8 +455,12 @@ def main(argv: list[str] | None = None) -> int:
     entries = [_report_one(t, args.ref, args.show) for t in args.targets]
     if args.json:
         print(json.dumps(entries, indent=2, ensure_ascii=False))
+    elif args.readiness:
+        print("\n".join(_readiness_line(e) for e in entries))
     else:
         print("\n\n".join(_human(e, args.show) for e in entries))
+    if args.readiness:
+        return EXIT_ACCESS if any(e["status"] == "error" for e in entries) else EXIT_FOUND
     return aggregate_exit([e["status"] for e in entries])
 
 
