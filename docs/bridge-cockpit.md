@@ -106,6 +106,7 @@ their defaults:
 | `voice` | `false` | the browser also speaks a tab that starts waiting for you |
 | `launch.target` | `area` | where Let AI do it opens a tab: `area`, `tab`, `workspace` or `auto` ([`workplace.md`](workplace.md)) |
 | `triage_daily` | `false` | `true`: the triage sorts every task and inbox item once a day by itself (a small model call, a few cents); otherwise only on "sort again" |
+| `tell_coordinator` | `false` | `true`: your answer on the page Projects is told to the coordinator that asked, by one fixed line the cockpit writes into its terminal tab ([The coordinator hears of your answer](#the-coordinator-hears-of-your-answer)) |
 | `served.ask` | none | `people`, who may ask (with `auth: login` exactly one name, a subscription is for its owner alone; it may be left out when `codex` names everyone), `codex` (`people`, each on a login of their own, optional `model` and `path`), `manager` (who switches each person on their Settings page), `auth` (`login`, the service user's Claude login, or `key`), with `key` also `key_ref` (`keychain://<service>/<account>`) or `key_env` (a variable's name), `claude` (the CLI's absolute path where a service's PATH does not find it), `model` (`haiku`, `sonnet`), `daily_questions` (per person, 30). Without the block their Chat says it is not set up. Section "A person's question" |
 | `served.access` | none | `team_domain`, `aud`, `host`: a served cockpit behind a sign-in gateway, section 2. A wrong block stops the start |
 | `chat_layout` | `classic` | `workspaces`: the Chat tab as cmux shows it, see [The chat as cmux](#the-chat-as-cmux) |
@@ -3891,7 +3892,8 @@ From top to bottom:
   question. One that was settled or put off elsewhere says so in its place. Escape closes the field and keeps the text.
   **No** closes the item as not wanted, with your reason if you give one. **Answer ...** closes it as done with your
   words as its note. A question that is no yes or no (`kind: question`) takes only words, and what only you can do
-  (`gate: only-you`) has no Yes. The answer stands on the inbox item; the coordinator reads it there.
+  (`gate: only-you`) has no Yes. The answer stands on the inbox item; the coordinator reads it there, and with
+  `tell_coordinator` on it is told to.
 
   What **Yes** does stands under the buttons:
 
@@ -3901,6 +3903,7 @@ From top to bottom:
   | has none, and nobody works on the task | approves it and starts an agent on it |
   | has none, and a session or tab works on the task | only approves it. The coordinator is not told yet, say it in its tab |
   | has none, and no terminal could start an agent | only approves it |
+  | has none, a coordinator asked it, and `tell_coordinator` is on | only approves it, and the coordinator is told. No agent starts, also where no coordinator is there: the page then offers to start it again |
 
   The server works this out again at the click (`do_it` with `said`): it starts an agent only where the page said so and
   it still holds, and refuses the yes when the item's command is not the one the page showed (`saw`), which then shows
@@ -3947,6 +3950,44 @@ a part when its key says so (`delegate:<task>:<part>:...`).
 since that answer is asked past it. The next ones follow a minute later at the earliest, while the page is on screen. A
 merged one is not asked again, and three calls in a row without an answer end the round. Until then a pull request reads
 "state unknown". An inbox that did not answer is asked again after a minute.
+
+#### The coordinator hears of your answer
+
+Off by default: `cockpit.tell_coordinator`, or **Tell the coordinator** in Settings, Features. It does not need `relay`.
+Once on, a person's yes, no or written answer to a question the skill `delegate` filed (`from: claude/delegate`, with an
+open task) is told to the session that coordinates the task. The cockpit writes one line into its tab:
+
+```text
+The cockpit: a person answered inbox item 20261009-0911-merge-the-export-a1b2. Read it with python3 scripts/inbox.py show 20261009-0911-merge-the-export-a1b2 and act on that item only, as skills/delegate/SKILL.md says.
+```
+
+The line is made by the server and holds nothing but the item's id. It is no permission: what the answer allows stands on
+the item, and what the coordinator does with the line stands in the skill.
+
+- **Which session.** One linked to the task by its tab or by hand, or one whose own transcript proves it: it was started
+  as the coordinator, or it filed a question of the task. "Seen working on it" is not enough. With several, only the one
+  whose transcript proves it; otherwise nothing is sent and the page says so.
+- **When.** Ten seconds after the answer at the earliest, so **Undo** can take it back unheard. The session has to be
+  idle, its tab waiting, and the input box on its screen whole and empty. A tab at work, a dialog, a permission question
+  or words in the input line, Claude Code's grey suggestion included, keep the line back until the tab is free. All of
+  it is read again right before the line goes out, the screen last. What cannot be told for certain counts as no.
+- **At most once.** The intent is kept in `.bridge/cockpit/answers.json` before the line goes out and the result after. A
+  claim in `.bridge/answers-told/` keeps a second cockpit of the same Bridge from sending it too. When the cockpit ended
+  in between, or the terminal did not confirm, the page says that it is unclear whether the line arrived, and nothing is
+  sent again. The same answer given twice is one answer.
+- **How long.** What waits survives a restart and is given up after 24 hours. It stops when the question was answered
+  differently, reopened or put off, when its part no longer waits for you, or when the task is closed.
+- **Undo** before the line went out cancels it. Afterwards the question opens again, and the page says that the
+  coordinator has already been told.
+- **No coordinator.** The page says so and offers **Start the coordinator again** (`workplace.py launch --mode
+  delegate`). Only a click starts it, and never beside an open tab or session of the task.
+
+Answers given before the switch was on are not told. An answer from the phone counts, one from a command line does not,
+since it proves no person. With no page open the cockpit looks at the tabs once a minute as long as something waits; with
+nothing waiting it does no work.
+
+It cannot see everything: a person who starts typing in that tab in the instant between the last look and the line gets
+the line appended to their words, and the normal mode of the vim input looks like an empty prompt.
 
 The people of a served cockpit (`served.access`) get neither the page nor its data.
 
@@ -4152,6 +4193,7 @@ Those carry an AI mark: small calls of about a cent each, within the daily budge
 | `flow_buckets` | work | `flow.buckets.enabled`, Work through by the briefing's buckets ([Buckets](#buckets)); a fresh cockpit has it on, so Basic puts it on |
 | `describe` | work | `describe.auto`: `off`, `missing` or `stale` |
 | `triage_daily` | work | `triage_daily`; a served cockpit (`serve --served`) never sorts by itself, so there the row is not available and a save of it changes nothing |
+| `tell_coordinator` | work | `tell_coordinator`; not available on a served cockpit, which has no terminal. The preset `full` leaves it as it is: it writes into a tab by itself |
 | `chat_layout` | chat | `chat_layout`: `classic` or `workspaces` |
 | `files_scope` | files | `files_scope`: `active` or `all` |
 | `files_search` | files | `files_search.enabled`; the row shows the words of `files_search.block`, or says that there are none and every record may then reach the model |
@@ -4210,7 +4252,7 @@ the preset whose every feature has its value now is marked. Two are built in: **
 feature back at its default (switches off but `flow_buckets`, the first value of each choice, the helpers off), and
 **Full** switches everything on (`describe: stale`, `chat_layout: workspaces`, `files_scope: all`),
 except Ask AI in Files, which should first get its block words, and `flow_only`, which hides views;
-those two it leaves as they are. More presets are files in `workflow/cockpit-presets/`, one
+those it leaves as they are, and `tell_coordinator` too. More presets are files in `workflow/cockpit-presets/`, one
 `<id>.yaml` each (`_template.yaml` and `_schema.yaml` there say what a file holds): `schema_version:
 1`, `scope` (`user`, `org` or `personal`), `id` (the file name), `title`, `description` (optional)
 and `features: {feature: value}`. An org overlay can ship them, so a team starts with the same set.
@@ -4921,6 +4963,7 @@ share or clean up.
 | `views.json` | the pages and sections switched off on this machine (Settings, On this machine): `{"pages_off": [ids], "sections_off": [ids]}`; an id the profile no longer has is kept and changes nothing | no |
 | `guide.json` | the settings page's switches of `cockpit.session_guide` (only those that differ from the config) | no |
 | `features.json` | the Features area's switches on top of the `cockpit:` block, `{feature: value}`, only those that differ from the config ([Features and presets](#features-and-presets)) | no |
+| `answers.json` | with `tell_coordinator`: which answers of the page Projects were told to their coordinator, wait to be or are unclear, for three days, each with the question's one line summary, never the answer. The claims every cockpit of this Bridge sees are beside it, in `.bridge/answers-told/`, and hold no text | yes |
 | `ticker-cache.json` | the news ticker's last feed items, each feed's state and the last editor result, shown at once on the next start | no: news items only |
 | `quick.json` | the chats, the last 30, with every question and answer (readable by you only) | yes: the chats |
 | `people/<name>/chats.json` | a person's chats, day count and session ids, with their reading folder `room` and their Codex login `codex` beside it; `documents/` and `pdf-words/` beside `people/` hold the mirror of `sources.documents` | yes: a person's chats |
