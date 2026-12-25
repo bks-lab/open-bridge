@@ -47,7 +47,7 @@ const go = {
   area: (a) => stage?.fly(stage.fit(ROOMS.filter((r) => r.area === a).flatMap(ring), 1.18)),
   room: (id, pad = 1.45) => { if (!stage) return; const v = stage.fit(ring(roomById.get(id)), pad); stage.fly({ ...v, vh: Math.max(v.vh, 13) }); },
   item: (c) => stage?.fly({ x: c.x, z: c.z, vh: 11 }),
-  other: (id) => { const f = FLEET[id]; stage?.fly(stage.fit([[f.x - f.r, f.z - f.r], [f.x + f.r, f.z + f.r]], 1.5)); },
+  other: (id) => { const f = FLEET[id], v = stage?.fit([[f.x - f.r, f.z - f.r], [f.x + f.r, f.z + f.r]], 1.5); if (v) stage.fly({ ...v, vh: Math.max(v.vh, (FLEET_FROM + 72) * SCREEN.q) }); },
 };
 function openRoom(id, fly = true) { Object.assign(S, { room: id, file: null, area: roomById.get(id).area, ship: null }); if (fly) go.room(id); render(true); }
 function openFile(path) { S.raw = false; const c = itemOf.get(path), r = roomOfFile(path); Object.assign(S, { room: r, file: path, area: roomById.get(r).area, ship: null }); if (c) go.item(c); else go.room(r); render(true); }
