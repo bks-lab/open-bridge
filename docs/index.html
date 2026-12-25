@@ -541,6 +541,12 @@ html.dark .ckt-win{box-shadow:0 1px 2px rgba(0,0,0,.4),0 28px 70px -28px rgba(0,
    frame, so a swipe down the landing page cannot get caught inside the demo */
 .ckt-poster{display:block;position:relative;height:420px;overflow:hidden;text-decoration:none;background:var(--surface-subtle)}
 .ckt-poster img{display:block;width:100%;max-width:390px;height:auto;margin:0 auto}
+/* ---- the ship: a still that leads to ship.html ---- */
+.ship-pic{display:block;border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--border)}
+.ship-pic img{display:block;width:100%;height:auto}
+.ship-pic .pl-dark,html.dark .ship-pic .pl-light{display:none}
+html.dark .ship-pic .pl-dark{display:block}
+.ship-go{margin-top:28px;text-align:center}
 .ckt-poster .pl-dark{display:none}
 html.dark .ckt-poster .pl-dark{display:block}
 html.dark .ckt-poster .pl-light{display:none}
@@ -829,6 +835,7 @@ html.story-static .story-list{display:flex;flex-wrap:wrap;gap:10px;justify-conte
     <a href="#usecases"><span data-lang="en">Use cases</span><span data-lang="de">Anwendungsfälle</span></a>
     <a href="#what-runs"><span data-lang="en">What runs</span><span data-lang="de">Was läuft</span></a>
     <a href="#inside"><span data-lang="en">What's inside</span><span data-lang="de">Was drin ist</span></a>
+    <a href="#ship"><span data-lang="en">From above</span><span data-lang="de">Von oben</span></a>
     <a href="#objection"><span data-lang="en">Why not a CLAUDE.md</span><span data-lang="de">Warum nicht CLAUDE.md</span></a>
     <a href="#honesty"><span data-lang="en">Status</span><span data-lang="de">Status</span></a>
     <a href="#concept"><span data-lang="en">What it reads</span><span data-lang="de">Was es liest</span></a>
@@ -1368,6 +1375,21 @@ html.story-static .story-list{display:flex;flex-wrap:wrap;gap:10px;justify-conte
       }, { rootMargin:"80px 0px" }).observe(s);
     })();
     </script>
+  </div>
+</section>
+
+<section id="ship" class="alt">
+  <div class="container">
+    <div class="sec-head reveal">
+      <p class="eyebrow"><span data-lang="en">From above</span><span data-lang="de">Von oben</span></p>
+      <h2 class="h1"><span data-lang="en">Walk through a Bridge.</span><span data-lang="de">Geh durch eine Bridge.</span></h2>
+      <p><span data-lang="en">A Bridge as a ship with its roof off: every folder is a room, every file a part in it. Zoom out and see several Bridges ask each other questions over A2A. Zoom in until you read a single YAML file, explained key by key.</span><span data-lang="de">Eine Bridge als Schiff ohne Dach: Jeder Ordner ist ein Raum, jede Datei ein Teil darin. Zoom hinaus und sieh zu, wie sich mehrere Bridges über A2A befragen. Zoom hinein, bis du eine einzelne YAML-Datei liest, Feld für Feld erklärt.</span></p>
+    </div>
+    <a class="ship-pic reveal" href="ship.html" aria-labelledby="ship-open">
+      <img class="pl-light" src="assets/ship/ship-light.jpg" width="1600" height="800" loading="lazy" decoding="async" alt="">
+      <img class="pl-dark" src="assets/ship/ship-dark.jpg" width="1600" height="800" loading="lazy" decoding="async" alt="">
+    </a>
+    <p class="ship-go reveal"><a class="btn btn-primary" id="ship-open" href="ship.html"><span data-lang="en">Open the ship</span><span data-lang="de">Schiff öffnen</span> <span class="arrow" aria-hidden="true">→</span></a></p>
   </div>
 </section>
 

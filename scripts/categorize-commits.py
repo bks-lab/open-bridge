@@ -284,6 +284,7 @@ _SCOPE_MAP = {**_BASE_SCOPE_MAP, **_instance_scope_aliases()}
 SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/bin/gh",
     "scripts/bridge-attach.py",
+    "scripts/build-ship-data.py",   # collects what docs/ship.html shows
     "scripts/categorize-commits.py",
     "scripts/check-all.py",
     "scripts/check-commands-doc.py",
@@ -419,6 +420,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_gen_board.py",
     "scripts/tests/test_scope_docs.py",
     "scripts/tests/test_scope_router.py",
+    "scripts/tests/test_ship_page.py",
+    "scripts/tests/ship_page.test.mjs",
     "scripts/tests/test_validate_bridge_rule_map.py",
     "scripts/upstream-monitor.sh",
     # The one drift check behind the Claude Code, Codex and Mistral Vibe hooks.

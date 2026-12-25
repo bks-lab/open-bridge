@@ -22,6 +22,7 @@ Start here if you have just cloned the repo or are deciding whether to.
 - [`use-cases.html`](use-cases.html): concrete jobs, each a problem you will recognise and what the Bridge does about it.
 - [`concepts.html`](concepts.html): every concept in plain language, in depth.
 - [`explore.html`](explore.html): an interactive map of the concepts and of which files ship as CORE and which are yours.
+- [`ship.html`](ship.html): a Bridge as a ship cut open from above. Folders are rooms, files are parts; zoom out to several Bridges talking over A2A, or in to one YAML file explained key by key. Words in `assets/ship/texts.js`, `notes.js` and `explain.js`, data from `python3 scripts/build-ship-data.py --write`.
 - Onboarding itself is the `bridge-onboard` skill (`skills/bridge-onboard/`): run `/bridge-onboard`.
 - [`feature-tour.md`](feature-tour.md): after onboarding, "create your first X" for each of the 19 config families.
 - [`commands.md`](commands.md): every CORE slash command and the skill behind it.

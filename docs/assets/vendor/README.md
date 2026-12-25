@@ -1,7 +1,8 @@
-# Vendored libraries for the landing-page stage
+# Vendored libraries of the site
 
 Served from this folder so the site stays self-contained (no CDN, no network
-request). Used only by `docs/assets/story.js` on `docs/index.html`.
+request). Used by `docs/assets/story.js` on `docs/index.html` and by
+`docs/assets/ship/` on `docs/ship.html`, there through `ship/three.js` alone.
 
 | File | Version | Source | Licence |
 |---|---|---|---|

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-active-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>open-bridge from above: every folder a room, every file a part</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
+<meta name="description" content="A Bridge as a ship cut open from above: every room is a folder, every part in it a file. Zoom from the fleet down to a single YAML file, explained line by line.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="open-bridge from above: every folder a room, every file a part">
+<meta property="og:description" content="A Bridge as a ship cut open from above: every room is a folder, every part in it a file. Zoom from the fleet down to a single YAML file, explained line by line.">
+<link rel="canonical" href="https://bks-lab.github.io/open-bridge/ship.html">
+<meta property="og:url" content="https://bks-lab.github.io/open-bridge/ship.html">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta property="og:image" content="https://bks-lab.github.io/open-bridge/assets/ship/ship-light.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="800">
+<meta name="twitter:card" content="summary_large_image">
+
+<!-- Anti-FOUC pre-paint: theme + language set BEFORE the stylesheet paints. -->
+<script>
+(function(){
+  var r = document.documentElement;
+  var pref = "system";
+  try{
+    var t = localStorage.getItem("ob-theme");
+    if(t === "light" || t === "dark") pref = t;
+  }catch(e){}
+  /* Three states, and "system" is the default. Reading the media query here
+     rather than only at first paint is what makes the system setting the
+     default rather than a one time seed. */
+  if(pref === "dark" || (pref === "system" && window.matchMedia &&
+     window.matchMedia("(prefers-color-scheme: dark)").matches)){
+    r.classList.add("dark");
+  }
+  r.setAttribute("data-theme-pref", pref);
+  try{
+    var l = localStorage.getItem("ob-lang");
+    var lang = (l === "de") ? "de" : (r.getAttribute("lang") || "en");
+    r.setAttribute("data-active-lang", lang); r.setAttribute("lang", lang);
+  }catch(e){ r.setAttribute("data-active-lang","en"); }
+})();
+</script>
+<style>
+@font-face{font-family:"Inter";src:url("assets/fonts/inter-latin-wght.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root{--ship-font:"Inter"}
+</style>
+<link rel="stylesheet" href="assets/ship/ship.css">
+<link rel="modulepreload" href="assets/vendor/three.module.min.js">
+</head>
+<body>
+<!-- The page is drawn by assets/ship/ui.js. The text in the panel is what stands here without script; the script replaces it.
+     Words: assets/ship/texts.js, notes.js, explain.js. Data: scripts/build-ship-data.py --write. -->
+<canvas id="space" tabindex="0"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<nav id="crumbs"><a class="home" href="index.html">open-bridge</a></nav>
+<div id="tools"></div>
+<div id="zoom"></div>
+<p id="hint"></p>
+<main id="panel">
+  <section>
+    <h1 data-lang="en">A Bridge from above</h1><h1 data-lang="de">Eine Bridge von oben</h1>
+    <p data-lang="en">The roof is off. Every room is a folder, every part in it a file. Zoom in until you can read it, or out to the fleet.</p><p data-lang="de">Das Dach ist ab. Jeder Raum ist ein Ordner, jedes Teil darin eine Datei. Zoom hinein, bis du sie liest, oder hinaus bis zur Flotte.</p>
+    <ul class="list">
+      <li><span data-lang="en">Bridge: You, the agent, the session</span><span data-lang="de">Brücke: Du, der Agent, die Sitzung</span></li>
+      <li><span data-lang="en">Command ring: Rules, standing orders, helpers</span><span data-lang="de">Befehlsring: Regeln, Daueraufträge, Helfer</span></li>
+      <li><span data-lang="en">identity/: Who am I, to whom do I send</span><span data-lang="de">identity/: Wer bin ich, an wen geht es</span></li>
+      <li><span data-lang="en">infra/: What runs where, how to reach it</span><span data-lang="de">infra/: Was läuft wo, wie komme ich hin</span></li>
+      <li><span data-lang="en">workflow/: What happens when</span><span data-lang="de">workflow/: Was passiert wann</span></li>
+      <li><span data-lang="en">skills/: What the agent can do</span><span data-lang="de">skills/: Was der Agent kann</span></li>
+      <li><span data-lang="en">work/: What is being worked on</span><span data-lang="de">work/: Woran gearbeitet wird</span></li>
+      <li><span data-lang="en">agents/: Contact with the outside</span><span data-lang="de">agents/: Kontakt nach außen</span></li>
+      <li><span data-lang="en">Ship systems: Manual, tools, samples</span><span data-lang="de">Bordtechnik: Handbuch, Werkzeuge, Muster</span></li>
+      <li><span data-lang="en">Engines: upstream delivers, origin saves</span><span data-lang="de">Triebwerke: upstream liefert, origin sichert</span></li>
+    </ul>
+    <p><a href="https://github.com/bks-lab/open-bridge">github.com/bks-lab/open-bridge</a></p>
+  </section>
+</main>
+<script type="module" src="assets/ship/ui.js"></script>
+</body>
+</html>
