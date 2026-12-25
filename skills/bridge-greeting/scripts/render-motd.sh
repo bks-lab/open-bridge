@@ -853,8 +853,9 @@ fetch_notifications() {
 update_notif_cache() {
   mkdir -p "$CACHE_DIR"
   local count
-  count=$(fetch_notifications)
-  [[ -n "$count" ]] && echo "$count" > "$NOTIF_CACHE"
+  # On HTTP errors gh prints the JSON error body to stdout: cache numbers only.
+  count=$(fetch_notifications) || return 0
+  [[ "$count" =~ ^[0-9]+$ ]] && echo "$count" > "$NOTIF_CACHE"
 }
 
 notif_cache_is_stale() {
@@ -938,6 +939,7 @@ print_greeting_line() {
 
   local notif=0
   [[ -f "$NOTIF_CACHE" ]] && notif=$(<"$NOTIF_CACHE")
+  [[ "$notif" =~ ^[0-9]+$ ]] || notif=0
   (( notif > 0 )) && badges+="  ${BRAND_ACCENT}🔔 ${notif}${RESET}"
 
   local batt
