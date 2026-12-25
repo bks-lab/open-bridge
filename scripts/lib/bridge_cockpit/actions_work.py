@@ -11,7 +11,7 @@ import re
 import sys
 import threading
 
-from .. import work_find as wf
+from .. import inbox_listen, work_find as wf
 from . import activity as act
 from . import model as m
 from .details import INBOX_ID_RE, inbox_facts, split_front
@@ -171,6 +171,9 @@ class WorkVerbs:
             rest = [r for r in rows if r not in approve]
         yes_given = [r for r in approve if self.approve(ctx, r)]
         rest = [r for r in rest if r not in approve or r in yes_given]
+        if yes:
+            # the one who asked listens (inbox.py listen) and is told of the yes: no agent beside it
+            rest = [r for r in rest if r not in yes_given or not inbox_listen.listening_for(self.app.root, r["inbox_id"])]
         if yes and yes_given and "launch" not in self.app.driver_caps():
             # the yes is the answer, as the briefing's is (approve, then the runner's pass): without a terminal to start
             # an agent in, nothing beside it is tried, so a yes that went through never reads as a failure (round 2 of
@@ -234,6 +237,16 @@ class WorkVerbs:
             ctx.note(self.tx["run_now"].format(title=m.short(rows[0]["title"], 60)))
         ctx.delta()
         self.app.collector.request("both")
+
+    def v_coordinator_start(self, ctx: Ctx, slug: str) -> None:
+        """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens"""
+        self.app.tabs.poll(asks=False)
+        task = next((t for t in self.app.delegations.tasks() if t["slug"] == slug), None)
+        if task is None:
+            raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
+        if not self.app.delegations.nobody(slug):
+            raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
+        self.launch(ctx, [{"key": f"task:{slug}", "task": slug, "title": task["title"]}], "delegate", "workspace", word=self.tx["launch_delegate"])
 
     def v_advise(self, ctx: Ctx, keys: list[str], note: str | None = None) -> None:
         if note:

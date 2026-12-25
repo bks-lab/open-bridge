@@ -43,9 +43,25 @@ const Keep = ({ children }) => children
 const bold = x => html`<b>${isolated(x)}</b>`
 const Dots = ({ list }) => list.filter(Boolean).map((x, i) => html`<${Keep} key=${i}>${i ? ' · ' : ''}${x}<//>`)
 
+/** Nobody is there who would hear of an answer: a click starts the coordinator again, never anything else does */
+function Starter({ slug, c }) {
+  const d = T().delegations
+  const [busy, setBusy] = useState(false)
+  const starting = useRef(false)                // a second click before the button was drawn busy
+  const start = async () => {
+    if (starting.current) return
+    starting.current = true
+    setBusy(true)
+    await c.projectCoordinator(slug)
+    starting.current = false
+    setBusy(false)
+  }
+  return html`<p class="dlg-start muted small">${d.noCoordinator} <${Btn} size="sm" busy=${busy} u="project-coordinator" onClick=${start}>${d.startCoordinator}<//></p>`
+}
+
 /** One question, answered with the verbs of its inbox item. It is held by its key: whatever comes in meanwhile, it stays
  *  until "Next question", also once it is answered or gone, so one click never answers a second one */
-function Asks({ list, known, c }) {
+function Asks({ list, answers, cards, known, c }) {
   const d = T().delegations
   const held = useRef(null)                     // the question shown, as last seen
   const place = useRef(0)                       // where it stood, for the next one after it left
@@ -84,6 +100,8 @@ function Asks({ list, known, c }) {
   const others = open.filter(x => x.key !== q.key)
   const mine = given[q.key]
   const gone = !mine && !live && known
+  const heard = mine && !mine.sending ? answers.find(x => x.id === q.id) : null          // what became of the answer
+  const alone = q.mine && cards.find(x => x.key === q.card)?.start
   const how = field[q.key] ?? null
   const text = typed[`${q.key}/${how}`] ?? ''
   const line = '[data-line]'
@@ -145,8 +163,10 @@ function Asks({ list, known, c }) {
       <p role="status" tabindex="-1" data-line="">${gone ? d.gone : mine.sending ? html`<${Spinner} /> ${d.sending}`
         : html`<strong>${d.answered} ${mine.how === 'words' ? isolated(mine.words) : d[mine.how]}${mine.how === 'no' && mine.words ? html` (${isolated(mine.words)})` : null}</strong>${mine.did ? ` · ${mine.did === 'failed' && !mine.note ? d.notStarted : d.did[mine.did]}` : ''}${mine.note ? html`${mine.did === 'failed' ? ' ' : ' · '}${isolated(mine.note)}` : null}`}</p>
       ${mine && !mine.sending && mine.undo?.length ? html`<${Btn} u="project-undo" onClick=${undo}>${d.undo}<//>` : null}${onward}</div>
+      ${heard ? html`<p class="dlg-told" role="status">${heard.told ? d.told : d.waits}</p>` : null}
       ${gone && kept.length ? html`<p class="dlg-kept muted">${d.kept} ${kept.map((x, i) => html`<span key=${i}>${isolated(x)}</span>`)}</p>` : null}` : html`
     ${runs[q.key] ? html`<p class="dlg-runs" role="status">${d.runs}</p>` : null}
+    ${q.back ? html`<p class="dlg-runs" role="status">${d.back[q.back]}</p>` : null}
     <div class="btn-row">
       ${plan ? html`<${Btn} variant="primary" u="project-yes" onClick=${() => send('yes')}>${d.yes}<//>` : null}
       ${q.kind === 'decision' ? html`<${Btn} title=${d.noTitle} pressed=${how === 'no'} u="project-no" onClick=${() => toggle('no')}>${d.no}<//>` : null}
@@ -161,6 +181,7 @@ function Asks({ list, known, c }) {
       <${Btn} variant="primary" disabled=${how === 'words' && !text.trim()} u="project-send" onClick=${() => send(how, text)}>${how === 'no' ? d.sendNo : d.send}<//>
       <${Btn} variant="ghost" u="project-cancel" onClick=${() => fold(false)}>${d.cancel}<//>
     </form>` : null}`}
+    ${alone && !gone ? html`<${Starter} slug=${q.task} c=${c} />` : null}
   </section>`
 }
 
@@ -284,6 +305,7 @@ function Card({ card, s, c }) {
       ${s.ui.projectView === 'flow' && card.edges.length ? html`<${Flow} card=${card} open=${open} tile=${tile} />`
         : html`<div class="dlg-tiles" role="group" aria-label=${d.parts(card.title)}>${card.parts.map(tile)}</div>`}`}
     ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
+    ${card.start ? html`<${Starter} slug=${card.slug} c=${c} />` : null}
   </section>`
 }
 
@@ -353,7 +375,7 @@ export function DelegationsPage({ s, c }) {
       <p class="muted">${[d.head.projects(data.cards.length), d.head.working(data.cards.filter(x => x.at_work).length), d.head.agents(data.running), d.head.waits(data.questions.length)].join(', ')}</p></div>
       <${Segmented} label=${d.view.label} values=${[['tiles', d.view.tiles], ['flow', d.view.flow]]} current=${s.ui.projectView === 'flow' ? 'flow' : 'tiles'} onPick=${v => c.projectView(v)} u="project-view" /></div>
     ${status === 'error' ? html`<p class="dlg-broken" role="status">${d.failed} ${error}</p>` : null}
-    <${Asks} list=${data.questions} known=${data.sources.inbox} c=${c} />
+    <${Asks} list=${data.questions} answers=${data.answers ?? []} cards=${data.cards} known=${data.sources.inbox} c=${c} />
     <${Odd} cards=${data.cards} />
     ${data.cards.length ? data.cards.map(x => html`<${Card} key=${x.key} card=${x} s=${s} c=${c} />`) : html`<${Empty}>${d.empty}<//>`}
     <${Loose} list=${data.loose} s=${s} c=${c} />
@@ -391,6 +413,12 @@ export function delegationsActions({ set, setUi, save, read, act, undo, problem 
       const undo = (res?.undo ?? []).map(u => u.undo)
       // an answer that went in although a later step failed is an answer: what failed stands beside it
       return { ok: !!res?.ok || undo.length > 0, undo, did: res?.yes_did ?? null, note: res && !res.ok ? res.yes_failed ?? res.note ?? '' : '' }
+    },
+    /** The coordinator of a task again (actions_work.py v_coordinator_start) */
+    async projectCoordinator(slug) {
+      const res = await act('coordinator_start', { slug })
+      await acts.loadDelegations({ fresh: true })
+      return !!res?.ok
     },
     /** Takes an answer back, and is done once the page read the question again */
     async projectUndo(list) {

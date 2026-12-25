@@ -304,6 +304,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/inbox.py",
     "scripts/work-sync.py",
     "scripts/lib/parts.py",   # the parts of a task that several agents build (task.py part, parts)
+    "scripts/lib/inbox_listen.py",  # inbox.py listen, its files read by the cockpit
     "scripts/lib/inbox_verbs.py",   # the verbs that end an item, shared with the cockpit
     "scripts/lib/bridge_language.py",   # language.conversation / .artifacts, `auto`, the one chain every program walks
     "scripts/tests/test_bridge_language.py",
@@ -465,6 +466,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/check-generated-output.py",
     "scripts/tests/test_generated_output_escapes.py",
     "scripts/tests/test_inbox.py",
+    "scripts/tests/test_inbox_listen.py",
     "scripts/tests/test_inbox_admit.py",
     "scripts/tests/test_work_sync.py",
     "scripts/tests/test_inbox_approve.py",

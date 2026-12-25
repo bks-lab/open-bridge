@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from lib import inbox_listen as il  # noqa: E402
 from lib.bridge_cockpit import access, delegations as dg  # noqa: E402
 from lib.bridge_cockpit.runner import RunResult  # noqa: E402
 from test_bridge_cockpit import NOW, World, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
@@ -639,6 +640,206 @@ def test_said_needs_the_yes(asked):
     with pytest.raises(Exception) as refused:
         asked.world.act("do_it", keys=[f"inbox:{asked.items[0]['id']}"], said="approve")
     assert refused.value.code == "not_applicable" and asked.starts == []
+
+
+# ------------------------------------------------------------ whether the coordinator hears of an answer
+
+def listens(b, task="export", source=dg.COORDINATOR, pid=None):
+    """The files a running `inbox.py listen` keeps, as if this very process were one"""
+    il._write(il.path_of(b.root, task, source, "json"), {"pid": pid or os.getpid(), "started": il.look(pid or os.getpid())[1]})
+
+
+def reported(b, iid, *events):
+    il._write(il.path_of(b.root, "export", dg.COORDINATOR, "told"), {"told": {iid: list(events)}})
+
+
+@pytest.fixture
+def delegated(asked):
+    """The same question, filed by a coordinator"""
+    asked.items = [{**asked.items[0], "from": dg.COORDINATOR}]
+    item = asked.root / "work" / "inbox" / asked.items[0]["id"] / "item.yaml"
+    item.write_text(item.read_text(encoding="utf-8") + f"from: {dg.COORDINATOR}\n", encoding="utf-8")
+    return asked
+
+
+def the_yes(b):
+    return b.view()["questions"][0]["yes"]
+
+
+def test_with_a_listener_the_yes_only_approves_and_says_that_the_coordinator_is_told(delegated):
+    b = delegated
+    assert the_yes(b) == {"do": "start"}
+    listens(b)
+    assert the_yes(b) == {"do": "approve", "why": "listens"}
+    b.sessions(session(1, "export", status="idle"))                 # its session is known as well
+    assert the_yes(b) == {"do": "approve", "why": "listens"}
+    il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
+    assert the_yes(b) == {"do": "approve", "why": "works"}
+
+
+def test_a_page_that_promised_an_agent_starts_none_beside_a_listener_that_came_since(delegated):
+    delegated.view()
+    listens(delegated)
+    assert delegated.yes("start")["yes_did"] == "approve" and delegated.starts == []
+
+
+def test_a_yes_of_any_page_starts_no_agent_beside_the_listener(delegated):
+    b = delegated
+    key = f"inbox:{b.items[0]['id']}"
+    row = {"key": key, "title": "Merge the export?", "inbox_id": b.items[0]["id"], "task": "export", "gate": "your-yes", "has_action": False, "inbox_state": "open"}
+    b.app.actions.entries = lambda keys: [{"row": dict(row), "out": {}, "tab": None}]
+    listens(b)
+    assert b.world.act("do_it", keys=[key], yes=True)["ok"] and b.starts == [] and len(b.world.runner.of("inbox.approve")) == 1
+    row["inbox_state"] = "approved"                                 # Do it on what was approved earlier: as ever
+    assert b.world.act("do_it", keys=[key], yes=True)["ok"] and b.starts == [[key]]
+    row["inbox_state"] = "open"
+    il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
+    assert b.world.act("do_it", keys=[key], yes=True)["ok"] and b.starts == [[key], [key]]
+
+
+def test_only_the_listener_of_the_one_who_asked_counts(asked):
+    listens(asked)                                                  # the question is of somebody else
+    assert the_yes(asked) == {"do": "start"}
+    assert asked.yes("start")["yes_did"] == "start" and len(asked.starts) == 1
+
+
+def test_a_yes_with_a_command_of_its_own_stays_what_it_is(delegated):
+    delegated.items = [{**delegated.items[0], "action": {"argv": ["python3", "x.py"]}}]
+    listens(delegated)
+    assert the_yes(delegated)["do"] == "run"
+
+
+def test_an_answer_is_told_only_when_the_listener_reported_this_very_one(b):
+    write_task(b.root, "export", [part("write", "decision")])
+    item = {**ask(), "from": dg.COORDINATOR}
+    answers = lambda: [(x["id"], x["told"]) for x in b.view()["answers"]]       # noqa: E731
+    b.items = [item]
+    assert answers() == []
+    b.items = [told(b, item, ("approve", 0))]
+    listens(b)
+    assert answers() == [(item["id"], False)]                       # somebody listens, but has not reported it
+    reported(b, item["id"], "an-older-event.yaml")
+    assert answers() == [(item["id"], False)]
+    reported(b, item["id"], "0-approve.yaml")
+    assert answers() == [(item["id"], True)]
+    b.items = [told(b, item, ("approve", 1), ("close", 0, {"by": "homebox"}))]          # taken up and closed
+    assert answers() == []
+    b.items = [told(b, {**ask(2), "from": "homebox/radar"}, ("approve", 0))]            # nobody's coordinator asked it
+    assert answers() == []
+
+
+def test_an_answer_taken_back_says_whether_the_coordinator_heard_of_that(delegated):
+    b = delegated
+    item = b.items[0]
+    back = lambda: b.view()["questions"][0]["back"]                 # noqa: E731
+    assert back() is None
+    b.items = [{**told(b, item, ("approve", 1), ("reopen", 0)), "state": "open"}]
+    folder = b.root / "work" / "inbox" / item["id"] / "item.yaml"
+    folder.write_text(folder.read_text(encoding="utf-8") + f"from: {dg.COORDINATOR}\ntask: export\n", encoding="utf-8")
+    assert back() == "waits"
+    reported(b, item["id"], "0-approve.yaml")
+    assert back() == "waits"
+    reported(b, item["id"], "0-approve.yaml", "1-reopen.yaml")
+    assert back() == "told"
+    reported(b, item["id"])
+    b.items = [{**told(b, item, ("approve", 0.001), ("reopen", 0)), "state": "open"}]
+    assert back() is None                                           # within the pause: nobody ever heard of it
+
+
+def test_the_listener_and_the_page_name_an_answer_alike(b):
+    """The real inbox, the real listener's cursor, the real reading of the page"""
+    import inbox
+    write_task(b.root, "export", [part("write", "decision")])
+    box = inbox.Inbox(b.root / "work" / "inbox", actor="web")
+    iid = box.add(source=dg.COORDINATOR, kind="decision", summary="Merge?", task="export", key="delegate:export:write:merge")
+    box.approve(iid)
+    b.world.clock.now = dt.datetime.now().timestamp() * 1000
+    b.items = [box.get(iid).as_dict()]
+    assert [x["told"] for x in b.view()["answers"]] == [False]
+    late = lambda: dt.datetime.now().timestamp() + 60               # noqa: E731
+    assert il.listen(box, "export", dg.COORDINATOR, status=lambda: "doing", say=lambda _: None, clock=late) == 0
+    assert [x["told"] for x in b.view()["answers"]] == [True]
+
+
+# ------------------------------------------------------------ a coordinator started on a click
+
+@pytest.fixture
+def alone(delegated):
+    """A coordinator's question and nobody there; launch is the real one, with a driver that notes what it starts"""
+    b = delegated
+    del b.app.actions.launch
+    b.launched = []
+    b.app.tabs.poll = lambda *a, **k: None
+
+    def launch(argv):
+        b.launched.append(argv)
+        return ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
+    b.world.runner.handlers["workplace.launch"] = launch
+    b.start = lambda: b.world.act("coordinator_start", slug="export")
+    b.offered = lambda: b.card()["start"]
+    return b
+
+
+def test_a_start_is_offered_only_where_nobody_is_there_and_somebody_should_hear(alone):
+    b = alone
+    assert b.offered() is True and b.launched == []                 # offered, never done by itself
+    drives(b)
+    assert b.offered() is False
+    drives(b, "launch")
+    listens(b)
+    assert b.offered() is False
+    il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
+    b.sessions(session(1, "export", status="idle"))
+    assert b.offered() is False
+    b.app.store.session_links().clear()
+    b.sessions()
+    iid = b.items[0]["id"]
+    b.items = [told(b, b.items[0], ("approve", 0))]
+    assert b.offered() is True                                      # an answer nobody heard
+    reported(b, iid, "0-approve.yaml")
+    assert b.offered() is False
+    b.items = [question(2)]                                         # not a coordinator's question
+    assert b.offered() is False
+
+
+def test_a_click_starts_one_coordinator_and_a_double_click_too(alone):
+    b = alone
+    assert b.start()["ok"]
+    [argv] = b.launched
+    assert argv[argv.index("--mode") + 1] == "delegate" and argv[argv.index("--items") + 1] == "export"
+    with pytest.raises(Exception) as refused:
+        b.start()
+    assert refused.value.code == "coordinator_there" and len(b.launched) == 1 and b.offered() is False
+
+
+def test_two_clicks_at_once_start_one(alone):
+    b, refused = alone, []
+    first = b.world.runner.handlers["workplace.launch"]
+
+    def slow(argv):
+        with pytest.raises(Exception) as second:
+            b.start()
+        refused.append(second.value.code)
+        return first(argv)
+    b.world.runner.handlers["workplace.launch"] = slow
+    b.start()
+    assert len(b.launched) == 1 and refused == ["coordinator_there"]
+
+
+def test_none_is_started_beside_a_listener_a_tab_or_for_a_task_that_is_none(alone):
+    b = alone
+    listens(b)
+    with pytest.raises(Exception) as refused:
+        b.start()
+    assert refused.value.code == "coordinator_there"
+    il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
+    b.app.tabs.tab_list = lambda: [{"ref": "surface:3", "slug": None, "item": b.items[0]["id"], "state": "waiting"}]
+    with pytest.raises(Exception) as refused:
+        b.start()
+    assert refused.value.code == "coordinator_there"
+    with pytest.raises(Exception):
+        b.world.act("coordinator_start", slug="nowhere")
+    assert b.launched == []
 
 
 # ------------------------------------------------------------ order, questions, the tab

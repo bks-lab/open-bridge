@@ -49,9 +49,9 @@ from .store import atomic_write_json, read_json
 from .text import TABLES
 
 try:
-    from ..inbox_verbs import TERMINAL
+    from ..inbox_verbs import PERSON_VIA, TERMINAL
 except ImportError:  # loaded as a top-level package (tests that put scripts/lib on the path)
-    from inbox_verbs import TERMINAL  # type: ignore[no-redef]
+    from inbox_verbs import PERSON_VIA, TERMINAL  # type: ignore[no-redef]
 
 KEEP_MS = 7 * 24 * 3600 * 1000
 KEEP_MAX = 60
@@ -273,8 +273,6 @@ def end_event(root: Path, item: str) -> dict | None:
 CHECK_TEXT = "closes_when holds"
 # who the person is in an item's events: the cockpit acts as web (BRIDGE_ACTOR), the command line as cli
 PERSON_BY = ("web", "cli")
-# and a button on the phone: the event names the person and the channel (`by: ada`, `via: signal`)
-PERSON_VIA = ("telegram", "signal")
 
 
 def plain_line(kind: str, result: dict | None, end: dict | None, lang: str) -> str:

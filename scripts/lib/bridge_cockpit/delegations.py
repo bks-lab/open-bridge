@@ -13,6 +13,8 @@ contradict each other; the page only draws it. It reads and never writes: an ans
   most ASK_MAX calls a time, never two times within ASK_GAP_S, the ones not looked at for longest first. "Done, but its
   pull request is open" needs an answer read after the list was last written, so such a part is asked past that keep.
 - **What a Yes does** (`yes_plan`) is worked out here for the page and again for the click (actions_work.py do_it `said`).
+- **Whether the coordinator hears of an answer** is read from the files of `inbox.py listen` (inbox_listen.py) and from
+  nothing else: its claim says that somebody listens, its cursor that an answer was reported.
 - Every page holds `state()` (is there a tab, its count, a number that moves with each change) and reads the rest.
 """
 from __future__ import annotations
@@ -23,10 +25,12 @@ import json
 import re
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
-from .. import parts as pt
-from . import details, model as m, returns as ret
+from .. import inbox_listen, parts as pt
+from ..inbox_verbs import by_person
+from . import details, model as m
 from .text import TABLES
 
 PAGE = "@delegations"
@@ -41,10 +45,12 @@ QUIET_S = 900               # nothing of a task moved for this long before "nobo
 DETAIL_MAX = 600
 COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
+NOTHING = {"cards": [], "questions": [], "answers": [], "loose": [], "running": 0}
 ASKS = ("decision", "question")
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
 # what the cockpit writes before the words of a person who ends an item (actions_work.py v_settle)
 NOTE_RE = re.compile("^(?:" + "|".join(re.escape(t[k]) for t in TABLES.values() for k in ("done_note", "drop_note")) + r")(?::\s*|\Z)")
+COORDINATOR = "claude/delegate"     # who files a coordinator's questions (skills/delegate)
 KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
 
 
@@ -144,12 +150,6 @@ def held_of(item: dict) -> dict | None:
     return {"state": "waiting", "until": None} if item.get("state") == "waiting" else None
 
 
-def by_person(event: dict) -> bool:
-    """Whether an inbox event proves that a person gave it: a click in the cockpit or a button on the phone. A command
-    line names its machine or whatever `--by` says, so it proves nobody"""
-    return event.get("by") == "web" or event.get("via") in ret.PERSON_VIA
-
-
 def answer_of(item: dict, given: dict | None, now: float) -> dict | None:
     """What a question that asks nobody any more was told, from the event that answered it (details.py _answer):
     {kind, fresh, how, text}. `approved` and `answered` (closed or dropped, for ANSWER_KEPT_S): by a person, and not
@@ -247,7 +247,7 @@ class Delegations:
         self.pulls: dict[str, dict] = {}        # owner/repo#n -> {at, state, ci, read}
         self.asked_ms: float | None = None
         self.asking = False
-        self.built: dict = {"cards": [], "questions": [], "loose": [], "running": 0}
+        self.built: dict = dict(NOTHING)
         self.told = ""
         self.looked = False                     # whether anything was built yet
         self.rev = 0
@@ -341,18 +341,37 @@ class Delegations:
 
     # ------------------------------------------------------------ what a yes does
 
+    def works(self, slug: str | None, *items: str | None) -> bool:
+        """Whether a session or an open tab works on the task or one of these items, every way the server knows, or is on
+        its way"""
+        return (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
+                or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") in items) for t in self.app.tabs.tab_list())
+                or bool({slug, *items} & set(self.app.collector.starting_items())))
+
+    def nobody(self, slug: str) -> bool:
+        """Certainly no coordinator: nobody listens and nobody works on the task or on an item of it"""
+        with self.lock:
+            items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
+        return not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items))
+
+    def back_of(self, item: dict) -> str | None:
+        """Whether the coordinator heard (`told`) or will hear (`waits`) that the answer to its question was taken back"""
+        if item.get("from") != COORDINATOR:
+            return None
+        events = [SimpleNamespace(name=e["event"], verb=e.get("verb"), by=e.get("by"), at=e.get("at"), data=e)
+                  for e in (details.inbox_facts(self.app.root, str(item.get("id"))) or {}).get("events", ())]
+        return inbox_listen.taken_back(events, inbox_listen.told(self.app.root, item["task"], COORDINATOR).get(item["id"], ()), COORDINATOR)
+
     def yes_plan(self, item: dict) -> dict:
         """What the yes to this inbox item does right now: {do: run, command, saw}, its own action on the next pass;
-        {do: start}, an agent; {do: approve, why}, only the yes, since a session or a tab works on the task already
-        (`works`, every way the server knows) or no driver could start one (`no_driver`)"""
+        {do: start}, an agent; {do: approve, why}, only the yes, since the one who asked listens and is told (`listens`),
+        a session or a tab works on the task already (`works`) or no driver could start one (`no_driver`)"""
         command = command_of(item)
         if command:
             return {"do": "run", "command": command, "saw": saw_of(item)}
-        slug, iid = item.get("task"), item.get("id")
-        works = (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
-                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") == iid) for t in self.app.tabs.tab_list())
-                 or bool({slug, iid} & set(self.app.collector.starting_items())))
-        if works:
+        if inbox_listen.listening(self.app.root, item.get("task"), item.get("from")):
+            return {"do": "approve", "why": "listens"}
+        if self.works(item.get("task"), item.get("id")):
             return {"do": "approve", "why": "works"}
         return {"do": "start"} if "launch" in self.app.driver_caps() else {"do": "approve", "why": "no_driver"}
 
@@ -366,7 +385,7 @@ class Delegations:
             self.read_inbox(force)
         with self.building:
             tasks = self.tasks()
-            built = self.build(tasks) if tasks else {"cards": [], "questions": [], "loose": [], "running": 0}
+            built = self.build(tasks) if tasks else dict(NOTHING)
             said = json.dumps(built, sort_keys=True, default=str)
             with self.lock:
                 self.built = built
@@ -391,14 +410,19 @@ class Delegations:
         asks: dict[str, list] = {t["key"]: [] for t in tasks}
         held: dict[str, list] = {t["key"]: [] for t in tasks}
         given: dict[str, list] = {t["key"]: [] for t in tasks}
+        answers: list[dict] = []                # of a coordinator's questions, each with whether it was told
         newest: dict[tuple, tuple] = {}         # (card, part) -> when its newest question was filed and answered, answer_of
         for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("kind") in ASKS and i.get("task") in of_slug),
                         key=lambda i: (i.get("urgency") != "now", str(i.get("created") or ""))):
             card, off = card_for(i), held_of(i)
             q = question_of(i, card)
+            if not q and not off and i.get("from") == COORDINATOR:
+                event = (details.inbox_facts(self.app.root, str(i.get("id"))) or {}).get("answer")
+                if (answer_of(i, event, now) or {}).get("kind") in ("approved", "answered"):
+                    answers.append({"id": i["id"], "card": card["key"], "told": event["event"] in inbox_listen.told(self.app.root, i["task"], COORDINATOR).get(i["id"], ())})
             if q:
                 # a yes only where the question is one, and never for what is the person's alone to do
-                questions.append({**q, "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
+                questions.append({**q, "card": card["key"], "mine": i.get("from") == COORDINATOR, "back": self.back_of(i), "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
                 asks[card["key"]].append(q)
             elif off:
                 held[card["key"]].append((part_of(i), off))
@@ -435,11 +459,17 @@ class Delegations:
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
                                  self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
 
+        can = "launch" in self.app.driver_caps()
+        for card in cards:
+            # a coordinator to start: somebody has to hear of an answer, given or to come, and nobody is there
+            asks_one = any(q["card"] == card["key"] and q["mine"] for q in questions) or any(a["card"] == card["key"] and not a["told"] for a in answers)
+            card["start"] = can and asks_one and self.nobody(card["slug"])
+
         def rank(card: dict) -> int:
             waits = card["asks"] or (items is None and any(p["state"] == "decision" for p in card["parts"]))
             return 0 if waits else 1 if card["contradictions"] or card["problem"] else 2 if card["at_work"] else 3
         cards.sort(key=rank)
-        return {"cards": cards, "questions": questions, "loose": loose, "running": sum(c["running"] for c in (*cards, *loose)),
+        return {"cards": cards, "questions": questions, "answers": answers, "loose": loose, "running": sum(c["running"] for c in (*cards, *loose)),
                 "inbox": items is not None}
 
     # ------------------------------------------------------------ when something may have changed

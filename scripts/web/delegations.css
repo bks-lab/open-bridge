@@ -20,6 +20,8 @@
 .dlg-ask .dlg-runs { margin-top: 10px; max-width: 72ch; }
 .dlg-does code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); color: var(--on-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlg-result { align-items: center; }
+.dlg-ask .dlg-told { margin-top: 10px; }
+.dlg p.dlg-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .dlg-result p { flex: 0 1 auto; min-width: min(240px, 100%); overflow-wrap: anywhere; }
 .dlg .dlg-kept { margin-top: 8px; }
 .dlg-kept span { display: block; color: var(--on-surface); overflow-wrap: anywhere; }
