@@ -1160,7 +1160,7 @@ export default {
    "src": "examples/portfolio/workflow/briefings/fabrikam.yaml",
    "family": "workflow/briefings/",
    "tier": "user",
-   "text": "# yaml-language-server: $schema=../../../../workflow/briefings/_schema.yaml\n# Example: a second profile for one client. `/briefing fabrikam` before the\n# weekly client call: only that board, only that client's tasks.\n\nschema_version: 1\nscope: user\nid: fabrikam\ntitle: \"Fabrikam before the weekly\"\noffer_on: [\"fabrikam\", \"client call\"]\n\nsections:\n  - kind: tracker\n    id: board\n    title: \"Fabrikam board\"\n    provider: github-board\n    query: {boards: [fabrikam-managed-service], include_done: true}\n  - kind: tasks\n    contexts: [fabrikam]\n    status: [backlog, doing, review]",
+   "text": "# yaml-language-server: $schema=../../../../workflow/briefings/_schema.yaml\n# Example: a second profile for one client. `/briefing fabrikam` before the\n# weekly client call: only that board, only that client's tasks.\n\nschema_version: 1\nscope: user\nid: fabrikam\ntitle: \"Fabrikam before the weekly\"\noffer_on: [\"fabrikam\", \"client call\"]\n\nsections:\n  - kind: tracker\n    id: board\n    title: \"Fabrikam board\"\n    provider: github-board\n    query: {boards: [fabrikam-managed-service], include_done: true}\n  - kind: tasks\n    contexts: [northwind]\n    status: [backlog, doing, review]",
    "links": [
     {
      "line": 15,

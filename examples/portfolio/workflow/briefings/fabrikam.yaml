@@ -15,5 +15,5 @@ sections:
     provider: github-board
     query: {boards: [fabrikam-managed-service], include_done: true}
   - kind: tasks
-    contexts: [fabrikam]
+    contexts: [northwind]
     status: [backlog, doing, review]
