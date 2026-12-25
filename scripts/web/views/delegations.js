@@ -166,6 +166,7 @@ function Asks({ list, answers, cards, known, c }) {
       ${heard ? html`<p class="dlg-told" role="status">${heard.told ? d.told : d.waits}</p>` : null}
       ${gone && kept.length ? html`<p class="dlg-kept muted">${d.kept} ${kept.map((x, i) => html`<span key=${i}>${isolated(x)}</span>`)}</p>` : null}` : html`
     ${runs[q.key] ? html`<p class="dlg-runs" role="status">${d.runs}</p>` : null}
+    ${q.back ? html`<p class="dlg-runs" role="status">${d.back[q.back]}</p>` : null}
     <div class="btn-row">
       ${plan ? html`<${Btn} variant="primary" u="project-yes" onClick=${() => send('yes')}>${d.yes}<//>` : null}
       ${q.kind === 'decision' ? html`<${Btn} title=${d.noTitle} pressed=${how === 'no'} u="project-no" onClick=${() => toggle('no')}>${d.no}<//>` : null}

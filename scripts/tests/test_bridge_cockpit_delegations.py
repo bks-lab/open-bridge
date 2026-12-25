@@ -649,8 +649,8 @@ def listens(b, task="export", source=dg.COORDINATOR, pid=None):
     il._write(il.path_of(b.root, task, source, "json"), {"pid": pid or os.getpid(), "started": il.look(pid or os.getpid())[1]})
 
 
-def reported(b, iid, event):
-    il._write(il.path_of(b.root, "export", dg.COORDINATOR, "told"), {"told": {iid: event}})
+def reported(b, iid, *events):
+    il._write(il.path_of(b.root, "export", dg.COORDINATOR, "told"), {"told": {iid: list(events)}})
 
 
 @pytest.fixture
@@ -728,6 +728,24 @@ def test_an_answer_is_told_only_when_the_listener_reported_this_very_one(b):
     assert answers() == []
 
 
+def test_an_answer_taken_back_says_whether_the_coordinator_heard_of_that(delegated):
+    b = delegated
+    item = b.items[0]
+    back = lambda: b.view()["questions"][0]["back"]                 # noqa: E731
+    assert back() is None
+    b.items = [{**told(b, item, ("approve", 1), ("reopen", 0)), "state": "open"}]
+    folder = b.root / "work" / "inbox" / item["id"] / "item.yaml"
+    folder.write_text(folder.read_text(encoding="utf-8") + f"from: {dg.COORDINATOR}\ntask: export\n", encoding="utf-8")
+    assert back() == "waits"
+    reported(b, item["id"], "0-approve.yaml")
+    assert back() == "waits"
+    reported(b, item["id"], "0-approve.yaml", "1-reopen.yaml")
+    assert back() == "told"
+    reported(b, item["id"])
+    b.items = [{**told(b, item, ("approve", 0.001), ("reopen", 0)), "state": "open"}]
+    assert back() is None                                           # within the pause: nobody ever heard of it
+
+
 def test_the_listener_and_the_page_name_an_answer_alike(b):
     """The real inbox, the real listener's cursor, the real reading of the page"""
     import inbox
@@ -739,7 +757,7 @@ def test_the_listener_and_the_page_name_an_answer_alike(b):
     b.items = [box.get(iid).as_dict()]
     assert [x["told"] for x in b.view()["answers"]] == [False]
     late = lambda: dt.datetime.now().timestamp() + 60               # noqa: E731
-    assert il.listen(box, "export", dg.COORDINATOR, closed=lambda: False, say=lambda _: None, clock=late) == 0
+    assert il.listen(box, "export", dg.COORDINATOR, status=lambda: "doing", say=lambda _: None, clock=late) == 0
     assert [x["told"] for x in b.view()["answers"]] == [True]
 
 

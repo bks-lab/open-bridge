@@ -25,6 +25,7 @@ import json
 import re
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from .. import inbox_listen, parts as pt
@@ -353,6 +354,14 @@ class Delegations:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
         return not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items))
 
+    def back_of(self, item: dict) -> str | None:
+        """Whether the coordinator heard (`told`) or will hear (`waits`) that the answer to its question was taken back"""
+        if item.get("from") != COORDINATOR:
+            return None
+        events = [SimpleNamespace(name=e["event"], verb=e.get("verb"), by=e.get("by"), at=e.get("at"), data=e)
+                  for e in (details.inbox_facts(self.app.root, str(item.get("id"))) or {}).get("events", ())]
+        return inbox_listen.taken_back(events, inbox_listen.told(self.app.root, item["task"], COORDINATOR).get(item["id"], ()), COORDINATOR)
+
     def yes_plan(self, item: dict) -> dict:
         """What the yes to this inbox item does right now: {do: run, command, saw}, its own action on the next pass;
         {do: start}, an agent; {do: approve, why}, only the yes, since the one who asked listens and is told (`listens`),
@@ -410,10 +419,10 @@ class Delegations:
             if not q and not off and i.get("from") == COORDINATOR:
                 event = (details.inbox_facts(self.app.root, str(i.get("id"))) or {}).get("answer")
                 if (answer_of(i, event, now) or {}).get("kind") in ("approved", "answered"):
-                    answers.append({"id": i["id"], "card": card["key"], "told": inbox_listen.told(self.app.root, i["task"], COORDINATOR).get(i["id"]) == event["event"]})
+                    answers.append({"id": i["id"], "card": card["key"], "told": event["event"] in inbox_listen.told(self.app.root, i["task"], COORDINATOR).get(i["id"], ())})
             if q:
                 # a yes only where the question is one, and never for what is the person's alone to do
-                questions.append({**q, "card": card["key"], "mine": i.get("from") == COORDINATOR, "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
+                questions.append({**q, "card": card["key"], "mine": i.get("from") == COORDINATOR, "back": self.back_of(i), "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
                 asks[card["key"]].append(q)
             elif off:
                 held[card["key"]].append((part_of(i), off))

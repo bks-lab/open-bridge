@@ -3953,7 +3953,8 @@ merged one is not asked again, and three calls in a row without an answer end th
 it ([inbox.md](inbox.md#cli), skill `delegate`). The cockpit writes into no terminal for it. It reads the two files of
 that command in `.bridge/listeners/` and nothing else: with a sign of life a Yes says "The coordinator is told", and
 after an answer the page says "Your answer waits for the coordinator" until the command reported this very answer, then
-"The coordinator has been told". It reports ten seconds after the answer, so **Undo** within them stays unheard.
+"The coordinator has been told". It reports ten seconds after the answer, so **Undo** within them stays unheard. After a later one the question
+says whether the coordinator has heard that the answer was taken back, or will.
 
 Where a coordinator's question is open or its answer unheard, and nobody listens, works on the task or is on its way,
 the page offers **Start the coordinator** (`workplace.py launch --mode delegate`). Only a click starts one, and a

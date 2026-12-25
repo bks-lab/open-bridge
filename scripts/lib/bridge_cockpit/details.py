@@ -496,18 +496,18 @@ def _checkin(events) -> dict | None:
     return current
 
 
-def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferred=None, ended=None, checkin=None, answer=None) -> dict:
+def _facts(item: dict, briefs: list, updated, state_at=None, until=None, deferred=None, ended=None, checkin=None, answer=None, events=()) -> dict:
     """What card.inbox_card reads of an item: its detail and how it closes, its brief (the latest
     `describe` event, None when that one took the brief back) through the gate it was written through, its
     last event (`updated`), its last change of state (`state_at`), the day its newest defer names (`until`,
-    the model's row field of a deferred item) and the day of the defer in force (`deferred`), its summary"""
+    the model's row field of a deferred item) and the day of the defer in force (`deferred`), its summary, and its `events` as read, each with the name of its file (`event`)"""
     brief = validate_brief(briefs[-1])[0] if briefs and isinstance(briefs[-1], dict) else None
     return {"detail": _text(item.get("detail")), "kind": _text(item.get("kind")), "gate": _text(item.get("gate")),
             "due": _text(item.get("due")), "created": _text(item.get("created")), "task": _text(item.get("task")),
             "area": _text(item.get("area")), "closes_when": _plain(item.get("closes_when")),
             "closer": _text(item.get("closer")), "brief": brief, "updated": _text(updated),
             "state_at": _text(state_at), "until": until, "deferred": deferred, "summary": _text(item.get("summary")),
-            "ended": ended, "answer": answer, "checkin": checkin,
+            "ended": ended, "answer": answer, "events": list(events), "checkin": checkin,
             "actions": item.get("actions"), "expires_at": _text(item.get("expires_at"))}
 
 
@@ -557,7 +557,7 @@ def inbox_facts(root: Path, item_id: str) -> dict | None:
                 read.append({**ev, "event": path.name})
                 if ev.get("verb") == "describe":
                     briefs.append(ev.get("brief"))
-    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read))
+    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read), read)
     with _FACTS_LOCK:
         if len(_FACTS) >= FACTS_CAP:
             _FACTS.clear()

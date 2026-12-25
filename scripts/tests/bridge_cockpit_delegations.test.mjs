@@ -482,6 +482,11 @@ test('after the answer it waits for the coordinator until the listener reported 
   assert.ok(el.$('.dlg-ask').button(en.undo))
 })
 
+test('a question asked again after an answer was taken back says whether the coordinator heard of that', () => {
+  for (const back of ['waits', 'told']) assert.equal(page(state({ questions: [ask({ back })] })).$('.dlg-runs').text(), en.back[back])
+  assert.equal(page(state({ questions: [ask({ back: null })] })).$('.dlg-runs'), null)
+})
+
 test('where nobody is there a click starts the coordinator, once', async () => {
   const calls = []
   let finish
