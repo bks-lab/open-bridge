@@ -1,0 +1,11 @@
+schema_version: 1
+scope: user
+id: northwind
+title: "Company footer, Northwind Advisory"
+persona_ref: sam-partner
+style: compact
+language: en
+role: "Managing partner"
+org: "Northwind Advisory GmbH"
+legal:
+  - "Northwind Advisory GmbH · 7 Harbour Lane, 00100 Example City"

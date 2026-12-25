@@ -1,0 +1,8 @@
+name: jordan
+scope: user
+summary: "Jordan's Bridge. May be asked about Northwind projects."
+card_url: "https://jordan-bridge.tailnet.example/.well-known/agent-card.json"
+auth: bearer
+credential_ref: "keychain://a2a-jordan"
+network: tailnet
+owner: "Jordan Lee"

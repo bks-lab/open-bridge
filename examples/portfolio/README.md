@@ -121,16 +121,20 @@ examples/portfolio/
 ├── identity/
 │   ├── personas/               ← sam-partner, sam-freelance, sam-private
 │   ├── mandants/               ← northwind-team, fabrikam, rivera-family
+│   ├── mail-footers/           ← the slim footer for northwind
 │   ├── contracts/              ← the electricity contract
 │   └── vehicles/               ← the car
 ├── infra/
 │   ├── remotes/                ← sam-laptop, homebox
 │   ├── channels/               ← email (drafts), chat-bot
+│   ├── a2a-peers/              ← jordan's Bridge
+│   ├── secret-stores/          ← the login keychain
 │   ├── backups/                ← topology + last-run state (one stale target)
 │   └── utilities/              ← the meter behind the contract
 ├── workflow/
 │   ├── contexts/               ← northwind, contoso, household
 │   ├── projects/               ← the one board
+│   ├── mail-profiles/          ← the report to a client
 │   ├── workloads/              ← daily-health-digest, fabrikam-weekly-report
 │   └── calendars/              ← two private reminders
 ├── protocols/standing-orders/user/  ← outbound-draft-only

@@ -1,0 +1,18 @@
+schema_version: 1
+scope: user
+id: client-report
+title: "Weekly report to a client"
+description: "The Monday report on the managed service. Always a draft."
+footer: northwind
+footer_style: compact
+theme: design
+language: en
+address_form: informal
+subject: "Weekly report: {subject}"
+greeting:
+  informal: "Hi {first_name},"
+  fallback: "Hello,"
+sign_off:
+  informal: "Best,\n{sender_first_name}"
+applies_to:
+  mandants: [fabrikam]
