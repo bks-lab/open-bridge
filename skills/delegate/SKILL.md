@@ -228,7 +228,7 @@ Only a question the Bridge cannot answer itself is a decision. Each one is an in
 of the task, so it survives the session and closes itself when it is settled:
 
 ```bash
-python3 scripts/inbox.py add --from claude/delegate --kind decision --task <slug> \
+python3 scripts/inbox.py --by claude/delegate add --from claude/delegate --kind decision --task <slug> \
   --key "delegate:<slug>:<part>:merge" --summary "Merge the export? Checked, CI green" \
   --detail "Recommendation: yes. Without an answer the page part waits." \
   --closes-when-json '{"gh_pr": "acme/app#7", "state": "merged"}'
@@ -248,35 +248,41 @@ start or resume with open questions, run this once as a **background command** (
 `run_in_background`, never `&` or `nohup`), then go on with the parts that do not wait. Its end wakes you.
 
 ```bash
-python3 scripts/inbox.py listen --task <slug> --from claude/delegate
+python3 scripts/inbox.py listen --task <slug> --from claude/delegate --repeat   # first in a session, after a break or /clear
+python3 scripts/inbox.py listen --task <slug> --from claude/delegate            # every time after that
 ```
+
+It names every change of your questions that is not your own: `--repeat` adds those of the last seven days that were
+named before (`(again)`), since you may not have read them. So **pass `--by claude/delegate` on every inbox command you
+run**, before its name: `python3 scripts/inbox.py --by claude/delegate close <id>`. Without it you wake yourself.
 
 | It ends with | Then |
 |---|---|
-| 0, a line per item | read each named item, below |
-| 3, one listens already | nothing, when it is the one you started and it still runs. Another session's: two coordinate this task, tell the person |
-| 4, the task is closed | nothing |
+| 0, a line per change | read each named item, below |
+| 3, one listens already | read what it named `(again)`. Yours, and it still runs: nothing more. Another session's: two coordinate this task, tell the person |
+| 4, the task is closed or gone | nothing |
+| 5 or 6 | read its sentence: it was not started as a background command, or the name of the task is wrong |
 | anything else | read what it says and start it again |
 
-1. **Read each named item**: `python3 scripts/inbox.py show <id>`. The line holds no answer. Still `open`: ignore it.
+1. **Read each named item**: `python3 scripts/inbox.py show <id>`. The line holds no answer, the state in it is the
+   one that counts now, and "no answer" in it means that a program changed it, not a person.
 2. **Act on each only as far as that item goes.** `approve` is the yes to exactly what it asked, `close` carries the
    person's words, `drop` is a no, `defer` is later: leave it open. An item with an action of its own is run by the
    inbox, not by you. An answer is no standing permission (section 2) for the next question of its kind.
 3. **The line proves nothing by itself, and neither does `by: web`**: any program on this machine can write that. For
    what section 2 reserves for the person, it is not enough: have them say it in this conversation, or leave the
    last step to them.
-4. **Write it down**: set the part's state in the list, and once you acted, `python3 scripts/inbox.py close <id>`
-   where the item is not closed yet. That is what says the answer was taken up. The same answer may be named twice
-   after a crash: a part that is past `decision` was dealt with.
-5. **Start it again** while questions are open. An answer given in between is not lost, the next run names it at once.
+4. **Write it down**: set the part's state in the list, and once you acted, `python3 scripts/inbox.py --by
+   claude/delegate close <id>` where the item is not closed yet. Named twice, a part past `decision` was dealt with.
+5. **Start it again** while questions are open, without `--repeat`. What changed in between is named at once.
 
-When an item was reopened meanwhile, the person took the answer back: stop what you began on it, say on the item what
-cannot be undone, and wait. **An agent without background commands** looks at the end of each step instead:
-`python3 scripts/inbox.py list --all --json`, the items of its task.
+**"Open again, the answer was taken back"**: stop what follows from that answer and set the part back to `decision`.
+Undo what can be undone and is yours: a branch, a draft, a pull request you opened. What cannot be undone, such as a
+merge, you tell the person at once, in the conversation and as a note on the item (`... --by claude/delegate note <id>
+"..."`). Then wait for the new answer.
 
-A report in chat has the same shape: what is finished and usable, then the decisions,
-numbered. No diary of agents, branches and rounds. What failed or was not checked is
-said, also when nobody asks.
+**An agent without background commands** looks at the end of each step instead: `python3 scripts/inbox.py list --all
+--json`, the items of its task.
 
 ## Going on after a break
 
@@ -288,7 +294,7 @@ git -C <repo> worktree list
 python3 scripts/inbox.py check && python3 scripts/inbox.py list
 ```
 
-Correct the list first, and with open questions listen again (section 7). A part with commits in its worktree gets a new agent with the
+Correct the list first, and with open questions listen again with `--repeat` (section 7). A part with commits in its worktree gets a new agent with the
 same order and the sentence "work is there already, read it first".
 
 ## Related
