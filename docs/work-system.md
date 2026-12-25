@@ -103,6 +103,9 @@ python3 scripts/task.py parts <slug>           # where each stands, what can sta
 python3 scripts/task.py parts <slug> --live    # and where GitHub says something else
 ```
 
+`parts: []` is a project nobody split yet: `task.py new --goal "..."` writes it, and so does the form **New project** of
+the cockpit's page Projects. With it goes `released:`, what the person allows without being asked, in their own words.
+
 A part has its own states: `open`, `building`, `checking`, `decision` (it waits for the
 person), `done`, `dropped`. The task's `status:` stays one of the four above. A list that
 does not hold is refused: a part that starts before what it needs, two that work on one

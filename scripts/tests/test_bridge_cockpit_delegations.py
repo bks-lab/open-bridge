@@ -129,7 +129,6 @@ def test_a_task_with_parts_is_one_card_and_nothing_else_is(b):
     write_task(b.root, "export", [part("plan", "done"), part("page", needs=["plan"])])
     write_task(b.root, "upkeep", [part("ci", "building")], title="Upkeep", kind="streams")
     write_task(b.root, "plain", None)
-    write_task(b.root, "empty", [])
     write_task(b.root, "over", [part("x")], status="done")
     cards = b.view()["cards"]
     assert {c["slug"] for c in cards} == {"export", "upkeep"}

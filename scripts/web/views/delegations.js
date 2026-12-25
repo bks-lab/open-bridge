@@ -7,7 +7,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { T, language } from '../text.js'
-import { duration, formatDay } from '../logic.js'
+import { areaKey, canTab, duration, formatDay, personOf, roundId } from '../logic.js'
 import { Segmented } from './detail.js'
 import { jumpToTab } from './home.js'
 import { Drawer } from './overlays.js'
@@ -44,7 +44,7 @@ const bold = x => html`<b>${isolated(x)}</b>`
 const Dots = ({ list }) => list.filter(Boolean).map((x, i) => html`<${Keep} key=${i}>${i ? ' · ' : ''}${x}<//>`)
 
 /** Nobody is there who would hear of an answer: a click starts the coordinator again, never anything else does */
-function Starter({ slug, c }) {
+function Starter({ slug, c, words = null }) {
   const d = T().delegations
   const [busy, setBusy] = useState(false)
   const starting = useRef(false)                // a second click before the button was drawn busy
@@ -56,7 +56,7 @@ function Starter({ slug, c }) {
     starting.current = false
     setBusy(false)
   }
-  return html`<p class="dlg-start muted small">${d.noCoordinator} <${Btn} size="sm" busy=${busy} u="project-coordinator" onClick=${start}>${d.startCoordinator}<//></p>`
+  return html`<p class="dlg-start muted small">${words ?? d.noCoordinator} <${Btn} size="sm" busy=${busy} u="project-coordinator" onClick=${start}>${d.startCoordinator}<//></p>`
 }
 
 /** One question, answered with the verbs of its inbox item. It is held by its key: whatever comes in meanwhile, it stays
@@ -288,6 +288,15 @@ function Agents({ list, more, s }) {
   return html`<ul class="dlg-now">${list.map(a => html`<${AgentRow} key=${a.id} a=${a} s=${s} />`)}${more > 0 ? html`<li class="muted">${d.moreAgents(more)}</li>` : null}</ul>`
 }
 
+/** A project nobody split yet: who is on it, and what the person can do about it */
+function Unsplit({ card, c }) {
+  const u = T().delegations.unsplit
+  const say = u.say(`work/${card.key}/STATUS.md`)
+  if (card.unsplit === 'nobody' && card.start) return null            // the start says it
+  return html`<p class="dlg-unsplit" role="status">${u[card.unsplit]}</p>
+    ${card.unsplit === 'unaware' ? html`<div class="dlg-say-it"><code>${say}</code><${Btn} icon="copy" u="project-copy" onClick=${() => c.copy(say)}>${u.copy}<//></div>` : null}`
+}
+
 function Card({ card, s, c }) {
   const d = T().delegations
   const open = card.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)?.id ?? null
@@ -295,17 +304,18 @@ function Card({ card, s, c }) {
   const count = st => card.parts.filter(p => p.shown === st).length
   const tile = p => html`<${Tile} key=${p.id} p=${p} at=${`${card.key}/${p.id}`} open=${open === p.id} c=${c} />`
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
-  const meta = [card.problem ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
+  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null]
   return html`<section class="panel panel-pad dlg-card" aria-labelledby=${id}>
-    <div class="dlg-card-head"><div><h3 class="dlg-title" id=${id}>${isolated(card.title)}</h3><p class="muted small"><${Dots} list=${meta} /></p></div>
+    <div class="dlg-card-head"><div><h3 class="dlg-title" id=${id} tabindex="-1">${isolated(card.title)}</h3><p class="muted small"><${Dots} list=${meta} /></p></div>
       ${card.tab ? html`<${Btn} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}</div>
-    ${card.problem ? html`<p class="dlg-broken" role="note">${d.broken} ${isolated(card.problem)}</p>` : html`
+    ${card.problem ? html`<p class="dlg-broken" role="note">${d.broken} ${isolated(card.problem)}</p>` : card.unsplit ? html`<${Unsplit} card=${card} c=${c} />` : html`
       <div class="dlg-bar" aria-hidden="true">${BAR.flatMap(st => card.parts.filter(p => p.shown === st).map(p => html`<i key=${p.id} class=${`is-${st}`}></i>`))}</div>
       ${s.ui.projectView === 'flow' && card.edges.length ? html`<${Flow} card=${card} open=${open} tile=${tile} />`
         : html`<div class="dlg-tiles" role="group" aria-label=${d.parts(card.title)}>${card.parts.map(tile)}</div>`}`}
-    ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
-    ${card.start ? html`<${Starter} slug=${card.slug} c=${c} />` : null}
+    ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : card.unsplit ? null : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
+    ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
+    ${card.start ? html`<${Starter} slug=${card.slug} c=${c} words=${card.unsplit ? d.unsplit.nobody : null} />` : null}
   </section>`
 }
 
@@ -353,8 +363,44 @@ function Loose({ list, s, c }) {
   return html`<section class="panel panel-pad dlg-loose" aria-labelledby="dlg-loose-head"><h3 class="dlg-title" id="dlg-loose-head">${d.loose}</h3><p class="muted small">${d.looseSub}</p>
     ${list.map(x => html`<div class="dlg-loose-row" key=${x.id}><div class="dlg-card-head"><div><strong>${isolated(x.tab?.name ?? x.name)}</strong>
       <p class="muted small"><${Dots} list=${[x.tab?.workspace ? html`${d.workspace} ${isolated(x.tab.workspace)}` : isolated(x.project), d.agents(x.running)]} /></p></div>
-      ${x.tab ? html`<${Btn} title=${x.tab.name} u="project-loose-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${T().btnToTab}<//>` : null}</div>
+      <div class="btn-row">${x.sid && !personOf(s) ? html`<${Btn} u="project-from-session" onClick=${() => c.projectForm(x.sid, { name: x.tab?.name ?? x.name, area: x.tab?.workspace })}>${d.form.fromSession}<//>` : null}
+        ${x.tab ? html`<${Btn} title=${x.tab.name} u="project-loose-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${T().btnToTab}<//>` : null}</div></div>
       <${Agents} list=${x.agents} more=${x.more_agents} s=${s} /></div>`)}</section>`
+}
+
+/** The form of a new project, or of a session that becomes one. What is typed lives in the page's state (app.js
+ *  projectDrafts), so it outlives Escape and every live update; only Cancel and a made project take it away */
+function ProjectForm({ of, s, c }) {
+  const f = T().delegations.form
+  const own = of !== 'new'
+  const draft = s.ui.projectDrafts?.[of]
+  const opened = useRef(Date.now())
+  const said = useRef(null)
+  useEffect(() => { if (draft?.why) said.current?.focus?.() }, [draft?.why])
+  if (!draft) return null
+  const off = !own && !canTab(s, 'launch')
+  const put = key => e => c.projectType(of, { [key]: e.currentTarget.value })
+  // the second click of a double click on the button that opened it lands beside the form
+  const close = () => { if (Date.now() - opened.current >= TWICE_MS) c.projectForm(null) }
+  const areas = s.boot?.config?.areas ?? []
+  return html`<${Drawer} title=${own ? f.sessionTitle : f.title} id="dlg-form" cls="dlg-panel" onClose=${close}>
+    <form class="dlg-form" onSubmit=${e => { e.preventDefault?.(); if (!off) c.projectCreate(of) }}>
+      ${own ? html`<p class="muted">${f.sessionSub}</p>` : null}
+      <label><span>${f.goal}</span><textarea class="input textarea" rows="6" maxlength="8000" dir="auto" required data-autofocus readonly=${draft.sending} value=${draft.goal} onInput=${put('goal')}></textarea></label>
+      <label><span>${f.released}</span><textarea class="input textarea" rows="2" maxlength="8000" dir="auto" readonly=${draft.sending} value=${draft.released} aria-describedby="dlg-form-released dlg-form-always" onInput=${put('released')}></textarea></label>
+      <p class="muted small" id="dlg-form-released">${f.releasedHint}</p>
+      <p class="dlg-always" id="dlg-form-always">${f.always}</p>
+      <label><span>${f.name}</span><input class="input" type="text" maxlength="80" dir="auto" readonly=${draft.sending} value=${draft.name} aria-describedby="dlg-form-name" onInput=${put('name')} /></label>
+      <p class="muted small" id="dlg-form-name">${f.nameHint}</p>
+      ${areas.length ? html`<label><span>${f.area}</span><select class="input" disabled=${draft.sending} value=${draft.area} onChange=${put('area')}>
+        <option value="" selected=${!draft.area}>${f.noArea}</option>${areas.map(a => html`<option key=${a} value=${a} selected=${a === draft.area}>${a}</option>`)}</select></label>` : null}
+      ${off ? html`<p class="dlg-broken" role="status">${f.noLaunch}</p>` : null}
+      ${draft.why ? html`<p class="dlg-broken" role="alert" tabindex="-1" ref=${said}>${isolated(draft.why)}</p>` : null}
+      ${draft.sending ? html`<p role="status"><${Spinner} /> ${own ? f.sendingSession : f.sending}</p>` : null}
+      <div class="btn-row"><button type="submit" class="btn btn-primary btn-sm" data-u="project-create" disabled=${off || !draft.goal.trim() || draft.sending} aria-busy=${draft.sending ? 'true' : undefined}><span class="btn-label">${own ? f.createSession : f.create}</span></button>
+        <${Btn} variant="ghost" disabled=${draft.sending} u="project-form-cancel" onClick=${() => c.projectForm(null, { drop: of })}>${T().delegations.cancel}<//></div>
+    </form>
+  <//>`
 }
 
 export function DelegationsPage({ s, c }) {
@@ -363,17 +409,30 @@ export function DelegationsPage({ s, c }) {
   const { data, status, error } = s.projects ?? {}
   // read on opening, when the server says something changed (rev), and after a restart
   useEffect(() => { c.loadDelegations() }, [s.delegations?.rev, s.server?.started_ms])
+  // a project the form just made: its card takes the focus, unless the person went on elsewhere
+  const made = s.ui.projectMade
+  const greeted = useRef(null)
+  useEffect(() => {
+    if (!made || greeted.current === made || s.ui.projectForm || !data?.cards.some(x => x.key === `tasks/${made}`)) return
+    greeted.current = made
+    const at = document.activeElement
+    if (!at || at === document.body || at.getAttribute?.('data-u') === 'project-new') document.getElementById?.(`dlg-tasks-${made}`)?.focus?.()
+    c.projectSeen()
+  }, [made, s.ui.projectForm, data])
   if (!data) {
     return html`<div class="col col-page dlg"><section class="panel panel-pad" role="status">${status === 'error' ? html`<p>${d.failed} ${error}</p>
       <${Btn} u="project-retry" onClick=${() => c.loadDelegations()}>${t.retry}<//>` : html`<p class="muted"><${Spinner} /> ${d.loading}</p>`}</section></div>`
   }
   const card = data.cards.find(x => String(s.ui.projectPart ?? '').startsWith(`${x.key}/`))
+  const launches = canTab(s, 'launch')
   const part = card?.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)
   const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions ? null : d.noSessions, data.sources.asking ? d.asking : null].filter(Boolean)
   return html`<div class="col col-page dlg">
     <div class="dlg-top"><div><h2 class="dlg-h">${d.tab}</h2>
       <p class="muted">${[d.head.projects(data.cards.length), d.head.working(data.cards.filter(x => x.at_work).length), d.head.agents(data.running), d.head.waits(data.questions.length)].join(', ')}</p></div>
-      <${Segmented} label=${d.view.label} values=${[['tiles', d.view.tiles], ['flow', d.view.flow]]} current=${s.ui.projectView === 'flow' ? 'flow' : 'tiles'} onPick=${v => c.projectView(v)} u="project-view" /></div>
+      <div class="dlg-top-acts">${personOf(s) ? null : html`<${Btn} variant="primary" disabled=${!launches} u="project-new" onClick=${() => c.projectForm('new')}>${d.form.open}<//>`}
+      <${Segmented} label=${d.view.label} values=${[['tiles', d.view.tiles], ['flow', d.view.flow]]} current=${s.ui.projectView === 'flow' ? 'flow' : 'tiles'} onPick=${v => c.projectView(v)} u="project-view" /></div></div>
+    ${launches || personOf(s) ? null : html`<p class="muted small dlg-nolaunch">${d.form.noLaunch}</p>`}
     ${status === 'error' ? html`<p class="dlg-broken" role="status">${d.failed} ${error}</p>` : null}
     <${Asks} list=${data.questions} answers=${data.answers ?? []} cards=${data.cards} known=${data.sources.inbox} c=${c} />
     <${Odd} cards=${data.cards} />
@@ -381,12 +440,18 @@ export function DelegationsPage({ s, c }) {
     <${Loose} list=${data.loose} s=${s} c=${c} />
     ${notes.length ? html`<p class="muted small dlg-notes" role="status">${notes.join(' ')}</p>` : null}
     ${part ? html`<${PartPanel} card=${card} p=${part} s=${s} c=${c} />` : null}
+    ${s.ui.projectForm && !personOf(s) ? html`<${ProjectForm} key=${s.ui.projectForm} of=${s.ui.projectForm} s=${s} c=${c} />` : null}
   </div>`
 }
 
 /** The page's steps for the controller (app.js) */
-export function delegationsActions({ set, setUi, save, read, act, undo, problem }) {
+export function delegationsActions({ get, set, setUi, save, read, act, undo, problem }) {
   let asked = 0
+  const creating = new Set()            // a second click before the form was drawn busy
+  const patch = (of, x) => setUi(ui => {
+    const { [of]: was, ...rest } = ui.projectDrafts ?? {}
+    return { projectDrafts: x && was ? { ...rest, [of]: { ...was, ...x } } : x ? { ...rest, [of]: x } : rest }
+  })
   const acts = {
     async loadDelegations(q = {}) {
       const at = ++asked
@@ -414,6 +479,46 @@ export function delegationsActions({ set, setUi, save, read, act, undo, problem 
       // an answer that went in although a later step failed is an answer: what failed stands beside it
       return { ok: !!res?.ok || undo.length > 0, undo, did: res?.yes_did ?? null, note: res && !res.ok ? res.yes_failed ?? res.note ?? '' : '' }
     },
+    /** Opens the form ('new', or the id of a session with its name and workspace), or closes it with null: what was typed
+     *  stays for the next time, unless `drop` names the form to forget. A form makes its id when it is new */
+    projectForm(of, { name = '', area = '', drop = null } = {}) {
+      if (drop) patch(drop, null)
+      if (of && !get().ui.projectDrafts?.[of]) {
+        const { boot, ui } = get()
+        const place = (boot?.config?.areas ?? []).find(a => areaKey(a) === areaKey(area)) ?? (boot?.config?.areas ?? []).find(a => ui.area && areaKey(a) === areaKey(ui.area))
+        patch(of, { id: roundId(), goal: '', released: '', name: String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), area: place ?? '', sending: false, why: null })
+      }
+      setUi({ projectForm: of })
+    },
+    projectType(of, x) { if (!creating.has(of)) patch(of, { ...x, why: null }) },
+    /** Sends the form (actions_work.py v_project_new), once. A made project closes it, also where its coordinator did not
+     *  start (its card says so); anything else leaves it open with the reason and all that was typed */
+    async projectCreate(of) {
+      const draft = get().ui.projectDrafts?.[of]
+      if (!draft || creating.has(of) || !draft.goal.trim()) return false
+      creating.add(of)
+      patch(of, { sending: true, why: null })
+      const filled = Object.fromEntries(['released', 'name', 'area'].filter(k => draft[k].trim()).map(k => [k, draft[k]]))
+      const f = T().delegations.form
+      let res = null
+      try {
+        res = await act('project_new', { form: draft.id, goal: draft.goal, ...filled, ...(of === 'new' ? {} : { session: of }) })
+      } finally {
+        creating.delete(of)
+        const slug = res?.project?.slug
+        if (slug) {
+          patch(of, null)
+          setUi(ui => ({ projectMade: slug, projectForm: ui.projectForm === of ? null : ui.projectForm }))
+        } else {
+          const code = res?.error?.code
+          const none = !res || !code && !res.note || ['network', 'timeout'].includes(code)
+          patch(of, { sending: false, why: none ? f.unsure : code === 'project_made' ? problem(res.error) : code === 'stale_row' ? f.sessionGone : code === 'driver_cannot' ? f.noLaunch : `${f.failed} ${code ? problem(res.error) : res.note}` })
+        }
+      }
+      await acts.loadDelegations({ fresh: true })
+      return !!res?.project
+    },
+    projectSeen() { setUi({ projectMade: null }) },
     /** The coordinator of a task again (actions_work.py v_coordinator_start) */
     async projectCoordinator(slug) {
       const res = await act('coordinator_start', { slug })

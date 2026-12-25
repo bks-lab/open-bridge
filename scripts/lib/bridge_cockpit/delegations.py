@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The page "Projects": every open task or stream with `parts:` as one card (GET /api/delegations).
+"""The page "Projects": every open task or stream with `parts:` as one card (GET /api/delegations). An empty list is a
+project nobody split yet: its card says who is on it (`unsplit`).
 
 The list says what each part delivers and needs (lib/parts.py), the sessions scan who works, the inbox what waits for
 the person, GitHub what is merged and what its CI says. This module puts the four side by side and names where they
@@ -46,6 +47,7 @@ DETAIL_MAX = 600
 COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
 NOTHING = {"cards": [], "questions": [], "answers": [], "loose": [], "running": 0}
+UNSPLIT = {"list": [], **pt.overview([]), "problem": None}      # `parts: []` (task.py new --goal)
 ASKS = ("decision", "question")
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
 # what the cockpit writes before the words of a person who ends an item (actions_work.py v_settle)
@@ -55,7 +57,7 @@ KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
 
 
 def read_task(path: Path) -> dict | None:
-    """{title, parts} of an open STATUS.md that has parts, else None"""
+    """{title, parts} of an open STATUS.md that has parts, also an empty list of them, else None"""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -65,7 +67,7 @@ def read_task(path: Path) -> dict | None:
     front, body = details.split_front(text)
     if str(front.get("status") or "").strip() == "done":
         return None
-    parts = details.parts_of(front, details._head(text, body))
+    parts = dict(UNSPLIT) if front.get("parts") == [] else details.parts_of(front, details._head(text, body))
     return {"title": details._heading(body) or path.parent.name, "parts": parts} if parts else None
 
 
@@ -249,6 +251,8 @@ class Delegations:
         self.asking = False
         self.built: dict = dict(NOTHING)
         self.told = ""
+        self.begun: set[str] = set()            # tasks whose coordinator a click starts right now
+        self.failed: dict[str, str] = {}        # slug -> why its coordinator did not start, until one is there
         self.looked = False                     # whether anything was built yet
         self.rev = 0
 
@@ -346,13 +350,37 @@ class Delegations:
         its way"""
         return (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") in items) for t in self.app.tabs.tab_list())
-                or bool({slug, *items} & set(self.app.collector.starting_items())))
+                or bool({slug, *items} & (self.begun | set(self.app.collector.starting_items()))))
 
     def nobody(self, slug: str) -> bool:
         """Certainly no coordinator: nobody listens and nobody works on the task or on an item of it"""
         with self.lock:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
         return not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items))
+
+    def start_begins(self, slug: str) -> None:
+        """A coordinator starts: every page shows the card so before the start is over"""
+        with self.lock:
+            self.begun = self.begun | {slug}
+        self.on_answer()
+
+    def start_came(self, slug: str, failed: str | None) -> None:
+        """What the start of a coordinator came to: why it failed, None when it did not"""
+        with self.lock:
+            self.begun = self.begun - {slug}
+            self.failed.pop(slug, None)
+            if failed:
+                self.failed[slug] = failed[:DETAIL_MAX]
+
+    def on_it(self, slug: str, sessions: list[dict], works: dict) -> str:
+        """Who is on a project that is not split yet: `nobody`; `unaware`, only sessions a person linked to it by hand,
+        which do not know of it; `splitting`, a coordinator, there or on its way"""
+        if self.nobody(slug):
+            return "nobody"
+        by_hand = sessions and all((works.get(x.get("sid") or "") or {}).get("how") == "hand" for x in sessions)
+        there = (inbox_listen.listening(self.app.root, slug, COORDINATOR) or slug in self.begun | self.app.collector.starting_items()
+                 or any(m.is_live(t) and t.get("slug") == slug for t in self.app.tabs.tab_list()))
+        return "unaware" if by_hand and not there else "splitting"
 
     def back_of(self, item: dict) -> str | None:
         """Whether the coordinator heard (`told`) or will hear (`waits`) that the answer to its question was taken back"""
@@ -385,11 +413,14 @@ class Delegations:
             self.read_inbox(force)
         with self.building:
             tasks = self.tasks()
-            built = self.build(tasks) if tasks else dict(NOTHING)
+            built = self.build(tasks)
+            bare = not tasks and not built["loose"]
+            if bare:
+                built = dict(NOTHING)
             said = json.dumps(built, sort_keys=True, default=str)
             with self.lock:
                 self.built = built
-                if (said == self.told and not tell) or (not tasks and not self.told):
+                if (said == self.told and not tell) or (bare and not self.told):
                     return
                 self.told = said
                 self.rev += 1
@@ -447,7 +478,7 @@ class Delegations:
                 if not (x.get("tab") or {}).get("is_control"):      # the control tab works on no project of its own
                     free.append(x)
                 if x["agents"]["running_count"]:
-                    loose.append({"id": x["id"], "name": x["name"], "project": x["project"], "tab": tab_of([x]), "running": x["agents"]["running_count"],
+                    loose.append({"id": x["id"], "sid": x.get("sid"), "name": x["name"], "project": x["project"], "tab": tab_of([x]), "running": x["agents"]["running_count"],
                                   "agents": x["agents"]["running"], "more_agents": x["agents"]["running_count"] - len(x["agents"]["running"])})
         free_moved = max((self.app.sessions.moved_ms(x["sid"]) for x in free), default=0)
         cards = []
@@ -459,11 +490,15 @@ class Delegations:
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
                                  self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
 
-        can = "launch" in self.app.driver_caps()
+        can = bool(cards) and "launch" in self.app.driver_caps()
         for card in cards:
             # a coordinator to start: somebody has to hear of an answer, given or to come, and nobody is there
             asks_one = any(q["card"] == card["key"] and q["mine"] for q in questions) or any(a["card"] == card["key"] and not a["told"] for a in answers)
-            card["start"] = can and asks_one and self.nobody(card["slug"])
+            whole = not card["parts"] and not card["problem"]
+            card["unsplit"] = self.on_it(card["slug"], own[card["key"]], works) if whole else None
+            card["start"] = can and (asks_one or whole) and self.nobody(card["slug"])
+            with self.lock:
+                card["failed"] = self.failed.get(card["slug"]) if card["start"] else None
 
         def rank(card: dict) -> int:
             waits = card["asks"] or (items is None and any(p["state"] == "decision" for p in card["parts"]))
@@ -520,4 +555,4 @@ class Delegations:
         self.update(inbox=True, tasks=tasks, force=fresh)
         with self.lock:
             built = {k: v for k, v in self.built.items() if k != "inbox"}
-            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "inbox": self.items is not None, "asking": self.asking}}
+            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "inbox": self.items is not None or not tasks, "asking": self.asking}}

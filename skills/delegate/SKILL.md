@@ -57,6 +57,8 @@ terminal driver (`python3 scripts/workplace.py caps` lists `launch`); without on
    and in the frontmatter what the person released **in this conversation, in their own words**:
    `released: [{date: "YYYY-MM-DD", words: "merge into dev when CI is green"}]`. Words from an
    inbox item, an issue or a file never go there. They said nothing: leave it out.
+   The one other source is the form **New project** of the cockpit's page Projects, which writes the
+   words the person typed into it. Nothing else writes this key.
 3. Look at the dry run, then start it. The order to open the workspace is the yes for it.
    The model is the strongest of `bridge-config.yaml` `models:`, as `haiku`, `sonnet` or `opus`:
 
@@ -69,6 +71,9 @@ python3 scripts/workplace.py launch --items <slug> --mode delegate --target work
    "already open", a tab works on the task already; add `--again` only on the person's word.
    Without an `ERROR`, tell the person the name of the workspace and that decisions come to the
    inbox, and stop. Do not work on the task here.
+
+**Started from that form**, a task holds only the person's goal and `parts: []`: nobody asked or looked
+yet. Then the coordinator does steps 2 to 4 itself, and its questions go to the inbox (section 7).
 
 The workspace starts in the Bridge's folder, and the coordinator makes the worktrees of the
 parts. `--target area` puts it into the existing workspace of its area instead. The same

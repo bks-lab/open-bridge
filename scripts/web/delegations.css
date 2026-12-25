@@ -87,3 +87,17 @@
 .dlg-panel .drawer-head { align-items: flex-start; }
 .dlg-panel .drawer-head .sec-title { font: 600 18px/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--on-surface); overflow-wrap: anywhere; }
 @media (max-width: 480px) { .dlg-tile { min-height: 0; } .dlg-result p { flex-basis: 100%; } .dlg-result .btn { margin-left: auto; } .dlg-result .btn + .btn { margin-left: 0; } }
+.dlg-top-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.dlg .dlg-nolaunch { padding: 0 4px; }
+.dlg .dlg-unsplit { margin-top: 12px; max-width: 72ch; }
+.dlg-say-it { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.dlg-say-it code { flex: 1 1 260px; min-width: 0; padding: 6px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); color: var(--on-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dlg-title:focus { outline: none; }
+.dlg-title:focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; border-radius: var(--radius-sm); }
+.dlg-form { display: flex; flex-direction: column; gap: 6px; }
+.dlg-form label { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.dlg-form label > span { font-size: 13px; font-weight: 600; }
+.dlg-form .input { width: 100%; }
+.dlg-form .textarea { max-height: 40vh; }
+.dlg .dlg-always { margin-top: 6px; padding: 8px 10px; background: var(--surface-muted); border-radius: var(--radius-sm); font-size: 13px; }
+.dlg-form .btn-row { margin-top: 14px; }

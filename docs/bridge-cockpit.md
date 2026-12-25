@@ -3879,8 +3879,8 @@ The settings page switches `enabled` and `auto` on top of the config, kept in
 
 The tab Projects (`@delegations`, right after the briefing) shows every open task and stream that several agents
 build, so one page answers what runs, what waits for you and what does not add up. It reads the `parts:` of each
-STATUS.md ([work-system.md](work-system.md#parts-one-task-several-agents), skill `delegate`). Without such a task there
-is no tab. Its number counts only what waits for you: the open decisions and questions of these tasks.
+STATUS.md ([work-system.md](work-system.md#parts-one-task-several-agents), skill `delegate`). Without such a task the
+page stands behind **More** where the terminal can start agents, for its button **New project**, and else nowhere. Its number counts only what waits for you: the open decisions and questions of these tasks.
 `?page=delegations` opens it.
 
 From top to bottom:
@@ -3923,7 +3923,28 @@ From top to bottom:
 - **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
   the cards with a question, then those with a contradiction, then those at work, then the rest. A list that does not
   hold shows the sentence that says why instead of its parts.
-- **Runs without a project**: sessions with sub-agents at work that belong to no task.
+- **Runs without a project**: sessions with sub-agents at work that belong to no task, each with **Make it a project**.
+
+**New project** opens a form beside the page: the goal, what the coordinator may do without asking (optional), a name
+(optional, else the first line of the goal) and the area, the one the page is narrowed to filled in. The form says what
+always stays with you: deploys, messages to other people, money, accounts and rights, deleting what cannot be brought
+back, and merges unless you allow them. Sending it (`project_new`) writes the task with `task.py new --goal`: the goal
+as typed under `## Situation` and, where it fits, as the brief's goal; your words as typed with the date in `released:`,
+an empty field as nothing; and `parts: []`, a project not split yet. Then its coordinator starts as with **Start the
+coordinator**. None of the text goes into a command line that a shell reads or into the coordinator's first message, which names
+only the task.
+
+- **One form makes one project.** The form makes an id when it opens and the server remembers which task it became, so a
+  double click, a second click after a slow answer and a second page with the same form make one task and one start.
+- **A start that failed keeps the task.** The form closes, the card says what failed and offers the start again.
+- **Without a terminal that can start agents** the button is off, the reason stands under it, and nothing is created.
+- What you typed stays through Escape and every update of the page, until you send it or press **Cancel**. A reload of
+  the page forgets it.
+
+The card of a project not split yet says that the coordinator is splitting it, or that nobody works on it, with the
+button to start one. **Make it a project** opens the same form with the name of the session. It creates the task and links the
+session to it by hand, starts no coordinator and writes nothing into the tab: the card says that the session does not
+know of the project yet and holds one sentence to copy into its tab.
 
 **Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
 that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose

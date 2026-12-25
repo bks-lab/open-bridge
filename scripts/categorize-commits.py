@@ -727,6 +727,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_merge.py",         # Work through: Merge and its undo (flow_merge, task_unmerge)
     "scripts/tests/test_task_brief.py",
     "scripts/tests/test_task_parts.py",
+    "scripts/tests/test_task_project.py",
     "scripts/tests/test_card_fields.py",
     "scripts/tests/test_workplace_brief.py",
     "scripts/tests/test_workplace_drivers.py",            # workplace.py: drivers by name, the choice per machine, browser
@@ -901,6 +902,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_data_rooms.test.mjs",
     "scripts/tests/bridge_cockpit_delegations.test.mjs",
     "scripts/tests/test_bridge_cockpit_delegations.py",
+    "scripts/tests/test_bridge_cockpit_new_project.py",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",

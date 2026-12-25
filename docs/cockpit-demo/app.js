@@ -242,6 +242,8 @@ const store = createStore({
     roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundFind: '', roundsEarlier: false,
     // Projects: tiles or flow, kept in this browser, and the part that is open ("tasks/<slug>/<part>")
     projectView: load('bridge-cockpit.projectView', 'tiles') === 'flow' ? 'flow' : 'tiles', projectPart: null,
+    // the form of that page: which one is open ('new' or the id of a session), and what was typed into each
+    projectForm: null, projectDrafts: {}, projectMade: null,
     coreConv: null, coreBrief: false, focusKey: null, picked: [], expanded: {}, sent: [],
     // the view of the work tab (due, area, jev); a page with jev: outside it reads area and jev the same way
     workView: load('bridge-cockpit.workTab', 'due'),
@@ -1949,7 +1951,7 @@ const ctl = {
     }
   },
   // the page "Projects": its reading, the view, the open part, an answer
-  ...delegationsActions({ set: store.set, setUi, save, act: (verb, args) => reply(verb, args, { quiet: true, here: true }), undo: u => ctl.undo(u), read: q => api.delegations(q), problem: e => errorText(e, T()) }),
+  ...delegationsActions({ get: () => store.get(), set: store.set, setUi, save, act: (verb, args) => reply(verb, args, { quiet: true, here: true }), undo: u => ctl.undo(u), read: q => api.delegations(q), problem: e => errorText(e, T()) }),
   // the Bridges page: its reading, the question being written and the one place it is sent from
   ...roundActions({ get: store.get, set: store.set, setUi, load, save, act, rounds: q => api.rounds(q), refusal: args => refusals.get(args)?.error, visible: () => document.visibilityState !== 'hidden', problem: e => errorText(e, T()) }),
   // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter
@@ -2387,6 +2389,7 @@ function onKey(e) {
     if (s.ui.organize) return s.ui.organize.applying ? undefined : ctl.organizeClose()
     if (s.ui.tabView) return setUi({ tabView: null })
     if (s.ui.drawer) return setUi({ drawer: null, item: null, queue: s.ui.pageDetail ? s.ui.queue : null })
+    if (s.ui.projectForm && s.ui.page === DELEGATIONS_PAGE) return e.isComposing ? undefined : ctl.projectForm(null)
     if (s.ui.projectPart && s.ui.page === DELEGATIONS_PAGE) return ctl.projectPart(null)
     if (s.ui.pageDetail && !isTypingTarget(e.target)) return ctl.closePeek()
     if (s.ui.info?.beside && s.ui.info.on === s.ui.page && !isTypingTarget(e.target)) return ctl.closeInfo()
