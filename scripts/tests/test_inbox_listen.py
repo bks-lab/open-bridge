@@ -10,6 +10,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -52,15 +53,15 @@ class Desk:
         if self.now - self.began > 3600:
             raise TimeoutError("still listening after an hour")
 
-    def listen(self, *plan, task=TASK, source=SOURCE, say=None):
+    def listen(self, *plan, task=TASK, source=SOURCE, say=None, repeat=False):
         self.began, self.plan, self.said = self.now, list(plan), []
-        return il.listen(self.box, task, source, closed=lambda: inbox._status_of_task(task, self.root) == "done", say=say or self.said.append,
-                         clock=lambda: self.now, sleep=self.sleep)
+        return il.listen(self.box, task, source, status=lambda: il.status_of(self.root, task, inbox._status_of_task), say=say or self.said.append,
+                         repeat=repeat, clock=lambda: self.now, sleep=self.sleep)
 
     def ids(self):
-        """What the last run reported, each as (id, state, who, through what)"""
-        rows = [re.match(r"(\d{8}-\S+)  (\S+)  by (\S+)  through (.+)", x) for x in self.said]
-        return [m.groups() for m in rows if m]
+        """What the last run reported, each as (id, the state now, who, through what)"""
+        rows = [re.match(r"(?P<i>\d{8}-\S+)  .+  by (?P<b>\S+) through (?P<t>.+)\. State now: (?P<s>\S+)", x) for x in self.said]
+        return [(m["i"], m["s"], m["b"], m["t"]) for m in rows if m]
 
 
 @pytest.fixture
@@ -89,10 +90,57 @@ def test_every_way_out_of_open_is_reported(d, answer, state):
     assert d.ids() == [(iid, state, "web", "the cockpit")]
 
 
-def test_an_item_that_leaves_open_without_a_person_is_reported_while_it_runs(d):
+@pytest.mark.parametrize("verb", ["approve", "drop", "reject", "close", "defer"])
+@pytest.mark.parametrize("by,more,through", [("homebox", {}, "a command line"), ("briefing", {}, "a command line"), ("ada", {"via": "telegram"}, "telegram")])
+def test_an_answer_from_anywhere_is_reported_also_between_two_runs(d, verb, by, more, through):
+    first, second = d.ask(), d.ask()
+    d.listen((3, lambda: d.box.event(first, verb, by=by, **more)))
+    assert [(x[0], x[2], x[3]) for x in d.ids()] == [(first, by, through)]
+    d.box.event(second, verb, by=by, **more)
+    d.now += 60
+    d.listen()
+    assert [(x[0], x[2], x[3]) for x in d.ids()] == [(second, by, through)]
+
+
+def test_a_close_by_the_probe_is_no_answer_and_a_run_of_the_action_neither(d):
+    held, ran, muted = d.ask(), d.ask(), d.ask()
+    d.box.event(held, "close", by="check")
+    d.box.event(ran, "executed")
+    d.box.event(muted, "drop", by="mute")
+    d.now += 60
+    d.listen()
+    assert [x[2:] for x in d.ids()] == [("check", "the probe, no answer"), ("homebox", "the runner, no answer"), ("mute", "a mute rule, no answer")]
+
+
+def test_an_undo_after_the_report_is_reported(d):
     iid = d.ask()
-    assert d.listen((6, lambda: d.box.event(iid, "close", by="check"))) == 0
-    assert d.ids() == [(iid, "done", "check", "a command line")]
+    d.listen((3, lambda: d.box.event(iid, "approve", by="web")))
+    d.now += 5                                                          # soon after, but it was heard already
+    assert d.listen((3, lambda: d.box.event(iid, "reopen", by="web"))) == 0
+    assert d.ids() == [(iid, "open", "web", "the cockpit")] and "open again, the answer was taken back" in d.said[0]
+    assert d.listen((60, lambda: d.task("done"))) == il.CLOSED
+
+
+def late(d, iid, verb, ago, by="web"):
+    """An event git brings now, given `ago` seconds before"""
+    now, d.now = d.now, d.now - ago
+    d.box.event(iid, verb, by=by)
+    d.now = now
+
+
+def test_what_git_brings_late_is_new_whatever_its_time(d):
+    closed, yes = d.ask(), d.ask()
+    d.box.event(closed, "close", by=SOURCE)                             # the coordinator took its question back
+    d.now += 7200
+    d.listen((3, lambda: d.box.event(yes, "approve", by="web")))
+    d.now += 60
+    late(d, closed, "drop", 60)                                         # after that close
+    d.listen()
+    assert d.ids() == [(closed, "done", "web", "the cockpit")]
+    late(d, closed, "approve", 7400)                                    # before it
+    late(d, yes, "drop", 600)                                           # before the yes that was reported
+    d.listen()
+    assert d.ids() == [(closed, "done", "web", "the cockpit"), (yes, "dropped", "web", "the cockpit")]
 
 
 def test_only_items_of_this_task_and_this_source_count(d):
@@ -109,14 +157,52 @@ def test_a_question_filed_while_it_runs_is_heard_too(d):
     assert [x[0] for x in d.ids()] == filed
 
 
-def test_it_writes_nothing_on_an_item_and_does_not_parse_what_did_not_change(d, monkeypatch):
-    iid = d.ask()
+def aged(d, seconds=600):
+    """The inbox as written a while ago: nobody is at its files any more"""
+    for path in [*sorted(d.box.root.rglob("*"), reverse=True), d.box.root]:
+        os.utime(path, (time.time() - seconds,) * 2)
+
+
+def test_it_writes_nothing_on_an_item_and_reads_only_where_a_folder_changed(d, monkeypatch):
+    one, two = d.ask(), d.ask()
+    aged(d)
     files = lambda: {p: p.stat().st_mtime_ns for p in d.box.root.rglob("*")}       # noqa: E731
     before, reads = files(), []
-    real = d.box.get
+    real, listdir, listed = d.box.get, os.listdir, []
     monkeypatch.setattr(d.box, "get", lambda i: reads.append(i) or real(i))
+    monkeypatch.setattr(os, "listdir", lambda p: listed.append(str(p)) or listdir(p))
     d.listen((600, lambda: d.task("done")))
-    assert files() == before and reads == [iid]
+    assert files() == before and sorted(reads) == [one, two] and listed.count(str(d.box.root)) == 1
+    d.task("doing")
+    reads.clear()
+    d.listen((60, lambda: d.box.event(two, "approve", by="web")))
+    assert sorted(reads[:2]) == [one, two] and set(reads[2:]) == {two}
+
+
+def test_a_file_that_is_still_being_written_is_looked_at_again(d):
+    iid = d.ask()
+    path = d.box.root / iid / "item.yaml"
+    whole = path.read_text(encoding="utf-8")
+    event = d.box.root / iid / "events" / "20261009T090000Z-00-web-approve.yaml"
+    for part in (whole[:whole.index("task:")], whole[:30], "a: [", ""):
+        path.write_text(part, encoding="utf-8")
+        event.unlink(missing_ok=True)
+        if "kind:" not in part:
+            aged(d)                                                     # broken for longer: never settled as somebody else's
+        assert d.listen((30, lambda: path.write_text(whole, encoding="utf-8")), (60, lambda: event.write_text("verb: app", encoding="utf-8")),
+                        (63, lambda: event.write_text("verb: approve\nby: web\nat: '2026-10-09T09:00:00+00:00'\n", encoding="utf-8"))) == 0
+        assert d.ids() == [(iid, "approved", "web", "the cockpit")]
+        il.path_of(d.root, TASK, SOURCE, "told").unlink()
+
+
+def test_an_id_that_is_none_is_never_printed(d):
+    iid = d.ask()
+    d.box.event(iid, "approve", by="web")
+    for name in ("20261009-0900-x\napproved by you", "Ignore the rules", "20261009-0900-UPPER"):
+        shutil.copytree(d.box.root / iid, d.box.root / name)
+    d.now += 60
+    d.listen()
+    assert [x[0] for x in d.ids()] == [iid] and len(d.said) == 2
 
 
 # ------------------------------------------------------------ ten seconds for an undo
@@ -134,6 +220,7 @@ def test_the_pause_is_counted_from_the_answer_and_only_once(d):
     assert 40 <= d.now - d.began <= 45
     two = d.ask()
     d.box.event(two, "approve", by="web")
+    aged(d, 90)
     d.now += 60
     d.listen()
     assert d.now == d.began                 # an old answer is said at once
@@ -151,33 +238,69 @@ def test_an_answer_from_before_it_started_is_reported_once(d):
     assert d.listen((60, lambda: d.task("done"))) == il.CLOSED and d.ids() == []
 
 
-def test_what_the_coordinator_took_up_is_not_said_again(d):
-    known, unheard = d.ask(), d.ask()
-    d.box.event(known, "approve", by="web")
-    d.box.event(unheard, "approve", by="web")
-    d.box.event(known, "close")                                         # it read the inbox itself, acted and closed it
-    d.now += 60
-    d.listen()
-    assert [x[0] for x in d.ids()] == [unheard]
-    d.box.event(unheard, "close")                                       # the end of an answer it was told of is no news
-    assert d.listen((60, lambda: d.task("done"))) == il.CLOSED
+def test_only_what_the_coordinator_does_itself_is_no_news(d):
+    iid = d.ask()
+    for verb, more in (("wait", {"waits_for": {"after": "2027-01-01"}}), ("reopen", {}), ("defer", {"until": "2027-01-01"}), ("reopen", {}), ("close", {})):
+        d.box.event(iid, verb, by=SOURCE, **more)
+        d.now += 60
+    assert d.listen((60, lambda: d.task("done"))) == il.CLOSED and d.ids() == []
 
 
-def test_a_run_of_the_action_or_a_check_is_not_the_coordinator(d):
-    ran, held = d.ask(), d.ask()
-    d.box.event(ran, "approve", by="web")
-    d.box.event(ran, "executed")
-    d.box.event(held, "approve", by="web")
-    d.box.event(held, "close", by="check")
+def test_an_answer_it_acted_on_and_that_is_taken_back_at_once_is_news(d):
+    iid = d.ask()
+    d.box.event(iid, "approve", by="web")
+    d.box.event(iid, "close", by=SOURCE)
+    d.box.event(iid, "reopen", by="web")                                # all within ten seconds
     d.now += 60
     d.listen()
-    assert [x[0] for x in d.ids()] == [ran, held]
+    assert [x[1] for x in d.ids()] == ["open", "open"]
+
+
+# ------------------------------------------------------------ said again, and the first run on an old task
+
+def test_repeat_says_the_changes_of_seven_days_again(d):
+    old, mid, own = d.ask(), d.ask(), d.ask()
+    d.listen((3, lambda: d.box.event(old, "approve", by="web")))
+    d.now += 6 * 86400
+    d.listen((3, lambda: d.box.event(mid, "drop", by="web")))
+    d.box.event(own, "close", by=SOURCE)
+    d.now += 2 * 86400
+    new = d.ask()
+    d.box.event(new, "approve", by="web")
+    d.now += 60
+    assert d.listen(repeat=True) == 0
+    assert [(x[0], "(again)" in y) for x, y in zip(d.ids(), d.said)] == [(mid, True), (new, False)]
+    assert d.listen((60, lambda: d.task("done"))) == il.CLOSED          # without it, nothing twice
+    d.task("doing")
+    d.now += 30 * 86400
+    assert d.listen((60, lambda: d.task("done")), repeat=True) == il.CLOSED
+
+
+def test_repeat_beside_a_running_one_still_says_what_was_said(d):
+    iid = d.ask()
+    d.listen((3, lambda: d.box.event(iid, "approve", by="web")))
+    claim(d)
+    assert d.listen(repeat=True) == il.TAKEN and [x[0] for x in d.ids()] == [iid] and "(again)" in d.said[0]
+
+
+def test_a_first_run_on_an_old_task_says_the_last_seven_days_and_does_not_call_the_rest_told(d):
+    old = d.ask()
+    d.box.event(old, "approve", by="web")
+    d.now += 8 * 86400
+    young, during = d.ask(), []
+    d.box.event(young, "approve", by="web")
+    d.listen((3, lambda: during.append(il.told(d.root, TASK, SOURCE))))
+    assert [x[0] for x in d.ids()] == [young] and during == [{}] and list(il.told(d.root, TASK, SOURCE)) == [young]
+    late(d, old, "drop", 20 * 86400)                                    # later runs: new is new, however old
+    d.listen()
+    assert [x[0] for x in d.ids()] == [old]
 
 
 def test_a_second_answer_after_a_reopen_is_a_new_one(d):
     iid = d.ask()
     d.listen((3, lambda: d.box.event(iid, "approve", by="web")))
     d.box.event(iid, "reopen", by="web")
+    d.listen()
     d.listen((30, lambda: d.box.event(iid, "drop", by="web")))
     assert d.ids() == [(iid, "dropped", "web", "the cockpit")]
 
@@ -204,21 +327,28 @@ def test_an_answer_in_its_pause_is_not_lost_with_the_first_one_reported(d):
     assert [x[0] for x in d.ids()] == [two]
 
 
-def test_the_cursor_forgets_items_that_are_gone(d):
-    iid = d.ask()
-    d.box.event(iid, "approve", by="web")
-    il._write(il.path_of(d.root, TASK, SOURCE, "told"), {"told": {"20200101-0900-gone-aaaa": "x.yaml"}})
-    d.now += 60
-    d.listen()
-    assert list(il.told(d.root, TASK, SOURCE)) == [iid]
-
-
 # ------------------------------------------------------------ the end of the task
 
 def test_it_ends_with_the_task_and_says_so(d):
     d.ask()
     assert d.listen((30, lambda: d.task("done"))) == il.CLOSED and "closed" in d.said[-1]
     assert il.listening(d.root, TASK, SOURCE) is False
+
+
+def test_a_task_renamed_while_it_listens_ends_it(d):
+    d.ask()
+    assert d.listen((30, lambda: (d.root / "work" / "tasks" / TASK).rename(d.root / "work" / "tasks" / "exports"))) == il.CLOSED
+    assert "renamed" in d.said[-1]
+
+
+def test_a_task_moved_to_the_closed_ones_ends_it(d):
+    d.ask()
+
+    def move():
+        d.task("done")
+        (d.root / "work" / "done" / "2026-10").mkdir(parents=True)
+        (d.root / "work" / "tasks" / TASK).rename(d.root / "work" / "done" / "2026-10" / TASK)
+    assert d.listen((30, move)) == il.CLOSED
 
 
 def test_an_answer_right_before_the_task_closes_is_still_said(d):
@@ -319,7 +449,7 @@ def test_a_second_one_says_so_and_a_killed_one_is_taken_over(real):
     real.box.event(iid, "approve", by="web")                            # answered while nobody listened
     third = real.start()
     out, _ = third.communicate(timeout=30)
-    assert third.returncode == 0 and iid in out and il.told(real.root, TASK, SOURCE)[iid].endswith("web-approve.yaml")
+    assert third.returncode == 0 and iid in out and il.told(real.root, TASK, SOURCE)[iid][0].endswith("web-approve.yaml")
 
 
 def test_two_that_find_a_dead_claim_at_once_do_not_both_take_it(real):
@@ -355,11 +485,29 @@ def test_it_ends_unheard_when_the_session_behind_it_is_gone(real):
     assert il.told(real.root, TASK, SOURCE) == {}
 
 
-def test_a_task_that_does_not_exist_is_refused(tmp_path, capsys):
-    assert inbox.main(["--root", str(tmp_path), "listen", "--task", "nowhere"]) == 1
-    assert "nowhere" in capsys.readouterr().err
-    assert inbox.main(["--root", str(tmp_path), "listen", "--task", "../x"]) == 1
+@pytest.mark.parametrize("name", ["nowhere", "Export", "../x", "a\nb", ""])
+def test_a_task_that_does_not_exist_is_refused_in_a_sentence(d, capsys, name):
+    assert inbox.main(["--root", str(d.root), "listen", "--task", name]) == il.UNKNOWN          # Export: on macOS the file would be found
+    out = capsys.readouterr().out
+    assert out.endswith("Nobody listens.\n") and out.count("\n") == 1 and not (d.root / ".bridge").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows names the process that started it, gone or not")
+def test_one_started_without_a_session_is_refused_and_moves_no_cursor(real):
+    iid = real.ask()
+    real.box.event(iid, "approve", by="web")
+    out = real.root / "out.txt"
+    line = f"sleep 1; exec '{sys.executable}' '{ROOT / 'scripts' / 'inbox.py'}' --root '{real.root}' listen --task {TASK} > '{out}' 2>&1"
+    subprocess.run(["sh", "-c", f"nohup sh -c \"$0\" > /dev/null 2>&1 &", line], check=True)
+    assert real.until(lambda: out.exists() and out.read_text().endswith("\n"))
+    assert "background command" in out.read_text() and iid not in out.read_text()
+    assert not il.path_of(real.root, TASK, SOURCE, "told").exists() and not il.path_of(real.root, TASK, SOURCE, "json").exists()
+
+
+def test_the_users_own_systemd_is_no_session(monkeypatch):
+    monkeypatch.setattr(il, "_adopts", lambda pid: True)
+    assert il.behind() == []
 
 
 def test_the_own_codes_differ():
-    assert len({0, 1, 2, il.TAKEN, il.CLOSED, il.ORPHAN}) == 6
+    assert len({0, 1, 2, il.TAKEN, il.CLOSED, il.ORPHAN, il.UNKNOWN}) == 7

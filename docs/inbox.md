@@ -300,7 +300,7 @@ python3 scripts/inbox.py area <id> <workspace> | --clear    # the area of an ite
 python3 scripts/inbox.py describe <id> --brief-json '{"goal": "..."}' | --clear   # what it is about
 python3 scripts/inbox.py note <id> "Sam will answer on Monday"
 python3 scripts/inbox.py wait <id> --for-json '{...}'           # asks nobody until the probe holds
-python3 scripts/inbox.py listen --task <slug> [--from claude/delegate]   # runs until a question of the task is answered
+python3 scripts/inbox.py listen --task <slug> [--from claude/delegate] [--repeat]   # runs until a question of the task changed
 python3 scripts/inbox.py check                             # close what is done, open what waited and now holds
 python3 scripts/inbox.py probe --json '{"gh_issue": "org/repo#12", "state": "closed"}'   # one probe, read only
 python3 scripts/inbox.py run [--dry-run]                   # execute what a person released
@@ -314,18 +314,26 @@ attributed to. `add` takes `--area`, `--due`, `--detail`, `--key`, `--waits-for-
 `today`) and `--gate` (default `your-yes`).
 
 **Hearing an answer.** `listen` is for an agent that filed a question and goes on: it runs as the agent's background
-command and ends when an item of that task and source was answered by a person or leaves `open`, which wakes the
-agent. It prints one line per item (id, state, who, through what), never a text; `show` has those. Every three seconds
-it looks at file times and writes nothing to an item.
+command and ends when a question of that task and source changed, which wakes the agent. It prints one line per change
+(id, what happened, who, through what, the state now), never a text; `show` has those. It writes nothing to an item.
 
-- An answer is reported ten seconds after it was given, so a `reopen` within that time reports nothing.
-- One given before it started is reported at once. What was reported is kept beside it, in
-  `.bridge/listeners/<task>--<mark>.told.json`; an item closed from a command line after the answer counts as taken
-  up. After a crash a line may come twice, it is never lost.
+- **What it reports**: every new event that changes the state of a question and is not the agent's own: a yes, a no, a
+  close, a later, an answer taken back, from the cockpit, the phone or a command line, and what a program did (the
+  probe, the runner, a mute rule), which the line calls "no answer". The agent's own are those by its source, so it
+  passes `--by claude/delegate`.
+- **New** is an event whose name is not in the cursor, `.bridge/listeners/<task>--<mark>.told.json`, whatever its time:
+  one that git brings late is new. After a crash a line may come twice, it is never lost. The first run on a task
+  reports the last seven days only.
+- `--repeat` adds the changes of the last seven days that were reported before, marked `(again)`: told is printed, not
+  read, and a session may have ended or been cleared in between. Beside a running listener it says those and ends with 3.
+- A change is reported ten seconds after it was made; an answer taken back within that time is not.
 - One runs per task and source. Its claim, `<task>--<mark>.json`, holds the process, its start time and the processes
-  that started it, and the file's time is its sign of life. When the session behind it is gone it ends without a
-  report. On Windows it sees only the process that started it directly.
-- Exit codes: 0 reported, 3 another one listens, 4 the task is closed, 5 the session is gone.
+  that started it, and the file's time is its sign of life. Without a session behind it (started with `&` or `nohup`,
+  or the session is gone) it reports nothing. On Windows it sees only the process that started it directly.
+- Every three seconds it looks at the folder times and reads an item only where its folder changed or is under a minute
+  old. An event edited in place is not seen.
+- Exit codes: 0 reported, 3 another one listens, 4 the task is closed, renamed or gone, 5 no session behind it, 6 no
+  task of exactly this name.
 
 Whoever may write files here can write `by: web` too, so the line and the event say who answered, they do not prove it.
 

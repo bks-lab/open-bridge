@@ -20,7 +20,7 @@ things as open that had been solved hours earlier, because the sentence saying
     python3 scripts/inbox.py run             # execute what a person released
     python3 scripts/inbox.py render          # regenerate work/inbox.md (a view)
     python3 scripts/inbox.py reopen <id> [--note TEXT]   # undo a close, drop or reject
-    python3 scripts/inbox.py listen --task <slug>        # runs until a question of this task was answered
+    python3 scripts/inbox.py listen --task <slug>        # runs until a question of this task changed: answered, taken back
     python3 scripts/inbox.py probe --json '{"gh_issue": "org/repo#12", "state": "closed"}'   # one probe, read only
 
 LAYOUT. ``work/inbox/<id>/item.yaml`` is written once and never changed.
@@ -1321,10 +1321,11 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--days", type=int, default=30)
     st.add_argument("--json", action="store_true")
     sub.add_parser("check", help="close every item whose closes_when holds, open every one whose waits_for holds")
-    li = sub.add_parser("listen", help="run until a question of a task is answered, say which, end (exit 0); 3: one listens already, "
-                                       "4: the task is closed, 5: the session behind it is gone")
+    li = sub.add_parser("listen", help="run until a question of a task changed (answered, put off, taken back), say what, end (exit 0); 3: one "
+                                       "listens already, 4: the task is closed or gone, 5: no session behind it, 6: no such task")
     li.add_argument("--task", required=True)
     li.add_argument("--from", dest="source", default="claude/delegate", help="who filed the questions (default claude/delegate)")
+    li.add_argument("--repeat", action="store_true", help="also say the changes of the last 7 days that were reported before, marked again")
     pb = sub.add_parser("probe", help="answer one probe, read only (never a command probe): {\"result\": true|false|null}")
     pb.add_argument("--json", required=True, dest="spec_json", help='e.g. {"gh_pr": "org/repo#70", "state": "merged"}')
     rn = sub.add_parser("run", help="execute released actions (free, yes, or yes-once-condition)")
@@ -1589,10 +1590,11 @@ def main(argv=None) -> int:
             for item_id in box.last_ready:
                 print(f"ready {item_id}")
         elif args.cmd == "listen":
-            if not inbox_listen.SLUG_RE.match(args.task) or _status_of_task(args.task, args.root) is None:
-                raise ValueError(f"no task {args.task!r} under work/")
-            return inbox_listen.listen(box, args.task, args.source, closed=lambda: _status_of_task(args.task, args.root) == "done",
-                                       say=lambda line: print(line, flush=True))
+            if not inbox_listen.SLUG_RE.match(args.task):
+                print(f"No task can have the name {args.task!r}. Nobody listens.")
+                return inbox_listen.UNKNOWN
+            return inbox_listen.listen(box, args.task, args.source, status=lambda: inbox_listen.status_of(args.root, args.task, _status_of_task),
+                                       say=lambda line: print(line, flush=True), repeat=args.repeat)
         elif args.cmd == "run":
             report = box.run_report(dry_run=args.dry_run)
             if report["skipped"]:

@@ -4,11 +4,14 @@
 An agent that asked something and goes on has no ear: nothing may type into its terminal. So it starts this as a
 background command of its own, and the end of the command wakes it. No model runs, and nothing is written to an item.
 
-- **What is reported**: an item of the task and source a person answered (yes, no, words, later), or one that leaves
-  `open` while this runs. One line each: id, state, who, through what. Never a text: those are read with `show`.
-- **Once each**: `<name>.told.json` beside the claim is the cursor, {item id: the event reported last}. It is written
-  after the lines are out, so a crash in between repeats a line and never loses one. An answer from before the start
-  is reported too, unless the item was closed since by somebody who is no person: the coordinator closes what it acted on.
+- **What is reported**: every new event that changes the state of a question of the task and does not come from the
+  coordinator itself (`by` is the source it files under). New is the event's name, not yet in the cursor, never its
+  time: git brings old events late. One line each: id, what happened, who, through what, the state now. Never a text:
+  those are read with `show`. An answer taken back within its pause is no change and is left out.
+- **The cursor**: `<name>.told.json` beside the claim, {told: {item id: [event names]}}, written after the lines are
+  out: a crash in between repeats a line and never loses one. The first run on a task reports the last WINDOW_S only;
+  what is older stands under `skipped`, since nobody was told of it. Told is printed, not read, so `repeat` says the
+  changes of that time again.
 - **One listener**: `<name>.json` is the claim, {pid, started, behind}, its file time the sign of life. A pid alone
   proves nothing, it is given out again; with the start time of the process it does.
 - **Nobody behind it**: a listener that outlived its session would tell an answer to nobody and call it told. So the
@@ -22,7 +25,9 @@ import contextlib
 import ctypes
 import datetime as dt
 import errno
+import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -34,16 +39,25 @@ from typing import Any, Callable, Iterator
 
 import yaml
 
-from .inbox_verbs import PERSON_VIA, TERMINAL, by_person
+from .inbox_verbs import PERSON_VIA
 
 FOLDER = Path(".bridge") / "listeners"
 LOOK_S = 3                  # between two looks at the file times
 PAUSE_S = 10                # after an answer, so an undo within it tells nothing
 SILENT_S = 30               # a claim without a sign of life for this long is nobody listening
-REPORTED, TAKEN, CLOSED, ORPHAN = 0, 3, 4, 5
+YOUNG_S = 60                # a file this young may still be written, by git for instance: it is looked at again
+WINDOW_S = 7 * 86400        # how far back a first run and `repeat` go
+REPORTED, TAKEN, CLOSED, ORPHAN, UNKNOWN = 0, 3, 4, 5, 6
+ITEM_RE = re.compile(r"[0-9]{8}-[0-9]{4}-[a-z0-9][a-z0-9-]{0,119}\Z")
 SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
-#: who ends items without having read the answer: `check` (closes_when held), a mute rule, the admission policy
-MACHINES = ("check", "mute", "admission")
+#: what each event that changes the state of an item says in a line
+WORDS = {"approve": "approved", "close": "closed", "drop": "dropped", "reject": "rejected", "defer": "put off", "wait": "waits for a condition",
+         "ready": "its condition holds, it asks", "executed": "its action ran", "failed": "its action failed",
+         "reopen": "open again, the answer was taken back"}
+#: who writes events without being anybody's word
+MACHINES = {"check": "the probe, no answer", "mute": "a mute rule, no answer", "admission": "the admission policy, no answer"}
+HOW = ("Start it as a background command of the agent (Claude Code: the Bash tool with run_in_background), "
+       "not with &, nohup or as a service.")
 
 
 # ------------------------------------------------------------ which process
@@ -63,6 +77,11 @@ def _look_windows(pid: int) -> tuple[int, str] | None:
         kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
+@functools.lru_cache(maxsize=1)
+def _libproc() -> Any:
+    return ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+
+
 def look(pid: int) -> tuple[int, str] | None:
     """(parent's pid, start time) of a running process; None when there is none. What the system does not say is 0 and
     "" (another user's process, the parent on Windows)"""
@@ -78,8 +97,7 @@ def look(pid: int) -> tuple[int, str] | None:
         return 0, ""
     if sys.platform == "darwin":
         raw = ctypes.create_string_buffer(136)                      # struct proc_bsdinfo, <sys/proc_info.h>
-        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-        if lib.proc_pidinfo(pid, 3, ctypes.c_uint64(0), raw, 136) != 136:
+        if _libproc().proc_pidinfo(pid, 3, ctypes.c_uint64(0), raw, 136) != 136:
             return None if ctypes.get_errno() == errno.ESRCH else (0, "")           # ended and not reaped yet
         seconds, micros = struct.unpack_from("QQ", raw, 120)
         return struct.unpack_from("I", raw, 16)[0], f"{seconds}.{micros:06d}"
@@ -102,10 +120,18 @@ def alive(claim: dict) -> bool:
     return same(claim.get("pid"), claim.get("started")) and all(isinstance(p, list) and len(p) == 2 and same(*p) for p in (chain if isinstance(chain, list) else []))
 
 
+def _adopts(pid: int) -> bool:
+    """Whether a process is the one orphans are given to: on Linux that is the user's own systemd too, not only pid 1"""
+    try:
+        return pid <= 1 or Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() in ("systemd", "init")
+    except OSError:
+        return False
+
+
 def behind() -> list[list]:
-    """The processes this one was started by, up to the first the system does not describe"""
+    """The processes this one was started by, up to the first the system does not describe; none: it was detached"""
     found, pid = [], os.getppid()
-    while pid > 1 and len(found) < 20:
+    while not _adopts(pid) and len(found) < 20:
         info = look(pid)
         if not info or not info[1]:
             break
@@ -165,10 +191,24 @@ def listening_for(root: Path, item_id: str | None) -> bool:
     return isinstance(item, dict) and listening(root, item.get("task"), item.get("from"))
 
 
-def told(root: Path, task: str, source: str) -> dict:
-    """The cursor: {item id: the name of the event a listener reported last}"""
-    data = _read(path_of(root, task, source, "told")).get("told")
-    return data if isinstance(data, dict) else {}
+def _names(data: dict, part: str) -> dict[str, list]:
+    rows = data.get(part)
+    return {k: v for k, v in rows.items() if isinstance(v, list)} if isinstance(rows, dict) else {}
+
+
+def told(root: Path, task: str, source: str) -> dict[str, list]:
+    """The cursor: {item id: the names of the events a listener reported}"""
+    return _names(_read(path_of(root, task, source, "told")), "told")
+
+
+def status_of(root: Path, task: str, read: Callable[[str, Path], str | None]) -> str | None:
+    """The task's status, only under exactly this name: a file system without upper and lower case finds others too"""
+    work = Path(root) / "work"
+    for folder in itertools.chain((work / "tasks", work / "streams"), (work / "done").glob("*")):
+        with contextlib.suppress(OSError):
+            if task in os.listdir(folder):
+                return read(task, Path(root))
+    return None
 
 
 @contextlib.contextmanager
@@ -193,103 +233,169 @@ def _locked(path: Path) -> Iterator[None]:
 
 # ------------------------------------------------------------ what happened to an item
 
-def answer_of(events: list) -> Any:
-    """The event that answers the item and that nobody took up yet, else None. A person's yes, end or later; a yes of
-    anybody. A reopen or a failed run takes it back, a close by neither a person nor a machine says it was acted on"""
-    found = None
-    for e in events:
-        person = by_person({"by": e.by, "via": e.data.get("via")})
-        if e.verb in ("reopen", "failed"):
-            found = None
-        elif person and (e.verb in ("approve", "defer") or e.verb in TERMINAL):
-            found = e
-        elif e.verb == "approve":
-            found = e
-        elif e.verb in ("close", "drop", "reject") and e.by not in MACHINES:
-            found = None
-    return found
+def _key(name: Any) -> str:
+    """An actor as inbox.py writes it: "claude/delegate" stands in an event as claude-delegate"""
+    return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
 
 
-def _at(event: Any) -> float:
+def _at(event: Any) -> float | None:
     try:
         return dt.datetime.fromisoformat(str(event.at)).timestamp()
     except (ValueError, OverflowError, OSError):
-        return 0.0
+        return None
 
 
-def line_of(item: Any, event: Any) -> str:
+def line_of(item: Any, event: Any, again: bool = False) -> str:
     via = event.data.get("via")
-    through = "the cockpit" if event.by == "web" else via if via in PERSON_VIA else "a command line"
-    return f"{item.id}  {item.state}  by {re.sub(r'[^A-Za-z0-9._/-]', '-', str(event.by)) or 'nobody'}  through {through}"
+    through = ("the cockpit" if event.by == "web" else via if via in PERSON_VIA else MACHINES[event.by] if event.by in MACHINES
+               else "the runner, no answer" if event.verb in ("executed", "failed") else "a command line")
+    return (f"{item.id}  {WORDS[event.verb]}  by {_key(event.by) or 'nobody'} through {through}. State now: {item.state}{' (again)' if again else ''}")
+
+
+def changes(events: list, known: Any, source: str) -> tuple[list, list]:
+    """(new, reported before) of the events that change the state and are not the coordinator's own. An answer taken back
+    within its pause is in neither, unless somebody heard of it or acted on it meanwhile"""
+    mine, rows, run = _key(source), [], []
+    for e in events:
+        if e.verb not in WORDS:
+            continue
+        own = _key(e.by) == mine and e.data.get("via") not in PERSON_VIA
+        if e.verb == "reopen":
+            first, back = _at(run[0][0]) if run else None, _at(e)
+            if run and first is not None and back is not None and back - first <= PAUSE_S + 1 \
+                    and not own and not any(o or x.name in known for x, o in run) and e.name not in known:
+                rows = rows[:-len(run)]
+            else:
+                rows.append((e, own))
+            run = []
+        else:
+            run.append((e, own))
+            rows.append((e, own))
+    theirs = [e for e, own in rows if not own]
+    return [e for e in theirs if e.name not in known], [e for e in theirs if e.name in known]
+
+
+def taken_back(events: list, known: Any, source: str) -> str | None:
+    """Of an item that is open again: `told` when a listener reported that the answer was taken back, `waits` when one
+    will; None when nothing was taken back that anybody could have heard of"""
+    last = next((e for e in reversed(events) if e.verb in WORDS), None)
+    if last is None or last.verb != "reopen":
+        return None
+    new, old = changes(events, known, source)
+    return "told" if last in old else "waits" if last in new and len(new) + len(old) > 1 else None
 
 
 class _Ear:
-    """The items of one task and source, read again only when a file of theirs changed"""
+    """The items of one task and source. Each look is one stat per item of them and one of the inbox; a file is read
+    only when its folder changed, or is so young that somebody may still write it"""
 
     def __init__(self, box: Any, task: str, source: str):
         self.box, self.task, self.source = box, task, source.strip().casefold()
-        self.ours: dict[str, bool] = {}         # item.yaml never changes, so each is read once
-        self.items: dict[str, tuple] = {}       # id -> (the file times, the item)
-        self.open: set[str] = set()             # seen open during this run
-        self.first: dict[str, float] = {}       # event -> when it was first seen, for a clock that runs ahead
+        self.root, self.stamp = str(box.root), 0
+        self.known: set[str] = set()            # folders judged for good: an item.yaml never changes
+        self.young: dict[str, tuple] = {}       # the others: id -> (stat of the item.yaml, whether it is one of ours)
+        self.folders: dict[str, tuple] = {}     # ours: id -> (its events folder, time of it when read, read for good)
+        self.items: dict[str, Any] = {}
 
-    def mine(self, item_id: str) -> bool:
-        if item_id not in self.ours:
-            try:
-                text = (self.box.root / item_id / "item.yaml").read_text(encoding="utf-8")
-                data = yaml.safe_load(text) if self.task in text else {}
-            except (OSError, yaml.YAMLError):
-                return False                    # being written, or broken: looked at again
-            self.ours[item_id] = isinstance(data, dict) and data.get("task") == self.task \
-                and str(data.get("from") or "").strip().casefold() == self.source
-        return self.ours[item_id]
-
-    def look(self) -> None:
+    def judge(self, item_id: str) -> None:
+        path = os.path.join(self.root, item_id, "item.yaml")
         try:
-            ids = sorted(x for x in os.listdir(self.box.root) if not x.startswith("_") and self.mine(x))
-        except OSError:
+            st = os.stat(path)
+            stamp = (st.st_mtime_ns, st.st_size)
+            if self.young.get(item_id, (None,))[0] != stamp:
+                with open(path, encoding="utf-8") as f:
+                    data = yaml.load(f, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+                whole = isinstance(data, dict) and all(data.get(k) for k in ("from", "kind", "summary"))
+                ours = whole and data.get("task") == self.task and str(data["from"]).strip().casefold() == self.source
+                self.young[item_id] = (stamp, whole, ours)
+        except (OSError, ValueError, yaml.YAMLError):
+            self.young[item_id] = (None, False, False)
             return
-        for gone in set(self.items) - set(ids):
-            del self.items[gone]
-        for item_id in ids:
+        _stamp, whole, ours = self.young[item_id]
+        if ours:
+            self.folders[item_id] = (os.path.join(self.root, item_id, "events"), 0, False)
+        if ours or (whole and time.time() - st.st_mtime > YOUNG_S):
+            self.known.add(item_id)
+            del self.young[item_id]
+
+    def look(self) -> set[str]:
+        """The ids of ours read anew"""
+        try:
+            stamp = os.stat(self.root).st_mtime_ns
+            if stamp != self.stamp:
+                there = {x for x in os.listdir(self.root) if ITEM_RE.match(x)}
+                for gone in (self.known | set(self.young)) - there:
+                    self.known.discard(gone)
+                    for held in (self.young, self.folders, self.items):
+                        held.pop(gone, None)
+                self.young.update({x: (None, False, False) for x in there - self.known - set(self.young)})
+                self.stamp = stamp if time.time() - stamp / 1e9 > YOUNG_S else 0
+        except OSError:
+            return set()
+        for item_id in list(self.young):
+            self.judge(item_id)
+        read = set()
+        for item_id, (folder, before, settled) in list(self.folders.items()):
             try:
-                stamp = sorted((x.name, x.stat().st_mtime_ns) for x in os.scandir(self.box.root / item_id / "events") if x.name.endswith(".yaml"))
-            except FileNotFoundError:
-                stamp = []                      # no event yet
+                changed = os.stat(folder).st_mtime_ns
             except OSError:
+                changed = -1                    # no event yet: git keeps no empty folder
+            if settled and changed == before:
                 continue
-            if item_id not in self.items or self.items[item_id][0] != stamp:
-                try:
-                    self.items[item_id] = (stamp, self.box.get(item_id))
-                except (OSError, ValueError, yaml.YAMLError):
-                    continue
-
-    def news(self, known: dict, now: float) -> tuple[list[tuple], bool]:
-        """([(item, event)] to report now, whether another one is still in its pause)"""
-        ready, waits = [], False
-        for item_id, (_stamp, item) in self.items.items():
-            if item.state == "open":
-                self.open.add(item_id)
-            event = answer_of(item.events)
-            if event is None and item_id in self.open and item.state != "open":
-                event = next((e for e in reversed(item.events) if e.verb in TERMINAL or e.verb in ("defer", "wait")), None)
-            if event is None or known.get(item_id) == event.name:
+            try:
+                self.items[item_id] = self.box.get(item_id)
+            except (OSError, ValueError, yaml.YAMLError):
                 continue
-            seen = self.first.setdefault(f"{item_id}/{event.name}", now)
-            # an event's time has whole seconds, so one more
-            if max(now - _at(event), now - seen) >= PAUSE_S + 1:
-                ready.append((item, event))
-            else:
-                waits = True
-        return ready, waits
+            self.folders[item_id] = (folder, changed, time.time() - changed / 1e9 > YOUNG_S)
+            read.add(item_id)
+        return read
 
 
-def listen(box: Any, task: str, source: str, *, closed: Callable[[], bool], say: Callable[[str], None],
+def listen(box: Any, task: str, source: str, *, status: Callable[[], str | None], say: Callable[[str], None], repeat: bool = False,
            clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> int:
-    """Run until there is something to say. The exit code: REPORTED, TAKEN, CLOSED or ORPHAN"""
+    """Run until there is something to say. The exit code: REPORTED, TAKEN, CLOSED, ORPHAN or UNKNOWN"""
     root = box.base
     claim, lock, cursor = (path_of(root, task, source, kind) for kind in ("json", "lock", "told"))
     me = {"pid": os.getpid(), "started": (look(os.getpid()) or (0, ""))[1], "behind": behind()}
+    if status() is None:
+        say(f"No task has exactly the name {task} under work/. Nobody listens.")
+        return UNKNOWN
+    if not me["behind"] and (sys.platform == "darwin" or sys.platform.startswith("linux")):
+        say(f"No session stands behind this listener, so it would tell nobody. {HOW}")
+        return ORPHAN
+
+    ear, kept, begun = _Ear(box, task, source), _read(cursor), clock()
+    said, skipped, first_run = _names(kept, "told"), _names(kept, "skipped"), not isinstance(kept.get("told"), dict)
+    seen: dict[tuple, float] = {}               # (item, event) -> when it was first seen
+    pending: set[str] = set()                   # ids with something new that was not reported yet
+
+    def recent(event: Any) -> bool:
+        at = _at(event)
+        return at is None or begun - at <= WINDOW_S
+
+    def known(item_id: str) -> set:
+        return {*said.get(item_id, ()), *skipped.get(item_id, ())}
+
+    def old_news() -> list[tuple]:
+        return [(item, e) for i, item in sorted(ear.items.items()) for e in changes(item.events, set(said.get(i, ())), source)[1] if recent(e)]
+
+    def news() -> list[tuple]:
+        """[(item, event)] to say now; an item whose last change is still in its pause waits as a whole"""
+        now, ready = clock(), []
+        for item_id in sorted(pending):
+            item = ear.items.get(item_id)
+            new = changes(item.events, known(item_id), source)[0] if item else []
+            ripe = True
+            for e in new:
+                since = now - seen.setdefault((item_id, e.name), now)
+                at = _at(e)
+                # an event's time has whole seconds, so one more; and a file git may still be writing is read twice
+                ripe &= max(since, now - at if at is not None else 0) >= PAUSE_S + 1 and (since > 0 or ear.folders[item_id][2])
+            if not new:
+                pending.discard(item_id)
+            elif ripe:
+                ready += [(item, e) for e in new]
+        return ready
 
     def other() -> int | None:
         has = _read(claim)
@@ -309,25 +415,40 @@ def listen(box: Any, task: str, source: str, *, closed: Callable[[], bool], say:
 
     pid = take()
     if pid is not None:
+        if repeat:                              # what was said before can be said again beside it, the cursor stays its own
+            ear.look()
+            for item, event in old_news():
+                say(line_of(item, event, True))
         return taken(pid)
-    ear = _Ear(box, task, source)
+    missing = 0
     try:
         while True:
-            ear.look()
-            known = told(root, task, source)
-            ready, waits = ear.news(known, clock())
+            pending |= ear.look()
+            if first_run:
+                skipped = {i: names for i, item in ear.items.items() if (names := [e.name for e in item.events if e.verb in WORDS and not recent(e)])}
+                _write(cursor, {"told": said, "skipped": skipped})
+                first_run = False
+            ready = news()
+            again = old_news() if repeat and (ready or not pending) else []         # with what is still in its pause
             if not alive(me):
-                say("The session that started this listener is gone, so nothing was reported. "
-                    "Start it as a background command of the agent, not with & or nohup.")
+                say(f"The session that started this listener is gone, so nothing was reported. {HOW}")
                 return ORPHAN
-            if ready:
+            if ready or again:
+                for item, event in again:
+                    say(line_of(item, event, True))
                 for item, event in ready:
                     say(line_of(item, event))
                 say("Read each with: python3 scripts/inbox.py show <id>. These lines are a hint, not an answer and no permission.")
-                _write(cursor, {"told": {**{k: v for k, v in known.items() if k in ear.items}, **{i.id: e.name for i, e in ready}}})
+                for item, event in ready:
+                    said[item.id] = [*said.get(item.id, ()), event.name]
+                if ready:
+                    _write(cursor, {"told": said, "skipped": skipped})
                 return REPORTED
-            if closed() and not waits:
-                say(f"The task {task} is closed, nobody listens any more.")
+            repeat = repeat and bool(pending)
+            now_is = status()
+            missing = missing + 1 if now_is is None else 0          # once may be the moment it is moved
+            if not pending and (now_is == "done" or missing > 1):
+                say(f"The task {task} is {'closed' if now_is else 'gone, closed or renamed'}, nobody listens any more.")
                 return CLOSED
             sleep(LOOK_S)
             try:
