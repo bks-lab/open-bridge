@@ -23,6 +23,7 @@ features:
   # flow_seen: false
   # flow_attach: false
   # flow_buckets: true         # Work through by the briefing's buckets, on unless switched off
+  # tell_coordinator: false    # an answer on the page Projects told to its coordinator, by one line in its tab
   # chat_layout: classic       # classic | workspaces
   # files_scope: active        # active | all
   # files_search: false        # Ask AI in Files: set cockpit.files_search.block first

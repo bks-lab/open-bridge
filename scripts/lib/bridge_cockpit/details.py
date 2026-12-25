@@ -462,17 +462,22 @@ def _ended(events) -> str | None:
     return ended
 
 
-def _answer(events) -> dict | None:
-    """The event that answered the item: its last yes or end, {verb, by, via, at, text, again}, None once a reopen, a
-    defer or a failed run took it back. An action that ran is the yes before it. `again`: filed once more under its key
-    after that (inbox.py add keeps a dropped or approved item and leaves a `seen`)"""
+def _answer(events, names=()) -> dict | None:
+    """The event that answered the item: its last yes or end, {verb, by, via, at, text, again, event}, None once a reopen,
+    a defer or a failed run took it back. An action that ran is the yes before it. `again`: filed once more under its key
+    after that (inbox.py add keeps a dropped or approved item and leaves a `seen`). `event`: the name of its file (`names`, one per
+    event), of the first of them when the very same answer was given again"""
     found = None
-    for ev in events:
+    for n, ev in enumerate(events):
         verb = ev.get("verb") if isinstance(ev, dict) else None
         if verb == "executed" and found and found["verb"] == "approve":
             continue
         if verb == "approve" or verb in TERMINAL:
-            found = {"verb": verb, "by": _text(ev.get("by")), "via": _text(ev.get("via")), "at": _text(ev.get("at")), "text": _text(ev.get("text")), "again": False}
+            before = found
+            found = {"verb": verb, "by": _text(ev.get("by")), "via": _text(ev.get("via")), "at": _text(ev.get("at")), "text": _text(ev.get("text")), "again": False,
+                     "event": names[n] if n < len(names) else None}
+            if before and all(before[k] == found[k] for k in ("verb", "by", "via", "text")):
+                found["event"] = before["event"]
         elif verb in ("reopen", "defer", "failed"):
             found = None
         elif verb == "seen" and found:
@@ -545,7 +550,7 @@ def inbox_facts(root: Path, item_id: str) -> dict | None:
     except (OSError, yaml.YAMLError):
         item = None
     item = item if isinstance(item, dict) else {}
-    briefs, last, read = [], None, []
+    briefs, last, read, names = [], None, [], []
     if events_dir.is_dir() and _inside(events_dir, base):
         for path in files:
             try:
@@ -555,9 +560,10 @@ def inbox_facts(root: Path, item_id: str) -> dict | None:
             if isinstance(ev, dict):
                 last = ev.get("at") or last
                 read.append(ev)
+                names.append(path.name)
                 if ev.get("verb") == "describe":
                     briefs.append(ev.get("brief"))
-    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read))
+    facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read, names))
     with _FACTS_LOCK:
         if len(_FACTS) >= FACTS_CAP:
             _FACTS.clear()

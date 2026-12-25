@@ -35,6 +35,7 @@ RECAP = re.compile(r"^※")
 HINT = re.compile(r"/clear to save|/restart to apply|update installed|turn off recaps|\?\s+for shortcuts", re.IGNORECASE)
 RIGHT_ALIGNED = 24  # leading spaces of a line Claude Code puts at the right edge
 WORD = re.compile(r"\w")
+WORKS = re.compile(r"esc to interrupt|to edit queued messages", re.IGNORECASE)     # a tab at work, or with words in its queue
 
 
 def _clean(line: str) -> str:
@@ -75,6 +76,23 @@ def _prompt_box(raw: list[str], clean: list[str], after: int) -> int | None:
         if boxed or under_rule:
             return i
     return None
+
+
+def prompt_of(text: str) -> str | None:
+    """What the input box at the bottom of a screen holds: `empty`, `typed` (words, a draft over several lines, or the
+    grey suggestion Claude Code shows there, which plain text cannot tell from words), or None when it is not certain that
+    this is an agent waiting at its input box: a dialog, a tab at work, a box without its closing rule, another program.
+    Stricter than draft_of: a line is written into the tab only on `empty` (answers.py)"""
+    raw = text.splitlines()
+    clean = [_clean(line) for line in raw]
+    words = max((i for i, line in enumerate(clean) if line.startswith("⏺")), default=-1)
+    box = _prompt_box(raw, clean, words)
+    end = next((i for i in range(box + 1, len(raw)) if RULE.match(raw[i])), None) if box is not None else None
+    if end is None or any(OPTION.match(line) or PROMPT.match(line) for line in clean[end + 1:]):
+        return None
+    if any(WORKS.search(line) for line in clean[max(0, box - 6):]):
+        return None
+    return "typed" if PROMPT.match(clean[box]).group(1) or any(clean[box + 1:end]) else "empty"
 
 
 def _chrome(raw: str, clean: str) -> bool:

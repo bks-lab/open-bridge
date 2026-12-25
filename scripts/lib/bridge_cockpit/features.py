@@ -71,6 +71,9 @@ CATALOG: tuple[Feature, ...] = (
     Feature("flow_buckets", "work", "switch", requires="flow", path=("flow", "buckets", "enabled"), on=True),
     Feature("describe", "work", "choice", ("off", "missing", "stale"), ai=True, path=("describe", "auto")),
     Feature("triage_daily", "work", "switch", ai=True, path=("triage_daily",)),
+    # an answer on the page Projects told to its coordinator by one line in its tab (answers.py): it writes into a
+    # terminal by itself, so the preset `full` leaves it as it is
+    Feature("tell_coordinator", "work", "switch", path=("tell_coordinator",)),
     Feature("chat_layout", "chat", "choice", ("classic", "workspaces"), path=("chat_layout",)),
     Feature("files_scope", "files", "choice", ("active", "all"), path=("files_scope",)),
     Feature("files_search", "files", "switch", ai=True, path=("files_search", "enabled")),
@@ -86,7 +89,7 @@ CONFIG_FEATURES = tuple(f for f in CATALOG if f.store is None)
 FLOW_ONLY = {True: {"work_view": "flow", "work_views": ["files", "flow"]},
              False: {"work_views": list(WORK_VIEWS)}}
 # a served cockpit (serve --served) never sorts by itself (server.served_config): the switch is no switch there
-SERVED_OFF = frozenset({"triage_daily"})
+SERVED_OFF = frozenset({"triage_daily", "tell_coordinator"})
 FLOW_ONLY_NEEDS = "needs flow (Work through) on"
 
 
@@ -204,7 +207,7 @@ def builtin_presets() -> dict[str, dict]:
     (it should first get block words) and flow_only (it hides views), which full leaves as they are"""
     full_choices = {"describe": "stale", "chat_layout": "workspaces", "files_scope": "all"}
     return {"basic": {**{f.id: f.default for f in CATALOG}, "work_tab": False},
-            "full": {f.id: full_choices.get(f.id, True) for f in CATALOG if f.id not in ("files_search", "flow_only")}}
+            "full": {f.id: full_choices.get(f.id, True) for f in CATALOG if f.id not in ("files_search", "flow_only", "tell_coordinator")}}
 
 
 def load_presets(root: Path | str) -> tuple[list[dict], list[str]]:

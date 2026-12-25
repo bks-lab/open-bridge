@@ -44,6 +44,7 @@ properties:
       flow_buckets: {type: boolean}
       describe: {enum: ['off', missing, stale]}
       triage_daily: {type: boolean}
+      tell_coordinator: {type: boolean}
       chat_layout: {enum: [classic, workspaces]}
       files_scope: {enum: [active, all]}
       files_search: {type: boolean}

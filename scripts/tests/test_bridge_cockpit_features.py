@@ -57,6 +57,7 @@ TABLE = {
     "flow_buckets": ("work", "switch", (), "flow", False, None, None),
     "describe": ("work", "choice", ("off", "missing", "stale"), None, True, None, None),
     "triage_daily": ("work", "switch", (), None, True, None, None),
+    "tell_coordinator": ("work", "switch", (), None, False, None, None),
     "chat_layout": ("chat", "choice", ("classic", "workspaces"), None, False, None, None),
     "files_scope": ("files", "choice", ("active", "all"), None, False, None, None),
     "files_search": ("files", "switch", (), None, True, None, None),
@@ -85,6 +86,7 @@ READ = {
     "flow_buckets": lambda c: c.flow["buckets"]["enabled"],
     "describe": lambda c: c.describe["auto"],
     "triage_daily": lambda c: c.triage_daily,
+    "tell_coordinator": lambda c: c.tell_coordinator,
     "chat_layout": lambda c: c.chat_layout,
     "files_scope": lambda c: c.files_scope,
     "files_search": lambda c: c.files_search["enabled"],
@@ -347,8 +349,8 @@ def test_a_served_cockpit_never_sorts_by_itself(world):
     world.app.cfg = dataclasses.replace(world.app.cfg, served=True)
     f = world.app.features
     items = {i["id"]: i for i in f.state()["items"]}
-    assert items["triage_daily"]["available"] is False
-    assert all(i["available"] for k, i in items.items() if k != "triage_daily")
+    assert items["triage_daily"]["available"] is False and items["tell_coordinator"]["available"] is False
+    assert all(i["available"] for k, i in items.items() if k not in ("triage_daily", "tell_coordinator"))
     world.app.on_restart = lambda: None
     res = world.act("features_save", settings={"triage_daily": True})
     assert res["restart"] == "none" and read_file(world.state / "features.json") in (None, {})
@@ -367,9 +369,9 @@ def test_the_built_in_basic_puts_every_feature_at_its_default_and_leaves_the_wor
         assert basic[fid] == ((fid in SWITCHES_ON - {"work_tab"}) if kind == "switch" else values[0]), fid
 
 
-def test_the_built_in_full_leaves_files_search_and_flow_only_alone():
+def test_the_built_in_full_leaves_files_search_flow_only_and_tell_coordinator_alone():
     full = ft.builtin_presets()["full"]
-    assert set(full) == set(TABLE) - {"files_search", "flow_only"}
+    assert set(full) == set(TABLE) - {"files_search", "flow_only", "tell_coordinator"}
     assert full["describe"] == "stale" and full["chat_layout"] == "workspaces" and full["files_scope"] == "all"
     assert all(full[fid] is True for fid, row in TABLE.items() if row[1] == "switch" and fid in full)
 
