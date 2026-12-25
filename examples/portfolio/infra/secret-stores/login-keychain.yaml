@@ -1,0 +1,18 @@
+name: login-keychain
+scope: user
+backend: keychain
+summary: "The login keychain of Sam's laptop"
+addresses: ["*"]
+location:
+  keychain_path: ""
+unlock:
+  method: session
+reachable_from:
+  machines: [sam-laptop]
+  contexts: [interactive, launchd-gui]
+holds:
+  - kind: personal-token
+    naming: "<provider>-<tenant>-<role>"
+recovery:
+  backed_up: false
+  offsite: false
