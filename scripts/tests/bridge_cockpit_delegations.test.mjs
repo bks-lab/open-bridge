@@ -463,6 +463,80 @@ test('nothing on the page belongs to what is built later', () => {
   for (const w of ['New project', 'Ask the coordinator']) assert.ok(!el.text().includes(w), w)
 })
 
+const delivery = over => ({ id: ask().id, task: 'export', part: 'api', how: 'approve', summary: 'Merge the export?', tab: null, at_ms: NOW, state: 'waiting', why: 'soon', restart: false, ...over })
+const answeredWith = async (list, c = recorder()) => {
+  const told = { value: list }
+  const cc = new Proxy({}, { get: (_, name) => (name === 'projectAnswer' ? async () => ({ ok: true, undo: [{ verb: 'inbox_reopen' }], did: 'approve', note: '' }) : c[name]) })
+  const draw = questions => html`<${DelegationsPage} s=${state({ questions, tells: true, deliveries: questions.length ? [] : told.value })} c=${cc} />`
+  const el = mount(draw([ask()]))
+  el.$('.dlg-ask').button(en.yes).click()
+  await waitFor(() => el.$('.dlg-ask').button(en.undo))
+  redraw(el, draw([]))
+  await settle()
+  return { el, box: () => el.$('.dlg-ask'), show: async x => { told.value = x; redraw(el, draw([])); await settle() } }
+}
+
+test('the answered question says what its coordinator heard, step by step', async () => {
+  const x = await answeredWith([delivery()])
+  assert.ok(x.box().text().includes(en.tell.why.soon) && x.box().button(en.undo))
+  await x.show([delivery({ why: 'busy' })])
+  assert.ok(x.box().text().includes(en.tell.why.busy))
+  await x.show([delivery({ state: 'delivered', why: null, tab: 'export tab' })])
+  assert.ok(x.box().text().includes('The coordinator was told in its tab export tab.'), x.box().text())
+  await x.show([delivery({ state: 'unclear', why: null })])
+  assert.ok(x.box().text().includes(en.tell.unclear))
+  assert.ok(!x.box().button(en.tell.start))
+})
+
+test('every reason the server gives has its words, in both languages', () => {
+  const code = fs.readFileSync(path.join(WEB, '..', 'lib', 'bridge_cockpit', 'answers.py'), 'utf8')
+  for (const why of ['soon', 'busy', 'dialog', 'typed', 'unsure', 'starting', 'absent', 'several', 'no_tab', 'cannot', 'elsewhere']) {
+    assert.ok(code.includes(`"${why}"`), why)
+    for (const lang of ['en', 'de']) assert.ok(text.TABLES[lang].delegations.tell.why[why], `${lang} ${why}`)
+  }
+  for (const lang of ['en', 'de']) for (const does of ['told', 'told_none']) assert.ok(text.TABLES[lang].delegations.does[does])
+})
+
+test('without a coordinator the project offers to start one, and only a click does, once', async () => {
+  const calls = []
+  let finish
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? slug => { calls.push(slug); return new Promise(r => { finish = r }) } : () => {}) })
+  const el = page(state({ tells: true, deliveries: [delivery({ why: 'absent', restart: true })] }), c)
+  const row = () => el.$('.dlg-tells')
+  assert.ok(row().text().includes('Merge the export?') && row().text().includes(en.tell.why.absent))
+  assert.deepEqual(calls, [])
+  const button = row().button(en.tell.start)
+  button.click()
+  button.click()
+  await settle()
+  assert.deepEqual(calls, ['export'])
+  finish(true)
+  await settle()
+  assert.ok(!page(state({ tells: true, deliveries: [delivery({ why: 'busy' })] })).$('.dlg-tells').button(en.tell.start))
+})
+
+test('the start goes to the server and the page is read again', async () => {
+  const sent = []
+  const acts = delegationsActions({ set: () => {}, setUi: () => {}, save: () => {}, undo: () => {}, problem: String,
+    act: async (verb, args) => { sent.push([verb, args]); return { ok: true } }, read: async q => { sent.push(['read', q]); return { ok: true, data: data() } } })
+  assert.equal(await acts.projectCoordinator('export'), true)
+  assert.deepEqual(sent, [['coordinator_start', { slug: 'export' }], ['read', { fresh: true }]])
+})
+
+test('a question whose first answer the coordinator heard says so when it asks again', () => {
+  assert.ok(page(state({ tells: true, questions: [ask({ told: 'delivered' })] })).$('.dlg-ask').text().includes(en.tell.before.delivered))
+  assert.ok(page(state({ tells: true, questions: [ask({ told: 'unclear' })] })).$('.dlg-ask').text().includes(en.tell.before.unclear))
+  assert.ok(!page(state({ tells: true, questions: [ask({ told: null })] })).$('.dlg-runs'))
+})
+
+test('switched off the line under the buttons is the old one, and one sentence names the switch', () => {
+  const off = page(state({ tells: false, deliveries: [], questions: [ask({ yes: { do: 'approve', why: 'works' } })] }))
+  assert.equal(off.$('.dlg-does').text(), en.does.works)
+  assert.ok(off.$('.dlg-notes').text().includes(en.tell.off))
+  assert.equal(page(state({ tells: true, deliveries: [], questions: [ask()] })).$('.dlg-notes'), null)
+  assert.equal(page(state({ tells: false, deliveries: [] })).$('.dlg-notes'), null)
+})
+
 test('both languages have the same words', () => {
   const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`])).sort()
   assert.deepEqual(keys(text.TABLES.en.delegations), keys(text.TABLES.de.delegations))

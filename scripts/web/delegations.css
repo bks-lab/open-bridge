@@ -20,6 +20,8 @@
 .dlg-ask .dlg-runs { margin-top: 10px; max-width: 72ch; }
 .dlg-does code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--surface-muted); border-radius: var(--radius-sm); color: var(--on-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlg-result { align-items: center; }
+.dlg-ask .dlg-told { margin-top: 10px; max-width: 80ch; overflow-wrap: anywhere; }
+.dlg-told .btn, .dlg-tells .btn { margin-top: 4px; }
 .dlg-result p { flex: 0 1 auto; min-width: min(240px, 100%); overflow-wrap: anywhere; }
 .dlg .dlg-kept { margin-top: 8px; }
 .dlg-kept span { display: block; color: var(--on-surface); overflow-wrap: anywhere; }
@@ -64,6 +66,7 @@
 .dlg-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .dlg-lines path { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
 .dlg-lines path.is-near { stroke: var(--secondary); stroke-width: 2.5; }
+.dlg ul.dlg-tells { list-style: none; display: grid; gap: 6px; margin: 12px 0 0; padding: 0; font-size: 13px; max-width: 80ch; overflow-wrap: anywhere; }
 .dlg ul.dlg-now { list-style: none; display: flex; flex-direction: column; gap: 3px; margin: 12px 0 0; padding: 0; font-size: 13px; }
 .dlg p.dlg-now { margin-top: 12px; }
 .dlg-now li { display: flex; align-items: baseline; gap: 8px; }

@@ -468,6 +468,7 @@ const FEATURE_CATALOG = [
   ['flow_checkin', 'work', 'switch', null, 'flow', true], ['flow_prio_haiku', 'work', 'switch', null, 'flow', true],
   ['flow_seen', 'work', 'switch', null, 'flow'], ['flow_attach', 'work', 'switch', null, 'flow'], ['flow_buckets', 'work', 'switch', null, 'flow'],
   ['describe', 'work', 'choice', ['off', 'missing', 'stale'], null, true], ['triage_daily', 'work', 'switch', null, null, true],
+  ['tell_coordinator', 'work', 'switch'],
   ['chat_layout', 'chat', 'choice', ['classic', 'workspaces']], ['files_scope', 'files', 'choice', ['active', 'all']],
   ['files_search', 'files', 'switch', null, null, true],
   ['launch_model', 'helpers', 'switch', null, null, true, 'launch', 'launch'], ['ticker', 'helpers', 'switch', null, null, false, 'ticker', 'ticker'],
@@ -475,11 +476,11 @@ const FEATURE_CATALOG = [
 ].map(([id, group, kind, values = null, requires = null, ai = false, store = null, area = null]) => ({ id, group, kind, ...(values ? { values } : {}), requires, ai, store, area }))
 
 /** The built-in presets as the server makes them: basic every feature at its default, full every switch on and each
- *  choice at its last value, but Ask AI in Files and Only Work through left as they are */
+ *  choice at its last value, but Ask AI in Files, Only Work through and Tell the coordinator left as they are */
 const FEATURE_BUILTINS = {
   // a switch is off but the one a fresh cockpit has on (features.py Feature.on)
   basic: Object.fromEntries(FEATURE_CATALOG.map(x => [x.id, x.kind === 'choice' ? x.values[0] : x.id === 'flow_buckets'])),
-  full: Object.fromEntries(FEATURE_CATALOG.filter(x => !['files_search', 'flow_only'].includes(x.id)).map(x => [x.id, x.kind === 'choice' ? x.values.at(-1) : true])),
+  full: Object.fromEntries(FEATURE_CATALOG.filter(x => !['files_search', 'flow_only', 'tell_coordinator'].includes(x.id)).map(x => [x.id, x.kind === 'choice' ? x.values.at(-1) : true])),
 }
 // one preset from a file of workflow/cockpit-presets/, as an org overlay would ship it
 const FEATURE_TEAM = { id: 'team', builtin: false, title: 'Team', description: 'Work through with themes and read marks, the chat by workspaces', scope: 'org',
@@ -489,7 +490,7 @@ const FEATURE_TEAM = { id: 'team', builtin: false, title: 'Team', description: '
 function featureConfig(opts, seenOn) {
   const flow = opts.flow !== false
   return { flow, flow_only: false, flow_themes: flow, flow_summary: flow, flow_instruct: flow, flow_checkin: false, flow_prio_haiku: true,
-    flow_seen: !!seenOn, flow_attach: flow, flow_buckets: false, describe: 'missing', triage_daily: false, chat_layout: opts.chat === 'workspaces' ? 'workspaces' : 'classic',
+    flow_seen: !!seenOn, flow_attach: flow, flow_buckets: false, describe: 'missing', triage_daily: false, tell_coordinator: true, chat_layout: opts.chat === 'workspaces' ? 'workspaces' : 'classic',
     files_scope: opts.filesScope === 'all' ? 'all' : 'active', files_search: true, launch_model: !!LAUNCH_CONFIG.enabled, ticker: !!TICKER_CONFIG.enabled,
     session_guide: true, voice: false }
 }
@@ -501,7 +502,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 function featuresState(config, values, served = false) {
   // a served cockpit never sorts by itself (features.py SERVED_OFF): the daily sort is no switch there
   const items = FEATURE_CATALOG.map(x => ({ ...x, value: values[x.id], config: config[x.id], overridden: !same(values[x.id], config[x.id]),
-    available: !(served && x.id === 'triage_daily') }))
+    available: !(served && ['triage_daily', 'tell_coordinator'].includes(x.id)) }))
   const presets = [...Object.entries(FEATURE_BUILTINS).map(([id, features]) => ({ id, builtin: true, title: null, description: null, scope: null, features })), FEATURE_TEAM]
     .map(p => ({ ...p, matches: Object.entries(p.features).every(([k, v]) => same(values[k], v)) }))
   const pending = items.some(x => !x.store && x.overridden)
@@ -1696,9 +1697,10 @@ const DEMO_PARTS = { 'demo-task': { problem: null, done: 1, total: 5, can_start:
   { id: 'chapters', what: 'The first two chapters, step by step', state: 'open', needs: ['outline', 'screenshots'] },
   { id: 'film', what: 'A short film of the setup', state: 'dropped' }] } }
 // the page "Projects" (GET /api/delegations), as delegations.py puts it together: the guide above, whose report waits for
-// the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before
+// the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before;
+// `told`: whether its coordinator was told of it already (answers.py)
 const DEMO_QUESTION = 'inbox:20261009-0900-review-demo-a1b2'
-function demoDelegations(now, answered = null) {
+function demoDelegations(now, answered = null, told = false) {
   const agent = (id, description, min) => ({ id, type: 'general-purpose', description, since_ms: now - min * MIN, background: true })
   const project = (over, list, agentsOf = {}, live = {}) => {
     const by = new Map(list.map(p => [p.id, p]))
@@ -1726,9 +1728,11 @@ function demoDelegations(now, answered = null) {
     { format: { github: 'merged' }, notice: { github: 'open', ci: 'failing', shown: 'stuck' } })]
   const loose = [{ id: '9f2c6a17', name: 'demo-bridge-notes', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0,
     agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }]
-  return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
+  return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false }, tells: true,
+    deliveries: answered ? [{ id: DEMO_QUESTION.slice(6), task: 'demo-task', part: 'report', how: answered === 'yes' ? 'approve' : 'drop', summary: 'Review the demo report', tab: told ? 'demo-task research' : null,
+      at_ms: now, state: told ? 'delivered' : 'waiting', why: told ? null : 'soon', restart: false }] : [],
     questions: answered ? [] : [{ key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
-      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'works' } }] }
+      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'told' }, told: told ? 'delivered' : null }] }
 }
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],
@@ -2353,6 +2357,7 @@ export function createMockTransport(opts = {}) {
   let state = buildState(now(), opts)
   let handlers = {}
   let bridgeRounds = opts.empty ? [] : bridgesRounds(now())
+  let projectTold = false        // whether the coordinator heard of it, a moment later
   let projectAnswer = null       // what the person said to the question of the page "Projects"
   const bridgeUnread = () => bridgeRounds.flatMap(r => r.recipients).filter(p => !p.read_at && BRIDGE_UNREAD.includes(p.status)).length
   const bridgesTell = () => {
@@ -2866,8 +2871,8 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
-        const none = { cards: [], questions: [], loose: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
-        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer)), rev: state.delegations.rev })
+        const none = { cards: [], questions: [], loose: [], running: 0, tells: true, deliveries: [], sources: { sessions: true, inbox: true, asking: false } }
+        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
       if (url.pathname === '/api/rounds') return ok({ ok: true, rounds: bridgeRounds, unread: bridgeUnread(), next_due_at: null, unreadable: [], more: 0,
@@ -3022,6 +3027,13 @@ export function createMockTransport(opts = {}) {
           reload: 'none', jump: null, relay: null, confirm: null }
         if (keys.includes(DEMO_QUESTION) && ['do_it', 'settle', 'done', 'drop'].includes(verb)) {
           projectAnswer = args.yes ? 'yes' : 'no'
+          projectTold = false
+          wait(() => {
+            if (!projectAnswer || projectTold) return
+            projectTold = true
+            state.delegations = { ...state.delegations, rev: state.delegations.rev + 1 }
+            emit('delegations', state.delegations)
+          }, 6000)
           if (args.yes) Object.assign(result, { yes_did: 'approve', undo: [{ title: DEMO_QUESTION, kind: 'inbox', undo: { verb: 'inbox_reopen', args: { id: DEMO_QUESTION.slice(6) } } }] })
           state.delegations = { ...state.delegations, waiting: 0, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)

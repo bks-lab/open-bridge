@@ -249,14 +249,14 @@ test('mock: ?served=1 shows a served cockpit, where the daily sort is not availa
   const plain = mock.buildState(NOW).features.items
   assert.ok(plain.every(x => x.available === true))
   const served = mock.buildState(NOW, { served: true }).features.items
-  assert.deepEqual(served.filter(x => x.available === false).map(x => x.id), ['triage_daily'])
+  assert.deepEqual(served.filter(x => x.available === false).map(x => x.id), ['triage_daily', 'tell_coordinator'])
 })
 
 test('mock: the demo carries the whole catalogue, two built-in presets and one from a file, nothing changed', () => {
   const f = mock.buildState(NOW).features
   const ids = f.items.map(x => x.id)
   for (const id of ['work_tab', 'flow', 'flow_only', 'flow_themes', 'flow_summary', 'flow_instruct', 'flow_checkin', 'flow_prio_haiku', 'flow_seen', 'flow_attach',
-    'describe', 'triage_daily', 'chat_layout', 'files_scope', 'files_search', 'launch_model', 'ticker', 'session_guide', 'voice']) assert.ok(ids.includes(id), id)
+    'describe', 'triage_daily', 'tell_coordinator', 'chat_layout', 'files_scope', 'files_search', 'launch_model', 'ticker', 'session_guide', 'voice']) assert.ok(ids.includes(id), id)
   assert.equal(f.overridden, 0)
   assert.deepEqual(f.presets.filter(p => p.builtin).map(p => p.id), ['basic', 'full'])
   assert.ok(f.presets.some(p => !p.builtin && p.title))
