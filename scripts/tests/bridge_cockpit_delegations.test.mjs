@@ -463,6 +463,51 @@ test('nothing on the page belongs to what is built later', () => {
   for (const w of ['New project', 'Ask the coordinator']) assert.ok(!el.text().includes(w), w)
 })
 
+test('with a listener the line under Yes says that the coordinator is told, and no more', () => {
+  assert.equal(page(state({ questions: [ask({ yes: { do: 'approve', why: 'listens' } })] })).$('.dlg-does').text(), 'Yes approves it. The coordinator is told.')
+  assert.equal(page(state({ questions: [ask({ yes: { do: 'approve', why: 'works' } })] })).$('.dlg-does').text(), en.does.works)
+})
+
+test('after the answer it waits for the coordinator until the listener reported it', async () => {
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectAnswer' ? async () => ({ ok: true, undo: [{ verb: 'inbox_reopen' }], did: 'approve', note: '' }) : () => {}) })
+  const draw = over => html`<${DelegationsPage} s=${state(over)} c=${c} />`
+  const el = mount(draw({ questions: [ask()] }))
+  el.$('.dlg-ask').button(en.yes).click()
+  await waitFor(() => el.$('.dlg-ask').button(en.undo))
+  const said = async answers => { redraw(el, draw({ questions: [], answers })); await settle(); return el.$('.dlg-told')?.text() ?? null }
+  assert.equal(await said([]), null)
+  assert.equal(await said(undefined), null)
+  assert.equal(await said([{ id: ask().id, card: 'tasks/export', told: false }]), en.waits)
+  assert.equal(await said([{ id: ask().id, card: 'tasks/export', told: true }]), en.told)
+  assert.ok(el.$('.dlg-ask').button(en.undo))
+})
+
+test('where nobody is there a click starts the coordinator, once', async () => {
+  const calls = []
+  let finish
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? slug => { calls.push(slug); return new Promise(r => { finish = r }) } : () => {}) })
+  const mine = { card: 'tasks/export', mine: true }
+  const el = page(state({ cards: [card({ start: true })], questions: [ask(mine)] }), c)
+  assert.ok(el.$('.dlg-card').button(en.startCoordinator) && el.$('.dlg-ask').text().includes(en.noCoordinator))
+  assert.deepEqual(calls, [])
+  const button = el.$('.dlg-ask').button(en.startCoordinator)
+  button.click()
+  button.click()
+  await settle()
+  assert.deepEqual(calls, ['export'])
+  finish(true)
+  assert.equal(page(state({ questions: [ask(mine)] })).$('.dlg-start'), null)
+  assert.equal(page(state({ cards: [card({ start: true })], questions: [ask({ card: 'tasks/export', mine: false })] })).$('.dlg-ask').button(en.startCoordinator), null)
+})
+
+test('the start goes to the server and the page is read again', async () => {
+  const sent = []
+  const acts = delegationsActions({ set: () => {}, setUi: () => {}, save: () => {}, undo: () => {}, problem: String,
+    act: async (verb, args) => { sent.push([verb, args]); return { ok: true } }, read: async q => { sent.push(['read', q]); return { ok: true, data: data() } } })
+  assert.equal(await acts.projectCoordinator('export'), true)
+  assert.deepEqual(sent, [['coordinator_start', { slug: 'export' }], ['read', { fresh: true }]])
+})
+
 test('both languages have the same words', () => {
   const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`])).sort()
   assert.deepEqual(keys(text.TABLES.en.delegations), keys(text.TABLES.de.delegations))

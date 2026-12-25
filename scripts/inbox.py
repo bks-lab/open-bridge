@@ -20,6 +20,7 @@ things as open that had been solved hours earlier, because the sentence saying
     python3 scripts/inbox.py run             # execute what a person released
     python3 scripts/inbox.py render          # regenerate work/inbox.md (a view)
     python3 scripts/inbox.py reopen <id> [--note TEXT]   # undo a close, drop or reject
+    python3 scripts/inbox.py listen --task <slug>        # runs until a question of this task was answered
     python3 scripts/inbox.py probe --json '{"gh_issue": "org/repo#12", "state": "closed"}'   # one probe, read only
 
 LAYOUT. ``work/inbox/<id>/item.yaml`` is written once and never changed.
@@ -87,7 +88,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from lib.bridge_cockpit.card_fields import validate_brief  # noqa: E402  (the one shape of a brief)
 from lib.inbox_verbs import ARTS, TERMINAL, art_of_kind, verdict_only  # noqa: E402  (shared with the cockpit and the briefing)
-from lib import bridge_language as bl  # noqa: E402
+from lib import bridge_language as bl, inbox_listen  # noqa: E402
 
 SCHEMA_VERSION = 1
 
@@ -1320,6 +1321,10 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--days", type=int, default=30)
     st.add_argument("--json", action="store_true")
     sub.add_parser("check", help="close every item whose closes_when holds, open every one whose waits_for holds")
+    li = sub.add_parser("listen", help="run until a question of a task is answered, say which, end (exit 0); 3: one listens already, "
+                                       "4: the task is closed, 5: the session behind it is gone")
+    li.add_argument("--task", required=True)
+    li.add_argument("--from", dest="source", default="claude/delegate", help="who filed the questions (default claude/delegate)")
     pb = sub.add_parser("probe", help="answer one probe, read only (never a command probe): {\"result\": true|false|null}")
     pb.add_argument("--json", required=True, dest="spec_json", help='e.g. {"gh_pr": "org/repo#70", "state": "merged"}')
     rn = sub.add_parser("run", help="execute released actions (free, yes, or yes-once-condition)")
@@ -1583,6 +1588,11 @@ def main(argv=None) -> int:
                 print(f"closed {item_id}")
             for item_id in box.last_ready:
                 print(f"ready {item_id}")
+        elif args.cmd == "listen":
+            if not inbox_listen.SLUG_RE.match(args.task) or _status_of_task(args.task, args.root) is None:
+                raise ValueError(f"no task {args.task!r} under work/")
+            return inbox_listen.listen(box, args.task, args.source, closed=lambda: _status_of_task(args.task, args.root) == "done",
+                                       say=lambda line: print(line, flush=True))
         elif args.cmd == "run":
             report = box.run_report(dry_run=args.dry_run)
             if report["skipped"]:

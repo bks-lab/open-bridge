@@ -3898,6 +3898,7 @@ From top to bottom:
   | The item | Yes |
   |---|---|
   | has an action of its own | runs it on the next pass; the command is shown |
+  | has none, and the coordinator that asked listens | approves it, and the coordinator is told. No agent starts |
   | has none, and nobody works on the task | approves it and starts an agent on it |
   | has none, and a session or tab works on the task | only approves it. The coordinator is not told yet, say it in its tab |
   | has none, and no terminal could start an agent | only approves it |
@@ -3947,6 +3948,16 @@ a part when its key says so (`delegate:<task>:<part>:...`).
 since that answer is asked past it. The next ones follow a minute later at the earliest, while the page is on screen. A
 merged one is not asked again, and three calls in a row without an answer end the round. Until then a pull request reads
 "state unknown". An inbox that did not answer is asked again after a minute.
+
+**The coordinator hears of your answer** when it listens: it runs `inbox.py listen` in the background, whose end wakes
+it ([inbox.md](inbox.md#cli), skill `delegate`). The cockpit writes into no terminal for it. It reads the two files of
+that command in `.bridge/listeners/` and nothing else: with a sign of life a Yes says "The coordinator is told", and
+after an answer the page says "Your answer waits for the coordinator" until the command reported this very answer, then
+"The coordinator has been told". It reports ten seconds after the answer, so **Undo** within them stays unheard.
+
+Where a coordinator's question is open or its answer unheard, and nobody listens, works on the task or is on its way,
+the page offers **Start the coordinator** (`workplace.py launch --mode delegate`). Only a click starts one, and a
+double click starts one. What a Yes does is the same with the button there as without it.
 
 The people of a served cockpit (`served.access`) get neither the page nor its data.
 

@@ -94,6 +94,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "do_it": {"keys": ("keys", True), "target": ("target", False), "model": ("launch_model", False), "effort": ("launch_effort", False),
               "note": ("text", False), "by": ("by", False), "yes": ("bool", False), "said": ("yes_plan", False),
               "saw": ("command_mark", False)},
+    # the coordinator of a task started again (workplace.py launch --mode delegate), only while nobody is there
+    "coordinator_start": {"slug": ("slug", True)},
     "advise": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "start_agent": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "collect_context": {"key": ("key", True), "model": ("launch_model", False), "effort": ("launch_effort", False),
@@ -356,7 +358,7 @@ LOCAL_VERBS = frozenset({"person_settings", "ask_engine", "pin", "hide", "home_t
 LAYOUT_VERBS = frozenset({"snapshot"})
 # saving the layout is cmux's own feature; steering a tab goes through the terminal driver and needs its verb
 CMUX_VERBS = frozenset({"snapshot", "snapshot_list"})
-NEEDS_CAP = {"tab_yes": "key", "tab_accept": "key", "tab_no": "key", "tab_option": "key", "tab_keys": "keys", "tab_jump": "focus", "tab_close": "close", "tab_done": "close",
+NEEDS_CAP = {"coordinator_start": "launch", "tab_yes": "key", "tab_accept": "key", "tab_no": "key", "tab_option": "key", "tab_keys": "keys", "tab_jump": "focus", "tab_close": "close", "tab_done": "close",
              "tab_rename": "rename", "workspace_rename": "rename_workspace", "tab_move": "move_tab", "tab_new": "new_tab",
              "workspace_new": "new_workspace", "workspace_close": "close_workspace"}
 

@@ -1696,9 +1696,10 @@ const DEMO_PARTS = { 'demo-task': { problem: null, done: 1, total: 5, can_start:
   { id: 'chapters', what: 'The first two chapters, step by step', state: 'open', needs: ['outline', 'screenshots'] },
   { id: 'film', what: 'A short film of the setup', state: 'dropped' }] } }
 // the page "Projects" (GET /api/delegations), as delegations.py puts it together: the guide above, whose report waits for
-// the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before
+// the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before;
+// `told`: whether its coordinator was told of it already (inbox.py listen)
 const DEMO_QUESTION = 'inbox:20261009-0900-review-demo-a1b2'
-function demoDelegations(now, answered = null) {
+function demoDelegations(now, answered = null, told = false) {
   const agent = (id, description, min) => ({ id, type: 'general-purpose', description, since_ms: now - min * MIN, background: true })
   const project = (over, list, agentsOf = {}, live = {}) => {
     const by = new Map(list.map(p => [p.id, p]))
@@ -1727,8 +1728,9 @@ function demoDelegations(now, answered = null) {
   const loose = [{ id: '9f2c6a17', name: 'demo-bridge-notes', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0,
     agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }]
   return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
-    questions: answered ? [] : [{ key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
-      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'works' } }] }
+    answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
+    questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
+      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'listens' } }] }
 }
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],
@@ -2353,6 +2355,7 @@ export function createMockTransport(opts = {}) {
   let state = buildState(now(), opts)
   let handlers = {}
   let bridgeRounds = opts.empty ? [] : bridgesRounds(now())
+  let projectTold = false        // and whether its coordinator heard of it, a moment later
   let projectAnswer = null       // what the person said to the question of the page "Projects"
   const bridgeUnread = () => bridgeRounds.flatMap(r => r.recipients).filter(p => !p.read_at && BRIDGE_UNREAD.includes(p.status)).length
   const bridgesTell = () => {
@@ -2866,8 +2869,8 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
-        const none = { cards: [], questions: [], loose: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
-        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer)), rev: state.delegations.rev })
+        const none = { cards: [], questions: [], answers: [], loose: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
+        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
       if (url.pathname === '/api/rounds') return ok({ ok: true, rounds: bridgeRounds, unread: bridgeUnread(), next_due_at: null, unreadable: [], more: 0,
@@ -3022,6 +3025,12 @@ export function createMockTransport(opts = {}) {
           reload: 'none', jump: null, relay: null, confirm: null }
         if (keys.includes(DEMO_QUESTION) && ['do_it', 'settle', 'done', 'drop'].includes(verb)) {
           projectAnswer = args.yes ? 'yes' : 'no'
+          projectTold = false
+          wait(() => {
+            projectTold = !!projectAnswer
+            state.delegations = { ...state.delegations, rev: state.delegations.rev + 1 }
+            emit('delegations', state.delegations)
+          }, 12000)
           if (args.yes) Object.assign(result, { yes_did: 'approve', undo: [{ title: DEMO_QUESTION, kind: 'inbox', undo: { verb: 'inbox_reopen', args: { id: DEMO_QUESTION.slice(6) } } }] })
           state.delegations = { ...state.delegations, waiting: 0, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)

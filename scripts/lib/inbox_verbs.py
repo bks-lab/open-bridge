@@ -28,6 +28,16 @@ def art_of_kind(kind) -> str:
     return ART_OF_KIND.get(str(kind or ""), "ask")
 
 
+#: the channels of a button on the person's phone: the event names the person and the channel (`by: ada`, `via: signal`)
+PERSON_VIA = ("telegram", "signal")
+
+
+def by_person(event) -> bool:
+    """Whether an inbox event names a person: a click in the cockpit or a button on the phone. A command line names its
+    machine, or whatever `--by` says: any program of this machine can write `web` there, so this is a sign and no proof"""
+    return event.get("by") == "web" or event.get("via") in PERSON_VIA
+
+
 def verdict_only(item, now=None) -> bool:
     """Does the item wait for a yes or a no, so that "done" says nothing? Its sender offers approve and reject and
     no close (an answer another Bridge waits for, scripts/inbox-approve.py): a close there would count as a no

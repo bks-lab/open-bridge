@@ -463,8 +463,8 @@ def _ended(events) -> str | None:
 
 
 def _answer(events) -> dict | None:
-    """The event that answered the item: its last yes or end, {verb, by, via, at, text, again}, None once a reopen, a
-    defer or a failed run took it back. An action that ran is the yes before it. `again`: filed once more under its key
+    """The event that answered the item: its last yes or end, {verb, by, via, at, text, event, again} (`event`: the name of
+    its file), None once a reopen, a defer or a failed run took it back. An action that ran is the yes before it. `again`: filed once more under its key
     after that (inbox.py add keeps a dropped or approved item and leaves a `seen`)"""
     found = None
     for ev in events:
@@ -472,7 +472,7 @@ def _answer(events) -> dict | None:
         if verb == "executed" and found and found["verb"] == "approve":
             continue
         if verb == "approve" or verb in TERMINAL:
-            found = {"verb": verb, "by": _text(ev.get("by")), "via": _text(ev.get("via")), "at": _text(ev.get("at")), "text": _text(ev.get("text")), "again": False}
+            found = {"verb": verb, "by": _text(ev.get("by")), "via": _text(ev.get("via")), "at": _text(ev.get("at")), "text": _text(ev.get("text")), "event": ev.get("event"), "again": False}
         elif verb in ("reopen", "defer", "failed"):
             found = None
         elif verb == "seen" and found:
@@ -554,7 +554,7 @@ def inbox_facts(root: Path, item_id: str) -> dict | None:
                 continue
             if isinstance(ev, dict):
                 last = ev.get("at") or last
-                read.append(ev)
+                read.append({**ev, "event": path.name})
                 if ev.get("verb") == "describe":
                     briefs.append(ev.get("brief"))
     facts = _facts(item, briefs, last, _state_at(read), _until(read), _deferred(read), _ended(read), _checkin(read), _answer(read))

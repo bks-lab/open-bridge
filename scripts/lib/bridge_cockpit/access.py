@@ -59,7 +59,7 @@ PERSON_THEMES = ("auto", "light", "dark")
 OWNER_VERBS = frozenset("""
     a2a_ask a2a_follow_up a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
     task_next task_owner work_on
-    collect_context describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
+    collect_context coordinator_start describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
     features_preset features_reset features_restart features_save
     finding_unack flow_activity_summary flow_attach flow_instruct flow_merge flow_theme_move flow_theme_new
     flow_theme_rename flow_themes_run github_board github_board_default guide_read guide_settings
