@@ -1698,8 +1698,9 @@ const DEMO_PARTS = { 'demo-task': { problem: null, done: 1, total: 5, can_start:
 // the page "Projects" (GET /api/delegations), as delegations.py puts it together: the guide above, whose report waits for
 // the person, and an app that contradicts itself once. `answered`: what the person said to the question, null before;
 // `told`: whether its coordinator was told of it already (inbox.py listen)
+const DEMO_LOOSE = '9f2c6a17-0000-4000-8000-000000000000'
 const DEMO_QUESTION = 'inbox:20261009-0900-review-demo-a1b2'
-function demoDelegations(now, answered = null, told = false) {
+function demoDelegations(now, answered = null, told = false, made = []) {
   const agent = (id, description, min) => ({ id, type: 'general-purpose', description, since_ms: now - min * MIN, background: true })
   const project = (over, list, agentsOf = {}, live = {}) => {
     const by = new Map(list.map(p => [p.id, p]))
@@ -1725,8 +1726,9 @@ function demoDelegations(now, answered = null, told = false) {
       { id: 'pilot', what: 'The first file for a pilot group', state: 'decision', needs: ['format'], result: 'deliverables/first-file.csv', checked: 'opened it in two programs' }],
     { jobs: [agent('p2', 'jobs: write the nightly job', 14)], notice: [agent('p3', 'notice: check the text on a phone', 3)] },
     { format: { github: 'merged' }, notice: { github: 'open', ci: 'failing', shown: 'stuck' } })]
-  const loose = [{ id: '9f2c6a17', name: 'demo-bridge-notes', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0,
-    agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }]
+  cards.push(...made.map(x => project({ slug: x.slug, title: x.title, unsplit: x.session ? 'unaware' : 'splitting', at_work: true }, [])))
+  const loose = [{ id: '9f2c6a17', sid: DEMO_LOOSE, name: 'demo-bridge-notes', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0,
+    agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)] }].filter(x => !made.some(m => m.session === x.sid))
   return { cards, loose, running: [...cards, ...loose].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
     answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
     questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
@@ -2357,6 +2359,7 @@ export function createMockTransport(opts = {}) {
   let bridgeRounds = opts.empty ? [] : bridgesRounds(now())
   let projectTold = false        // and whether its coordinator heard of it, a moment later
   let projectAnswer = null       // what the person said to the question of the page "Projects"
+  const projectsMade = []        // what the form "New project" made: {form, slug, title, session}
   const bridgeUnread = () => bridgeRounds.flatMap(r => r.recipients).filter(p => !p.read_at && BRIDGE_UNREAD.includes(p.status)).length
   const bridgesTell = () => {
     state.rounds = { ...state.rounds, unread: bridgeUnread(), rev: state.rounds.rev + 1 }
@@ -2870,7 +2873,7 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
         const none = { cards: [], questions: [], answers: [], loose: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
-        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold)), rev: state.delegations.rev })
+        return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold, projectsMade)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
       if (url.pathname === '/api/rounds') return ok({ ok: true, rounds: bridgeRounds, unread: bridgeUnread(), next_due_at: null, unreadable: [], more: 0,
@@ -3039,6 +3042,16 @@ export function createMockTransport(opts = {}) {
           projectAnswer = null
           state.delegations = { ...state.delegations, waiting: 1, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)
+        }
+        if (verb === 'project_new') {
+          // one form makes one project, as on the server
+          const was = projectsMade.find(x => x.form === args.form)
+          const title = (args.name || String(args.goal ?? '').trim().split('\n')[0]).slice(0, 80)
+          const made = was ?? { form: args.form, slug: `project-${projectsMade.length + 1}`, title, session: args.session ?? null }
+          if (!was) projectsMade.push(made)
+          state.delegations = { ...state.delegations, rev: state.delegations.rev + 1 }
+          wait(() => emit('delegations', state.delegations), 60)
+          return ok({ ...result, note: '', project: { slug: made.slug, ...(was ? { again: true } : {}) } })
         }
         if (verb === 'approve_all' && !args.confirm) return ok({ ...result, note: '', confirm: { count: keys.length } })
         if (verb.startsWith('round_')) return ok({ ...result, note: '', ...bridgesVerb(verb, args) })

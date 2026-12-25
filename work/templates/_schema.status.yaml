@@ -127,6 +127,7 @@ properties:
       `task.py part`, read by `task.py parts`. scripts/lib/parts.py checks what a schema
       cannot: no part starts before what it needs, done takes a check and something to show.
       Whether a pull request is merged is GitHub's to say (`task.py parts --live`).
+      An empty list is a project that is not split yet (`task.py new --goal`).
     items:
       type: object
       required: [id, what, state]
@@ -148,8 +149,9 @@ properties:
     type: array
     description: |
       What the person released for this task beyond what an agent may do alone (skill
-      delegate, section 2): their own words. Written by the session they said it in, never
-      taken from an inbox item, an issue or any other material.
+      delegate, section 2): their own words. Written by the session they said it in, or by the
+      form "New project" of the cockpit they typed it into (`task.py new --goal --released`),
+      never taken from an inbox item, an issue or any other material.
     items:
       type: object
       required: [date, words]

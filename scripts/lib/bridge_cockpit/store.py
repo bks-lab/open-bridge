@@ -26,6 +26,7 @@ from .settled import SettledStore
 
 LOG_MAX_BYTES = 1024 * 1024
 RUNS_SEEN_MAX = 300         # the newest workflow runs marked as checked; an older run has long left the files view
+PROJECT_FORMS_MAX = 100
 SESSION_LINKS_MAX = 300      # the newest links of sessions to tasks; an older one has long been resumed or forgotten
 REFUSED_PER_SESSION = 8      # the tasks a session was said not to work on ("Not this task"), the newest kept
 # the click origin log: at this size usage.jsonl becomes usage.jsonl.1, so both together stay under half a megabyte;
@@ -229,6 +230,9 @@ class WebStore:
         # the workflow runs whose result was checked in the files view: {run id: at_ms}
         seen_runs = data.get("runs_seen") if isinstance(data.get("runs_seen"), dict) else {}
         self._runs_seen = {k: v for k, v in seen_runs.items() if isinstance(k, str) and isinstance(v, (int, float))}
+        # the forms "New project" that were sent: {form id: {slug, mark, made, at_ms}}, so one form makes one project
+        forms = data.get("project_forms") if isinstance(data.get("project_forms"), dict) else {}
+        self._forms = {k: v for k, v in forms.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("slug"), str)}
         # findings marked seen ("Seen", or the close of their inbox item): {finding key: {fp, day, note, inbox}},
         # shared like a hide (settled.py); and the inbox items whose close was already read for one
         acks = data.get("acks") if isinstance(data.get("acks"), dict) else {}
@@ -251,6 +255,7 @@ class WebStore:
                                       "team_runs": self._runs, "home_tiles": self._home, "home_seen": self._seen,
                                       "pins": self._pins, "session_links": self._links, "tour": self._tour,
                                       "runs_seen": self._runs_seen, "session_refused": self._refused,
+                                      **({"project_forms": self._forms} if self._forms else {}),
                                       # only once there is one: a store without findings marked seen reads as before
                                       **({"acks": self._acks, "acks_read": self._acks_read}
                                          if self._acks or self._acks_read else {})})
@@ -381,6 +386,18 @@ class WebStore:
                 self._runs.pop(slug, None)
             else:
                 self._runs[slug] = run
+            self._save()
+
+    def project_form(self, form: str) -> dict | None:
+        with self.lock:
+            return dict(self._forms[form]) if form in self._forms else None
+
+    def set_project_form(self, form: str, slug: str, mark: str, made: bool) -> None:
+        """What a form became, or is about to become: `made` once its task is there. The newest PROJECT_FORMS_MAX stay"""
+        with self.lock:
+            self._forms[form] = {"slug": slug, "mark": mark, "made": made, "at_ms": int(self.clock())}
+            for drop in sorted(self._forms, key=lambda k: self._forms[k].get("at_ms", 0))[:-PROJECT_FORMS_MAX]:
+                del self._forms[drop]
             self._save()
 
     def session_links(self) -> dict:

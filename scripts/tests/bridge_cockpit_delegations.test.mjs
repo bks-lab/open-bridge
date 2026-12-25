@@ -460,7 +460,7 @@ test('sessions with agents and no task stand under their own heading', () => {
 
 test('nothing on the page belongs to what is built later', () => {
   const el = page(state({ questions: [ask()], cards: [card({ contradictions: [{ kind: 'nobody', parts: ['api'] }] })] }))
-  for (const w of ['New project', 'Ask the coordinator']) assert.ok(!el.text().includes(w), w)
+  for (const w of ['Ask the coordinator']) assert.ok(!el.text().includes(w), w)
 })
 
 test('with a listener the line under Yes says that the coordinator is told, and no more', () => {
@@ -525,4 +525,230 @@ test('the demo shows the page with invented data: every state, a question, a con
   const states = new Set(d.cards.flatMap(x => x.parts.map(p => p.shown)))
   for (const st of ['open', 'building', 'checking', 'decision', 'done', 'stuck']) assert.ok(states.has(st), st)
   assert.ok(d.cards.some(x => x.contradictions.length) && d.cards.some(x => x.edges.length))
+})
+
+// ---------------------------------------------------------------- a new project, and a session that becomes one
+
+// the drawer looks for the field to focus: the small DOM of cockpit_render.mjs gets that much, for these tests
+function focusable(el) {
+  let p = el
+  while (p && !Object.hasOwn(p, 'getAttribute')) p = Object.getPrototypeOf(p)
+  p.querySelector ??= function (sel) { try { return this.$(sel) } catch { return null } }
+  p.querySelectorAll ??= function () { return [] }
+  p.focus ??= () => {}
+}
+const isOff = b => !!b.disabled || b.hasAttribute('disabled')
+const valueOf = f => f.value ?? f.getAttribute('value')
+const launching = { driver: { caps: ['tabs', 'launch'] }, boot: { status: 'ok', error: null, version: '0.1.0', config: { areas: ['Demo', 'Ops'] }, scratch: null } }
+
+/** The page over a small store with the real actions; `answer(verb, args)` is what the server says */
+function forming(answer, over = {}, more = {}) {
+  let s = { ...state(over), ...launching, ...more }
+  s.ui = { ...s.ui, projectForm: null, projectDrafts: {}, projectMade: null, ...(more.ui ?? {}) }
+  const sent = []
+  const set = f => { s = f(s); redraw(el, draw()) }
+  const setUi = x => set(v => ({ ...v, ui: { ...v.ui, ...(typeof x === 'function' ? x(v.ui) : x) } }))
+  const acts = delegationsActions({ get: () => s, set, setUi, save: () => {}, undo: () => {}, problem: e => logic.errorText(e, text.T()),
+    act: async (verb, args) => { sent.push([verb, args]); return answer(verb, args) }, read: async () => ({ ok: true, data: s.projects.data }) })
+  const copied = []
+  const c = new Proxy(acts, { get: (o, name) => (name === 'copy' ? x => { copied.push(x) } : name === 'loadDelegations' ? () => {} : o[name] ?? (() => {})) })
+  const draw = () => html`<${DelegationsPage} s=${s} c=${c} />`
+  const el = mount(draw())
+  focusable(el)
+  const form = () => el.$('.dlg-form')
+  const type = (sel, v) => { const f = form().$(sel); f.value = v; f.dispatch('input') }
+  return { el, sent, copied, form, type, set, get s() { return s }, c, submit: () => form().dispatch('submit') }
+}
+const areasOf = f => f.$('select')?.$$('option').map(o => o.text())
+const picked = f => f.$('select')?.$$('option').find(o => o.selected === true || o.hasAttribute('selected'))?.text()
+
+test('the button opens a form that says what always stays with the person', async () => {
+  const x = forming(async () => null)
+  x.el.button(en.form.open).click()
+  assert.ok(x.form().text().includes(en.form.always))
+  for (const l of ['en', 'de']) assert.ok(/deploy/i.test(text.TABLES[l].delegations.form.always) && /money|Geld/.test(text.TABLES[l].delegations.form.always) && /messages|Nachrichten/.test(text.TABLES[l].delegations.form.always) && /unless|wenn du sie/.test(text.TABLES[l].delegations.form.always))
+  assert.equal(x.form().$$('textarea').length, 2)
+  assert.ok(x.form().$('textarea').hasAttribute('data-autofocus'))
+  assert.deepEqual(areasOf(x.form()), [en.form.noArea, 'Demo', 'Ops'])
+  assert.equal(picked(x.form()), en.form.noArea)
+  assert.ok(isOff(x.form().$('[data-u="project-create"]')), 'a goal is required')
+  const inOps = forming(async () => null, {}, { ui: { area: 'ops' } })
+  inOps.el.button(en.form.open).click()
+  assert.equal(picked(inOps.form()), 'Ops')
+})
+
+test('the form sends what was typed, untouched, and an empty field not at all; a made project closes it', async () => {
+  const x = forming(async () => ({ ok: true, project: { slug: 'export' } }))
+  x.c.projectForm('new')
+  x.type('textarea', ' Ship it\n---\n"now" ')
+  x.submit()
+  await waitFor(() => !x.form())
+  const [verb, args] = x.sent[0]
+  assert.equal(verb, 'project_new')
+  assert.match(args.form, /^[A-Za-z0-9-]{8,64}$/)
+  assert.deepEqual({ ...args, form: null }, { form: null, goal: ' Ship it\n---\n"now" ' })
+  assert.deepEqual(x.s.ui.projectDrafts, {})
+  x.c.projectForm('new')
+  x.type('textarea', 'Another')
+  x.form().$$('textarea')[1].value = ' merge when green\n'
+  x.form().$$('textarea')[1].dispatch('input')
+  x.submit()
+  await waitFor(() => !x.form())
+  assert.equal(x.sent[1][1].released, ' merge when green\n')
+  assert.notEqual(x.sent[1][1].form, args.form, 'another form has another id')
+})
+
+test('a double click sends once; no answer keeps the form and sends the same id again', async () => {
+  const answers = []
+  const x = forming(() => new Promise(r => answers.push(r)))
+  x.c.projectForm('new')
+  x.type('textarea', 'Ship it')
+  x.submit()
+  x.submit()
+  await settle()
+  assert.equal(x.sent.length, 1)
+  assert.ok(x.form().text().includes(en.form.sending))
+  answers[0]({ refused: true, error: { code: 'network', message: 'x' } })
+  await waitFor(() => x.form().text().includes(en.form.unsure))
+  assert.equal(valueOf(x.form().$('textarea')), 'Ship it')
+  x.submit()
+  await settle()
+  assert.equal(x.sent[1][1].form, x.sent[0][1].form)
+  answers[1]({ ok: true, project: { slug: 'ship-it', again: true } })
+  await waitFor(() => !x.form())
+})
+
+test('a failed start closes the form, a refusal keeps it with the reason', async () => {
+  const failed = forming(async () => ({ ok: false, note: 'New project · Start failed: no window', project: { slug: 'export' } }))
+  failed.c.projectForm('new')
+  failed.type('textarea', 'Ship it')
+  failed.submit()
+  await waitFor(() => !failed.form())
+  const cases = [[{ ok: false, note: 'The task was not created: disk full' }, 'disk full'], [{ refused: true, error: { code: 'driver_cannot', message: 'm' } }, en.form.noLaunch],
+    [{ refused: true, error: { code: 'project_made', message: 'm' } }, text.TABLES.en.errors.project_made], [null, en.form.unsure]]
+  for (const [answer, says] of cases) {
+    const x = forming(async () => answer)
+    x.c.projectForm('new')
+    x.type('textarea', 'Ship it')
+    x.submit()
+    await waitFor(() => x.form().$('[role="alert"]'))
+    assert.ok(x.form().$('[role="alert"]').text().includes(says), says)
+    assert.equal(valueOf(x.form().$('textarea')), 'Ship it')
+  }
+})
+
+test('what was typed outlives Escape and a live update; Cancel forgets it', () => {
+  const x = forming(async () => null)
+  x.c.projectForm('new')
+  x.type('textarea', 'Half a thought')
+  const id = x.s.ui.projectDrafts.new.id
+  x.set(s => ({ ...s, projects: { ...s.projects, data: data({ cards: [], rev: 9 }) }, delegations: { on: true, waiting: 0, rev: 9 } }))
+  assert.equal(valueOf(x.form().$('textarea')), 'Half a thought')
+  x.c.projectForm(null)
+  assert.equal(x.form(), null)
+  x.c.projectForm('new')
+  assert.equal(valueOf(x.form().$('textarea')), 'Half a thought')
+  assert.equal(x.s.ui.projectDrafts.new.id, id)
+  x.form().button(en.cancel).click()
+  assert.equal(x.form(), null)
+  x.c.projectForm('new')
+  assert.equal(x.s.ui.projectDrafts.new.goal, '')
+  assert.notEqual(x.s.ui.projectDrafts.new.id, id)
+})
+
+test('the second click of a double click on the button does not close the form it opened', () => {
+  const x = forming(async () => null)
+  x.el.button(en.form.open).click()
+  x.el.$('.overlay').click()
+  assert.ok(x.form())
+  later()
+  x.el.$('.overlay').click()
+  assert.equal(x.form(), null)
+})
+
+test('Escape on the page closes the form before anything else', () => {
+  const source = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8')
+  assert.ok(source.indexOf('ctl.projectForm(null)') > 0 && source.indexOf('ctl.projectForm(null)') < source.indexOf('ctl.projectPart(null)'))
+})
+
+test('without a terminal that starts tabs the button is off and the reason stands beside it', () => {
+  const x = forming(async () => null, {}, { driver: { caps: ['tabs', 'send'] } })
+  assert.ok(isOff(x.el.button(en.form.open)))
+  assert.ok(x.el.text().includes(en.form.noLaunch))
+  assert.ok(!forming(async () => null).el.text().includes(en.form.noLaunch))
+  x.c.projectForm('new')                        // open already when the terminal went away
+  x.type('textarea', 'Ship it')
+  assert.ok(isOff(x.form().$('[data-u="project-create"]')))
+  x.submit()
+  assert.deepEqual(x.sent, [])
+})
+
+test('the page is offered behind More where a project can be started, and to nobody else', () => {
+  const off = { ...state(), ...launching, delegations: { on: false, waiting: 0, rev: 0 } }
+  assert.ok(nav.pageOrder(off).includes(PAGE) && nav.morePages(off).has(PAGE))
+  assert.ok(!nav.morePages({ ...off, delegations: { on: true, waiting: 0, rev: 0 } }).has(PAGE))
+  assert.ok(!nav.pageOrder({ ...off, driver: { caps: ['tabs'] } }).includes(PAGE))
+  assert.ok(!nav.pageOrder({ ...off, boot: { ...off.boot, config: { person: { pages: ['briefing'] } } } }).includes(PAGE))
+})
+
+test('a signed-in person sees neither button', () => {
+  const x = forming(async () => null, { loose: [LOOSE] }, { boot: { ...launching.boot, config: { person: { pages: [], verbs: [] } } }, ui: { projectForm: 'new' } })
+  assert.ok(!x.el.text().includes(en.form.open) && !x.el.text().includes(en.form.fromSession) && !x.form())
+})
+
+const UNSPLIT = { parts: [], total: 0, done: 0, edges: [] }
+test('a project not split yet says who is on it, and offers the start with what failed', () => {
+  const c = recorder()
+  const nobody = page(state({ cards: [card({ ...UNSPLIT, unsplit: 'nobody', start: true, failed: 'no window to open it in' })] }), c).$('.dlg-card')
+  assert.ok(nobody.text().includes(en.unsplit.nobody) && nobody.text().includes(`${en.startFailed} no window to open it in`))
+  assert.ok(!nobody.text().includes('0 of 0'))
+  nobody.button(en.startCoordinator).click()
+  assert.deepEqual(c.calls.at(-1), ['projectCoordinator', 'export'])
+  const cannot = page(state({ cards: [card({ ...UNSPLIT, unsplit: 'nobody', start: false })] })).$('.dlg-card')
+  assert.ok(cannot.text().includes(en.unsplit.nobody) && !cannot.button(en.startCoordinator))
+  const busy = page(state({ cards: [card({ ...UNSPLIT, unsplit: 'splitting' })] })).$('.dlg-card')
+  assert.ok(busy.text().includes(en.unsplit.splitting) && !busy.button(en.startCoordinator))
+})
+
+const LOOSE = { id: 's2', sid: '00000000-0000-4000-8000-000000000002', name: 'tidy', project: 'app', tab: { ref: 'surface:2', name: 'tidy the notes', workspace: 'demo', state: 'working' }, running: 1, more_agents: 0, agents: [agent('sort')] }
+test('a session becomes a project with the same form, its name and its area filled in, also without a driver', async () => {
+  const x = forming(async () => ({ ok: true, project: { slug: 'tidy-the-notes' } }), { loose: [LOOSE] }, { driver: { caps: ['tabs'] } })
+  x.el.$('.dlg-loose').button(en.form.fromSession).click()
+  assert.equal(valueOf(x.form().$('input')), 'tidy the notes')
+  assert.equal(picked(x.form()), 'Demo')
+  assert.ok(x.form().text().includes(en.form.sessionSub))
+  x.type('textarea', 'Tidy them')
+  x.submit()
+  await waitFor(() => !x.form())
+  assert.deepEqual({ ...x.sent[0][1], form: null }, { form: null, goal: 'Tidy them', name: 'tidy the notes', area: 'Demo', session: LOOSE.sid })
+  assert.equal(x.sent.length, 1, 'nothing else is sent, no word into the tab')
+})
+
+test('a session that does not know of its project yet: one sentence to copy, made of the path alone', () => {
+  const x = forming(async () => null, { cards: [card({ ...UNSPLIT, title: 'Hostile title', unsplit: 'unaware' })] })
+  const box = x.el.$('.dlg-card')
+  assert.ok(box.text().includes(en.unsplit.unaware) && !box.button(en.startCoordinator))
+  box.button(en.unsplit.copy).click()
+  assert.deepEqual(x.copied, [en.unsplit.say('work/tasks/export/STATUS.md')])
+  assert.ok(!x.copied[0].includes('Hostile'))
+})
+
+test('a refused form says why in its place, through the real act and api', async () => {
+  const x = await throughApp(() => [200, { ok: false, verb: 'project_new', note: 'New project: x · Start failed', project: { slug: 'x' }, steps: [], settled: [] }])
+  try {
+    x.ctl.projectForm('new')
+    x.ctl.projectType('new', { goal: 'x' })
+    assert.equal(await x.ctl.projectCreate('new'), true)
+    assert.equal(x.posts[0].verb, 'project_new')
+  } finally { x.done() }
+})
+
+test('the demo makes a project from the form', async () => {
+  const m = mock.createMockTransport({ lang: 'en', latency: 0 })
+  const made = await m.post('/api/action', { verb: 'project_new', args: { form: 'r-0000000000000000', goal: 'Ship the export\nsoon' } })
+  assert.ok(made.data.project.slug)
+  const again = await m.post('/api/action', { verb: 'project_new', args: { form: 'r-0000000000000000', goal: 'Ship the export\nsoon' } })
+  assert.equal(again.data.project.slug, made.data.project.slug)
+  const cards = (await m.get('/api/delegations')).data.cards.filter(x => x.unsplit)
+  assert.deepEqual(cards.map(x => [x.title, x.unsplit]), [['Ship the export', 'splitting']])
 })

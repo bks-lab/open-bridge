@@ -5,6 +5,7 @@ files tab's question to its records.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import threading
 from .. import inbox_listen, work_find as wf
 from . import activity as act
 from . import model as m
+from .describe import _module
 from .details import INBOX_ID_RE, inbox_facts, split_front
 from .history import REOPEN_AS, item as history_item
 from .actions_base import (CLOSE_TIMEOUT, DATE_RE, DECLINED_REASONS, LIST_DAY, MERGE_MAX, SHORT_TIMEOUT, SLUG_RE, TEAM_RE, ActionError, Ctx,
@@ -246,7 +248,65 @@ class WorkVerbs:
             raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
         if not self.app.delegations.nobody(slug):
             raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
-        self.launch(ctx, [{"key": f"task:{slug}", "task": slug, "title": task["title"]}], "delegate", "workspace", word=self.tx["launch_delegate"])
+        self.start_coordinator(ctx, slug, task["title"])
+
+    def start_coordinator(self, ctx: Ctx, slug: str, title: str) -> None:
+        """What a start came to stands on the task's card until one works (delegations.py `failed`)"""
+        page, why = self.app.delegations, None
+        page.start_begins(slug)
+        try:
+            came = self.launch(ctx, [{"key": f"task:{slug}", "task": slug, "title": title}], "delegate", "workspace", word=self.tx["launch_delegate"])
+            if came in ("failed", "manual"):
+                why = self.app.scrub(re.sub(r"^ERROR:?\s*", "", ctx.start_report) or ctx.notes[-1])
+        finally:
+            page.start_came(slug, why)
+
+    def v_project_new(self, ctx: Ctx, form: str, goal: str, released: str | None = None, name: str | None = None,
+                      area: str | None = None, session: str | None = None) -> None:
+        """The form "New project": a task from what the person typed (task.py new --goal), then its coordinator; with
+        `session` that session is linked to the task instead, and nothing starts. One form makes one project, whoever
+        sends it again and whenever: its slug is kept before the task is written, so also a write that was cut off or
+        answered too late is found again. `project` of the answer names the task once it is there"""
+        store, app = self.app.store, self.app
+        mark = hashlib.sha256(json.dumps([goal, released, name, area, session]).encode("utf-8")).hexdigest()[:16]
+        kept = store.project_form(form) or {}
+        slug = kept.get("slug") or ""
+        written = bool(slug) and app.task_open(slug)
+        if kept.get("made") or written:
+            if kept["mark"] != mark:
+                raise ActionError(409, "project_made", self.tx["project_made"].format(slug=slug))
+            if kept.get("made"):
+                ctx.subject, ctx.extra["project"] = slug, {"slug": slug, "again": True}
+                ctx.note(self.tx["project_there"].format(slug=slug), go={"kind": "item", "key": f"task:{slug}"})
+                return
+        place = next((n for n in app.cfg.areas if app.access.canon(n) == app.access.canon(area)), None) if area else None
+        if area and not place:
+            raise bad_arg("area", "not an area")
+        if session is None and "launch" not in app.driver_caps():
+            raise ActionError(503, "driver_cannot", "the terminal driver cannot launch a tab")
+        if session is not None and (session in app.session_tasks() or not any(x.get("sid") == session for x in app.sessions.state())):
+            raise ActionError(409, "stale_row", self.tx["project_session"], "session")
+        tasks = _module("_cockpit_task", "task.py")
+        title = tasks.project_headline(goal, name)
+        if not written:
+            slug = tasks.project_slug(app.root, goal, name)
+            store.set_project_form(form, slug, mark, False)
+            run = ctx.call("task.new", slug, self.task_cmd(
+                "new", slug, f"--goal={goal}", *([f"--headline={name}"] if name else []), *([f"--released={released}"] if released else []),
+                *([f"--area={place}"] if place else []), "--status", "doing", "--json"), CLOSE_TIMEOUT)
+            if not run.ok and not app.task_open(slug):
+                ctx.subject = slug
+                ctx.note(self.tx["task_new_failed"].format(err=m.short(run.err, 100)), bad=True)
+                return
+        store.set_project_form(form, slug, mark, True)
+        ctx.subject, ctx.extra["project"] = slug, {"slug": slug}
+        ctx.note(self.tx["project_new"].format(title=m.short(title, 60)), go={"kind": "item", "key": f"task:{slug}"})
+        ctx.delta()
+        if session is not None:
+            self.v_session_link(ctx, session, slug)
+            app.delegations.on_answer()
+            return
+        self.start_coordinator(ctx, slug, title)
 
     def v_advise(self, ctx: Ctx, keys: list[str], note: str | None = None) -> None:
         if note:

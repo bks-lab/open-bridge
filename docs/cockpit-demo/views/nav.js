@@ -66,6 +66,8 @@ export const chatAsWorkspaces = s => s?.rooms?.layout === 'workspaces'
 
 /** Whether an open task has parts, and how many of their questions wait for the person (delegations.py state) */
 export const delegationsOn = s => !!s?.delegations?.on && !personOf(s)
+/** No project yet, but a terminal that can start one: the page stands behind More, for its button "New project" */
+export const delegationsOffered = s => !delegationsOn(s) && !personOf(s) && !!s?.driver?.caps?.includes?.('launch')
 export const delegationsTabCount = s => s?.delegations?.waiting ?? 0
 /** Whether the A2A agents live in the Chat as cmux: only without a Bridges page, which else is their place */
 export const agentsInChat = s => chatAsWorkspaces(s) && !bridgesOn(s)
@@ -337,6 +339,7 @@ function pageList(s) {
   // a fixed page behind More, unless it stands under another one (fixedSubs)
   const tab = (id, on) => (on && !parentOf(s, id) ? [{ id, more: true }] : [])
   return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(delegationsOn(s) ? [{ id: DELEGATIONS_PAGE }] : []), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
+    ...(delegationsOffered(s) ? [{ id: DELEGATIONS_PAGE, more: true }] : []),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...tab(AGENTS_PAGE, (s.agents?.peers ?? []).length && !agentsInChat(s)),
     ...(dataRoomsOn(s) ? [{ id: DATA_ROOMS_PAGE, more: true }] : []),

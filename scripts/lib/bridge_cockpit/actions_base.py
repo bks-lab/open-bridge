@@ -28,6 +28,9 @@ WS_REF_RE = re.compile(r"^[A-Za-z0-9$%@][A-Za-z0-9:%_.@$/-]{0,63}\Z")
 # a background job and the machine it runs on as the workers view names them (workers-view.json `id`, `host`)
 WORKER_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 TITLE_MAX = 80
+# a form of the page Projects (views/delegations.js): the id it makes when it opens, and the most a person types into it
+FORM_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}\Z")
+TYPED_MAX = 8000
 TEAM_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}\Z")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -96,6 +99,10 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
               "saw": ("command_mark", False)},
     # the coordinator of a task started again (workplace.py launch --mode delegate), only while nobody is there
     "coordinator_start": {"slug": ("slug", True)},
+    # the form New project: goal and released exactly as typed, `form` its id (one form, one project), `session` the
+    # one that runs without a project and becomes this one (then no coordinator starts)
+    "project_new": {"form": ("form_id", True), "goal": ("typed", True), "released": ("typed", False), "name": ("title", False),
+                    "area": ("line", False), "session": ("session_id", False)},
     "advise": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "start_agent": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "collect_context": {"key": ("key", True), "model": ("launch_model", False), "effort": ("launch_effort", False),
@@ -404,6 +411,15 @@ def check_text(value: Any, field: str, max_len: int) -> str:
     if not 1 <= len(text) <= max_len:
         raise bad_arg(field, f"length must be 1 to {max_len}")
     return text
+
+
+def check_typed(value: Any, field: str) -> str:
+    """What a person typed into a field of several lines, handed on exactly: refused when it does not fit, never changed"""
+    if not isinstance(value, str) or not value.strip() or len(value) > TYPED_MAX:
+        raise bad_arg(field, f"a text of 1 to {TYPED_MAX} characters")
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]", value):
+        raise bad_arg(field, "control characters are not allowed")
+    return value
 
 
 # the live terminal of the page: what it may send beside text, the same list as workplace.py TERM_KEYS

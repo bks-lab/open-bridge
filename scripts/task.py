@@ -14,6 +14,7 @@
     python3 scripts/task.py status <slug> {doing,review,backlog} [--note TEXT] [--json]
     python3 scripts/task.py new [slug] --headline TEXT | --from-inbox ID [--status backlog|doing] [--situation TEXT]
         [--origin TEXT] [--json]
+    python3 scripts/task.py new [slug] --goal TEXT [--headline NAME] [--released WORDS] [--area AREA] [--status doing] [--json]
     python3 scripts/task.py log [--] <context> <text>
     python3 scripts/task.py next <slug> [--] <text> | --clear [--json]
     python3 scripts/task.py brief <slug> --brief-json JSON [--basis HEX] [--edited] | --mark-edited [--json]
@@ -74,6 +75,12 @@ work on one branch, a done part without a check or without anything to show. ``p
 now and what waits for the person; ``--live`` asks GitHub for the pull requests, by number or by branch, and says where the list and
 GitHub differ. It never corrects the list itself.
 
+``new --goal`` makes a project: a task a coordinator splits (skill ``delegate``), from what a person typed. The goal
+stands as typed under ``## Situation``, and as the brief's goal where it fits its limits; ``parts: []`` says that it is a
+project and not split yet; the headline is the name, else the goal's first line; a slug that is taken gets a number.
+``--released`` is what the person allows beyond what an agent may do alone, word for word: only the person's own words
+belong there, from the form of the cockpit's page Projects or from the conversation, never text out of an item or a file.
+
 ``log`` writes one row into today's block of work/log.md, for a decision on a row that has no task or
 inbox item of its own (a GitHub issue, a deadline): the cockpit keeps the person's sentence there.
 
@@ -107,6 +114,7 @@ import datetime as dt
 import errno
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -115,6 +123,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -205,6 +214,16 @@ def set_fields(text: str, fields: list) -> str:
     return "".join(lines)
 
 
+# what JSON leaves as it is and YAML reads as a line end or refuses (C1 controls, the BOM, U+2028, the two
+# non-characters), and the marks that turn a line around for whoever reads the file
+_ESCAPED_RE = re.compile("[\x7f-\x9f\u200e\u200f\u061c\u2028-\u202e\u2066-\u2069\ufeff\ufffe\uffff]")
+
+
+def quoted(text: str) -> str:
+    """Any text as one YAML value on one line, which reads back exactly as it was"""
+    return _ESCAPED_RE.sub(lambda m: f"\\u{ord(m[0]):04x}", json.dumps(text, ensure_ascii=False))
+
+
 def regenerate_board(root: Path) -> None:
     spec = importlib.util.spec_from_file_location("gen_board", ROOT / "scripts" / "gen-board.py")
     mod = importlib.util.module_from_spec(spec)
@@ -229,6 +248,7 @@ def stale_links(root: Path, old: str) -> list[str]:
 
 def _frontmatter_values(text: str, keys) -> dict:
     """The raw values of single-line `key: value` frontmatter fields, as written (quotes kept), {} for none."""
+    text = re.sub(r"\A(?:#.*\n|[ \t\r]*\n)+(?=---)", "", text)       # the "# yaml-language-server" line above it
     head = text.split("\n---", 1)[0] if text.startswith("---") else ""
     out = {}
     for key in keys:
@@ -627,7 +647,7 @@ BRIEF_ORDER = ("name", "stand", "goal", "story", "acceptance", "by", "at", "basi
 
 def brief_block(brief: dict, nl: str = "\n") -> str:
     """The brief as the frontmatter block it is written as: texts JSON-quoted (a basis of digits stays text)."""
-    q = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
+    q = quoted
     out = ["brief:"]
     for key in BRIEF_ORDER:
         if key not in brief:
@@ -683,6 +703,21 @@ def _brief_span(lines: list, start: int, end: int) -> tuple | None:
     return first, past
 
 
+def _with_brief(text: str, clean: dict) -> str:
+    """The STATUS.md with this brief (validate_brief's) in place of the one it has; `clean` gets its basis"""
+    lines = text.splitlines(keepends=True)
+    start, end = _front_bounds(lines)
+    nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    span = _brief_span(lines, start, end)
+    first, past = span if span else (end, end)
+
+    def render(b: dict) -> str:
+        return "".join(lines[:first]) + brief_block(b, nl) + "".join(lines[past:])
+
+    clean["basis"] = brief_basis(render(clean))     # the basis leaves the block out, so it is the same after
+    return render(clean)
+
+
 def write_brief(root: Path, slug: str, brief: dict, *, basis: str | None = None, edited: bool = False,
                 today: str | None = None) -> dict:
     """Write or replace the task's brief block; see the module doc. Returns {slug, basis, brief}."""
@@ -697,17 +732,7 @@ def write_brief(root: Path, slug: str, brief: dict, *, basis: str | None = None,
     clean, errors = validate_brief({"at": today, **given, "basis": "0" * 16, "edited": bool(edited)})
     if errors or clean is None:
         raise ValueError("brief: " + "; ".join(errors or ["empty"]))
-    lines = old.splitlines(keepends=True)
-    start, end = _front_bounds(lines)
-    nl = "\r\n" if lines[start].endswith("\r\n") else "\n"
-    span = _brief_span(lines, start, end)
-    first, past = span if span else (end, end)
-
-    def render(b: dict) -> str:
-        return "".join(lines[:first]) + brief_block(b, nl) + "".join(lines[past:])
-
-    clean["basis"] = brief_basis(render(clean))     # the basis leaves the block out, so it is the same after
-    new = render(clean)
+    new = _with_brief(old, clean)
     _replace_file(path, new)
     return {"slug": slug, "basis": clean["basis"], "brief": clean}
 
@@ -889,6 +914,7 @@ def yaml_load(text: str):
 # ---------------------------------------------------------------- new, also from an inbox item
 
 NEW_STATUSES = ("backlog", "doing")
+HEADLINE_MAX = 80
 
 
 def _new_slug(text: str) -> str:
@@ -906,17 +932,55 @@ def _new_slug(text: str) -> str:
     return slug[:48] or "task"
 
 
+def _taken(root: Path, slug: str) -> bool:
+    work = root / "work"
+    return any(p.is_dir() for p in (work / "tasks" / slug, work / "streams" / slug)) or any((work / "done").glob(f"*/{slug}"))
+
+
+def _headline(text: str) -> str:
+    """One line for a head, a tab and a board: line ends and controls become blanks, marks that turn the line go"""
+    text = re.sub("[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]", "", text)
+    return " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in text).split())
+
+
+def project_headline(goal: str, name: str | None = None) -> str:
+    """What a project is called: its name, else the first line of the goal that says something, cut between words"""
+    said = _headline(name or "")
+    if said:
+        return said
+    lines = [_headline(line) for line in goal.splitlines()]
+    first = next((line for line in lines if re.search(r"\w", line)), None) or _headline(goal)
+    return first if len(first) <= HEADLINE_MAX else first[:HEADLINE_MAX + 1].rsplit(" ", 1)[0][:HEADLINE_MAX].rstrip(",:; ")
+
+
+def project_slug(root: Path, goal: str, name: str | None = None) -> str:
+    """The slug a project gets: from its headline, with a number when that one is or was a task"""
+    base = _new_slug(project_headline(goal, name))
+    return next(s for n in itertools.count(1) if not _taken(root, s := base if n == 1 else f"{base}-{n}"))
+
+
 def new_task(root: Path, slug: str | None = None, *, headline: str | None = None, status: str = "backlog",
              from_inbox: str | None = None, task_type: str = "admin", area: str | None = None,
-             situation: str | None = None, origin: str | None = None, now: dt.datetime | None = None) -> dict:
+             situation: str | None = None, origin: str | None = None, goal: str | None = None,
+             released: str | None = None, now: dt.datetime | None = None) -> dict:
     """A new work/tasks/<slug>/STATUS.md (the template's required fields, a short body). From an inbox item the
     headline and the situation come from the item, the origin names it, and the item closes with a pointer to
     the task: an inbox item that turned out to be work for more than one sitting becomes a task. `situation` and
-    `origin` given win (the cockpit's task of a finished AI run: its result, the run)."""
+    `origin` given win (the cockpit's task of a finished AI run: its result, the run). `goal` makes it a project for a
+    coordinator, with `released` in the person's own words (see the module doc)."""
     now = now or dt.datetime.now()
     today = now.date().isoformat()
     if status not in NEW_STATUSES:
         raise ValueError(f"status must be one of {NEW_STATUSES}")
+    if goal is not None:
+        if from_inbox or situation is not None:
+            raise ValueError("--goal goes without --from-inbox and --situation: a goal is what the person typed")
+        if not goal.strip():
+            raise ValueError("a project needs a goal")
+        headline = project_headline(goal, headline)
+        slug = slug or project_slug(root, goal, headline)
+    if released is not None and (goal is None or not released.strip()):
+        raise ValueError("--released holds the person's own words and goes with --goal")
     box = item = None
     if from_inbox:
         box = _module("inbox", ROOT / "scripts" / "inbox.py").Inbox(root / "work" / "inbox", actor="task")
@@ -924,7 +988,7 @@ def new_task(root: Path, slug: str | None = None, *, headline: str | None = None
         if item.state in ("done", "dropped"):
             raise ValueError(f"inbox item {item.id} is closed ({item.state}); it becomes no task")
         headline = headline or item.summary
-    headline = " ".join((headline or "").split())
+    headline = _headline(headline or "")
     if not headline:
         raise ValueError("a task needs a headline (--headline)")
     slug = slug or _new_slug(headline)
@@ -935,20 +999,28 @@ def new_task(root: Path, slug: str | None = None, *, headline: str | None = None
     if not re.fullmatch(r"[a-z][a-z0-9-]*", task_type):      # written bare: a newline would add a key to the head
         raise ValueError(f"not a task type: {task_type!r}")
     work = root / "work"
-    if any(p.is_dir() for p in (work / "tasks" / slug, work / "streams" / slug)) or any((work / "done").glob(f"*/{slug}")):
+    if _taken(root, slug):
         raise ValueError(f"a task {slug!r} exists already")
     origin = " ".join((origin or "").split()) or (f"inbox {item.id} ({str(item.created or '')[:10]}, {item.source}): {item.summary}"
                                                   if item else f"Ad-hoc {today}")
-    situation = (situation or "").strip() or ((item.detail or item.summary) if item else headline)
+    situation = goal or (situation or "").strip() or ((item.detail or item.summary) if item else headline)
     fm = [f"slug: {slug}", f"type: {task_type}", f"status: {status}", *([f"area: {area}"] if area else []), "priority: P2", f'created: "{today}"',
-          f'last_updated: "{today}"', f"headline: {json.dumps(headline, ensure_ascii=False)}",
-          f"origin: {json.dumps(origin, ensure_ascii=False)}", "sync:", "  bridge_only: true"]
+          f'last_updated: "{today}"', f"headline: {quoted(headline)}",
+          f"origin: {quoted(origin)}", "sync:", "  bridge_only: true"]
+    if goal is not None:
+        fm.append("parts: []")
+    if released is not None:
+        fm.append(f'released: [{{date: "{today}", words: {quoted(released)}}}]')
     body = (f"# {headline}\n\n## Situation\n\n{situation}\n\n## Status\n\nNew{' (from the inbox)' if item else ''}.\n\n"
             "## Next Steps\n\n- [ ] First step\n")
+    text = "# yaml-language-server: $schema=../../templates/_schema.status.yaml\n---\n" + "\n".join(fm) + "\n---\n\n" + body
+    if goal is not None:
+        brief, wrong = validate_brief({"goal": goal, "at": today, "basis": "0" * 16, "edited": True})
+        text = text if wrong or brief is None else _with_brief(text, brief)
+    data = text.encode("utf-8")         # a text no file can hold fails here, before there is a folder
     d = work / "tasks" / slug
     d.mkdir(parents=True)
-    (d / "STATUS.md").write_text("# yaml-language-server: $schema=../../templates/_schema.status.yaml\n---\n"
-                                 + "\n".join(fm) + "\n---\n\n" + body, encoding="utf-8")
+    (d / "STATUS.md").write_bytes(data)
     warnings = []
     if item:
         box.close(item.id, note=f"became the task {slug} (work/tasks/{slug}/)")
@@ -2230,6 +2302,8 @@ def main(argv=None) -> int:
     nw.add_argument("--type", dest="task_type", default="admin")
     nw.add_argument("--situation", help="the text of ## Situation (default: the item's detail, else the headline)")
     nw.add_argument("--origin", help="the origin: line (default: the inbox item, else Ad-hoc <day>)")
+    nw.add_argument("--goal", help="a project for a coordinator (skill delegate): the goal, as the person typed it")
+    nw.add_argument("--released", help="with --goal: what the person allows without being asked, in their own words and only theirs")
     nw.add_argument("--json", action="store_true")
     br = sub.add_parser("brief", help="write or replace the task's brief block (goal, story, acceptance), "
                                       "or --mark-edited after a person changed it")
@@ -2364,7 +2438,8 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "new":
             out = new_task(root, args.slug, headline=args.headline, status=args.status, from_inbox=args.from_inbox,
-                           task_type=args.task_type, area=args.area, situation=args.situation, origin=args.origin)
+                           task_type=args.task_type, area=args.area, situation=args.situation, origin=args.origin,
+                           goal=args.goal, released=args.released)
             print(json.dumps(out, ensure_ascii=False) if args.json else f"new task {out['slug']} ({out['status']})")
             for warning in out["warnings"]:
                 print(f"task: warning: {warning}", file=sys.stderr)
