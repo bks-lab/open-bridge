@@ -41,6 +41,7 @@ QUIET_S = 900               # nothing of a task moved for this long before "nobo
 DETAIL_MAX = 600
 COMMAND_MAX = 2000
 OFF = {"on": False, "waiting": 0, "rev": 0}
+NOTHING = {"cards": [], "questions": [], "loose": [], "running": 0, "tells": False, "deliveries": []}
 ASKS = ("decision", "question")
 AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
 # what the cockpit writes before the words of a person who ends an item (actions_work.py v_settle)
@@ -247,7 +248,7 @@ class Delegations:
         self.pulls: dict[str, dict] = {}        # owner/repo#n -> {at, state, ci, read}
         self.asked_ms: float | None = None
         self.asking = False
-        self.built: dict = {"cards": [], "questions": [], "loose": [], "running": 0}
+        self.built: dict = dict(NOTHING)
         self.told = ""
         self.looked = False                     # whether anything was built yet
         self.rev = 0
@@ -344,7 +345,8 @@ class Delegations:
     def yes_plan(self, item: dict) -> dict:
         """What the yes to this inbox item does right now: {do: run, command, saw}, its own action on the next pass;
         {do: start}, an agent; {do: approve, why}, only the yes, since a session or a tab works on the task already
-        (`works`, every way the server knows) or no driver could start one (`no_driver`)"""
+        (`works`, every way the server knows) or no driver could start one (`no_driver`), or since its coordinator is told
+        of it (`told`, or `told_none` while there is none: cockpit.tell_coordinator)"""
         command = command_of(item)
         if command:
             return {"do": "run", "command": command, "saw": saw_of(item)}
@@ -352,6 +354,10 @@ class Delegations:
         works = (any(slug and x["task"] == slug for x in self.app.session_tasks().values())
                  or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") == iid) for t in self.app.tabs.tab_list())
                  or bool({slug, iid} & set(self.app.collector.starting_items())))
+        if self.app.answers.takes(item):
+            # the coordinator is told of the yes (answers.py), so no agent is started beside it; without one the page
+            # offers to start it again
+            return {"do": "approve", "why": "told_none" if self.app.answers.nobody(slug) else "told"}
         if works:
             return {"do": "approve", "why": "works"}
         return {"do": "start"} if "launch" in self.app.driver_caps() else {"do": "approve", "why": "no_driver"}
@@ -366,7 +372,7 @@ class Delegations:
             self.read_inbox(force)
         with self.building:
             tasks = self.tasks()
-            built = self.build(tasks) if tasks else {"cards": [], "questions": [], "loose": [], "running": 0}
+            built = self.build(tasks) if tasks else dict(NOTHING)
             said = json.dumps(built, sort_keys=True, default=str)
             with self.lock:
                 self.built = built
@@ -398,7 +404,8 @@ class Delegations:
             q = question_of(i, card)
             if q:
                 # a yes only where the question is one, and never for what is the person's alone to do
-                questions.append({**q, "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
+                questions.append({**q, "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None,
+                                  "told": self.app.answers.told_before(q["id"])})
                 asks[card["key"]].append(q)
             elif off:
                 held[card["key"]].append((part_of(i), off))
@@ -440,7 +447,7 @@ class Delegations:
             return 0 if waits else 1 if card["contradictions"] or card["problem"] else 2 if card["at_work"] else 3
         cards.sort(key=rank)
         return {"cards": cards, "questions": questions, "loose": loose, "running": sum(c["running"] for c in (*cards, *loose)),
-                "inbox": items is not None}
+                "tells": self.app.answers.on, "deliveries": self.app.answers.view(), "inbox": items is not None}
 
     # ------------------------------------------------------------ when something may have changed
 
@@ -454,6 +461,7 @@ class Delegations:
             self.on_model()
         if tasks and self.app.hub.shows(PAGE):
             self.ask_github(tasks)
+        self.app.answers.on_sessions()
 
     def on_model(self) -> None:
         """After the model changed: an item was filed or answered, a STATUS.md written"""
@@ -465,9 +473,11 @@ class Delegations:
 
     def changed(self, force: bool = False) -> None:
         try:
-            if self.tasks() or self.told:
+            if self.tasks() or self.told or self.app.answers.on:
                 self.app.inbox_cache = (0.0, None)
+            if self.tasks() or self.told:
                 self.update(inbox=True, force=force)
+            self.app.answers.on_model()
         except Exception as exc:  # noqa: BLE001 - this page is an extra, never a reason for the collector to stop
             self.app.log_error(f"delegations: {exc!r}")
 

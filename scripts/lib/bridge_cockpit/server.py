@@ -70,6 +70,7 @@ from .rounds import Rounds
 from .bridges import Bridges
 from .triage import Triage
 from .checkin import Looker
+from .answers import Answers
 from .delegations import Delegations
 from .describe import Describer
 from .themes import Themes
@@ -316,6 +317,7 @@ class App:
         self.quick = Quick(self, claude=self.runner.claude)
         self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
+        self.answers = Answers(self)                      # an answer told to the coordinator that asked (answers.py)
         self.delegations = Delegations(self)              # the page "Projects" (delegations.py)
         self.rounds = Rounds(self)                        # the Bridges page and its one read loop (rounds.py)
         self.bridges = Bridges(self.root)
@@ -1136,7 +1138,7 @@ class App:
 
 def served_config(cfg: WebConfig) -> WebConfig:
     """The cockpit of an always-on machine: it serves people, it does not run the owner's day."""
-    return dataclasses.replace(cfg, served=True, relay=False, triage_daily=False, snapshot_minutes=0)
+    return dataclasses.replace(cfg, served=True, relay=False, triage_daily=False, tell_coordinator=False, snapshot_minutes=0)
 
 
 def served_runner(root: Path | str, code: Path | str | None = None, ask: Any = None) -> Runner:

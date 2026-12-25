@@ -712,6 +712,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge_cockpit/a2a_traffic.py",          # the A2A traffic tab: the journal query of skills/a2a
     "scripts/lib/bridge_cockpit/rounds.py",               # the Bridges page: one question to several, a2a_round.py of skills/a2a
     "scripts/lib/bridge_cockpit/delegations.py",  # the page "Projects": tasks with parts beside sessions, inbox and GitHub
+    "scripts/lib/bridge_cockpit/answers.py",      # an answer of that page told to the coordinator that asked
     "scripts/lib/bridge_cockpit/activity.py",             # Work through: the Activity of a point, its documents, attach
     "scripts/tests/test_bridge_cockpit_activity.py",
     "scripts/lib/bridge_cockpit/checkin.py",              # Work through: the Bridge looks before a check-in
@@ -896,6 +897,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/bridge_cockpit_data_rooms.test.mjs",
     "scripts/tests/bridge_cockpit_delegations.test.mjs",
     "scripts/tests/test_bridge_cockpit_delegations.py",
+    "scripts/tests/test_bridge_cockpit_answers.py",
     "scripts/tests/bridge_cockpit_costs.test.mjs",
     "scripts/tests/bridge_cockpit_areas.test.mjs",
     "scripts/tests/bridge_cockpit_machine.test.mjs",

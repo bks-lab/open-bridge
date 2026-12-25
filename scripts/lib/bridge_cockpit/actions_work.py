@@ -169,8 +169,10 @@ class WorkVerbs:
         else:
             approve = [r for r in rows if r.get("inbox_id") and r.get("gate") == "your-yes" and r.get("has_action")]
             rest = [r for r in rows if r not in approve]
-        yes_given = [r for r in approve if self.approve(ctx, r)]
-        rest = [r for r in rest if r not in approve or r in yes_given]
+        # a coordinator's question: its yes is told to that coordinator (answers.py), no agent starts beside it
+        told = [r for r in approve if yes and self.app.answers.takes_id(r.get("inbox_id"))]
+        yes_given = [r for r in approve if self.approve(ctx, r, self.tx["approved_only"] if r in told and not r.get("has_action") else None)]
+        rest = [r for r in rest if r not in told and (r not in approve or r in yes_given)]
         if yes and yes_given and "launch" not in self.app.driver_caps():
             # the yes is the answer, as the briefing's is (approve, then the runner's pass): without a terminal to start
             # an agent in, nothing beside it is tried, so a yes that went through never reads as a failure (round 2 of
@@ -228,12 +230,31 @@ class WorkVerbs:
                 ctx.note(self.tx["later_failed"].format(err=m.short(run.err, 100)), bad=True)
                 return
         rest = [r for r in rows if not r.get("has_action") and r["key"] not in working and m.launch_item(r) is not None]
+        told = [r for r in rest if self.app.answers.takes_id(r.get("inbox_id"))]
+        rest = [r for r in rest if r not in told]
         if rest:
             self.launch(ctx, rest, "go", target or self.app.cfg.target)
-        if not ctx.failed:
+        if told and len(told) == len(rows):
+            ctx.note(self.tx["coordinator_told"].format(title=m.short(told[0]["title"], 60)))
+        elif not ctx.failed:
             ctx.note(self.tx["run_now"].format(title=m.short(rows[0]["title"], 60)))
         ctx.delta()
         self.app.collector.request("both")
+
+    def v_coordinator_start(self, ctx: Ctx, slug: str) -> None:
+        """The coordinator of a task again, on a click only: while an answer waits for it, and nobody of the task is there
+        or on the way. The answer is then told to it like to any other (answers.py)"""
+        answers = self.app.answers
+        if not answers.on:
+            raise ActionError(409, "tell_off", self.tx["tell_off"], None)
+        if not any(r["task"] == slug for r in answers.waiting()):
+            raise ActionError(409, "nothing_to_tell", self.tx["nothing_to_tell"], None)
+        self.app.tabs.poll(asks=False)
+        if not answers.nobody(slug):
+            raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
+        title = next((t["title"] for t in self.app.delegations.tasks() if t["slug"] == slug), slug)
+        if self.launch(ctx, [{"key": f"task:{slug}", "task": slug, "title": title}], "delegate", "workspace", word=self.tx["launch_delegate"]) == "started":
+            answers.on_model()
 
     def v_advise(self, ctx: Ctx, keys: list[str], note: str | None = None) -> None:
         if note:
@@ -1246,8 +1267,12 @@ class WorkVerbs:
         if not run.ok:
             ctx.note(self.tx["reopen_failed"].format(err=m.short(run.err, 100)), bad=True)
             return
+        told = self.app.answers.taken_back(id)
         self.settle_soon(ctx)
         self.reopened(ctx, "inbox_reopen", id, (f"inbox:{id}",), self.tx["inbox_reopened"])
+        if told:
+            ctx.extra["told"] = told
+            ctx.note(self.tx["reopen_told" if told == "delivered" else "reopen_told_unclear"])
 
     def v_task_review(self, ctx: Ctx, keys: list[str] | None = None, escalate: bool = False,
                       fresh: bool = False) -> None:
