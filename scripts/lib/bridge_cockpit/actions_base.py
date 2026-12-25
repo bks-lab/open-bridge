@@ -63,6 +63,9 @@ ROUTE_BY = ("prefix", "words", "default", "flipped", "forced")
 # of the instruction line; absent, the person's own click. Kept in the history and the starts, acted on nowhere
 BY_CHOICES = ("suggestion", "batch", "instruction")
 
+# what a page said a yes would do (do_it `said`): run the item's own action, start an agent, or only approve
+YES_PLANS = ("run", "start", "approve")
+
 SHORT_TIMEOUT = 30
 # task.py close moves the folder, then writes STATUS.md, the board and a log row: a kill halfway leaves half a close,
 # so it gets the time a loaded machine needs, and a close that ran out of it after the move still counts (actions_work.py)
@@ -85,8 +88,12 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     # note: the person's sentence for this start; it goes on the item first (a live tab gets it typed in instead)
     # yes: the briefing's yes of Do (control.md), an inbox item approved and, where it has no action of its own to
     # run, started on as well; without it do_it is Go of I'll do it, a start
+    # said: with yes, what the page said the yes would do (YES_PLANS, delegations.py yes_plan). The server works it
+    # out again: an agent starts only where both say so, and a command the page did not show is never approved
+    # saw: with said "run", the mark of the command the page showed (delegations.py saw_of)
     "do_it": {"keys": ("keys", True), "target": ("target", False), "model": ("launch_model", False), "effort": ("launch_effort", False),
-              "note": ("text", False), "by": ("by", False), "yes": ("bool", False)},
+              "note": ("text", False), "by": ("by", False), "yes": ("bool", False), "said": ("yes_plan", False),
+              "saw": ("command_mark", False)},
     "advise": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "start_agent": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "collect_context": {"key": ("key", True), "model": ("launch_model", False), "effort": ("launch_effort", False),
@@ -116,8 +123,10 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     # stream: the page asked, and a stream among the keys ends (task.py close --stream)
     "task_close": {"keys": ("keys", True), "reason": ("close_reason", True), "text": ("text", False), "stream": ("bool", False)},
     # reason: why an inbox item is not done (inbox.py drop --reason), only with outcome not_doing
+    # unanswered: only while each inbox item still asks. `was: open` lets an approved one pass, which is right for a
+    # person who ends it; a page that answers the question must not answer over a yes (delegations.js)
     "settle": {"keys": ("keys", True), "outcome": ("outcome", True), "text": ("text", False), "stream": ("bool", False),
-               "by": ("by", False), "reason": ("drop_reason", False)},
+               "by": ("by", False), "reason": ("drop_reason", False), "unanswered": ("bool", False)},
     "quick_handoff": {"conv": ("conv", True), "to": ("handoff", True), "text": ("long_text", False), "model": ("launch_model", False), "effort": ("launch_effort", False)},
     "quick_forget": {"conv": ("conv", True)},
     # `routed`: how the chat's route chip chose the tab (audit only, never acted on)
@@ -476,6 +485,7 @@ class Ctx:
         self.extra: dict = {}          # verb specific answer fields (a conversation id)
         self.history: list[dict] = []  # what this action closed, hid or settled, each with its undo
         self.subject = ""
+        self.start_report = ""         # what the last start said of itself (LaunchVerbs.launch)
         self.audit_extra: dict = {}    # counts a verb adds to its audit line (never a text)
         self.pick: dict = {}           # the model and effort the start of this action asks for (launch.py)
         self.locked = False            # this action holds the write lock

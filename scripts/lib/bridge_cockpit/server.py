@@ -70,6 +70,7 @@ from .rounds import Rounds
 from .bridges import Bridges
 from .triage import Triage
 from .checkin import Looker
+from .delegations import Delegations
 from .describe import Describer
 from .themes import Themes
 from .activity import Activity
@@ -112,7 +113,7 @@ VIEW_VALUE_RE = re.compile(r"^[A-Za-z0-9]{1,8}\Z")
 A2A_LINK_RES = {"view": re.compile(r"^(?:overview|log|health)\Z"),
                 "sel": re.compile(r"^(?:in|out):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z"),
                 # the Bridges page (views/bridges.js): ?page=bridges, with &round= one round open
-                "page": re.compile(r"^(?:bridges|data-rooms)\Z"), "round": re.compile(r"^r-[0-9a-f]{16}\Z")}
+                "page": re.compile(r"^(?:bridges|data-rooms|delegations)\Z"), "round": re.compile(r"^r-[0-9a-f]{16}\Z")}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".ico": "image/x-icon"}
@@ -315,6 +316,7 @@ class App:
         self.quick = Quick(self, claude=self.runner.claude)
         self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
+        self.delegations = Delegations(self)              # the page "Projects" (delegations.py)
         self.rounds = Rounds(self)                        # the Bridges page and its one read loop (rounds.py)
         self.bridges = Bridges(self.root)
         self.triage = Triage(self)
@@ -678,7 +680,7 @@ class App:
                 "driver": {"caps": self.driver_caps()}, "home": self.store.home(),
                 # Settings, On this machine, Terminal: the drivers, this machine's choice, the one in effect
                 "terminal": self.terminal_state(),
-                "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "rounds": self.rounds.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
+                "sessions": self.sessions_state(), "quick": self.quick.state(), "quick_live": self.quick.live_state(), "agents": self.agents.state(), "rounds": self.rounds.state(), "delegations": self.delegations.state(), "triage": self.triage.state(), "jev": jev.status(self) if jev else dict(JEV_OFF),
                 # Prio's second ranker: whether Haiku can read in, its runs left today, the fallback (prio.py)
                 "prio": prio.state(self),
                 "launch": self.launch_model.state(), "ticker": self.ticker.state(), "guide": self.guide.state(),
@@ -910,6 +912,11 @@ class App:
                 self.broadcast("sessions", self.sessions_state())
         except Exception as exc:  # noqa: BLE001 - the sessions page is an extra, never a reason for the tabs to stop
             self.log_error(f"sessions: {exc!r}")
+        else:
+            try:
+                self.delegations.on_sessions()      # only after a scan that really ran
+            except Exception as exc:  # noqa: BLE001 - the page "Projects" is an extra, never a reason for the tabs to stop
+                self.log_error(f"delegations: {exc!r}")
         try:
             # after the sessions scan: a reading finds a tab's session there (guide.py)
             self.guide.on_tabs(state)
@@ -1517,6 +1524,9 @@ class Handler(BaseHTTPRequestHandler):
             # fresh=1 is the page's "check again": every card is fetched, also one inside its CARD_TTL
             app.agents.refresh_cards(force=one("fresh") == "1")
             self.send_json(200, {"ok": True, **app.agents.state()})
+        elif path == "/api/delegations":
+            # the page "Projects": the tasks with parts, what contradicts itself, who works (delegations.py); GitHub is asked beside it
+            self.send_json(200, {"ok": True, **app.scrub_tree(app.delegations.view(one("fresh") == "1"))})
         elif path == "/api/rounds":
             # the Bridges page: the rounds and who can be asked (rounds.py); fresh=1 asks every source and card again
             # n: how many of the finished ones; round: one that comes along whatever its age (a direct link)

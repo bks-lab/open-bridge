@@ -139,13 +139,18 @@ class WorkVerbs:
         return run.ok
 
     def v_do_it(self, ctx: Ctx, keys: list[str], target: str | None = None, note: str | None = None,
-                yes: bool = False) -> None:
+                yes: bool = False, said: str | None = None, saw: str | None = None) -> None:
         """Let the AI do it: a your-yes item with an action of its own is approved, everything else started on.
         With `yes` (Do's first answer) it is the briefing's yes (control.md: yes = inbox.py approve): every inbox item
         but an only-you one is approved, so the briefing no longer asks for it, and the Bridge starts on the ones
         whose yes nothing would run (no action of their own, no tab at work on them)."""
         entries = self.entries(keys)
         rows = [e["row"] for e in entries]
+        if said or saw:
+            if not yes or note or not said:
+                raise self.not_applicable("`said` goes with a plain yes", "said")
+            self.yes_as_said(ctx, rows, said, target, saw)
+            return
         if yes and not note and rows and all(r.get("inbox_state") == "approved" for r in rows):
             # Do it in I'll do on an item whose yes is given: it starts now instead of on the next pass (round 3 of the
             # four answers: the bucket promised it, the card had no Do it)
@@ -175,6 +180,42 @@ class WorkVerbs:
             self.launch(ctx, rest, "go", target or self.app.cfg.target)
         if not approve and not rest and not ctx.failed:
             ctx.note(self.tx["nothing_to_do"])
+
+    def still_asked(self, ids: list) -> list[dict]:
+        """These inbox items as a new reading of the inbox has them, each still open in the strict sense: not approved,
+        put off or ended. Called under the write lock, right before the write"""
+        self.app.inbox_cache = (0.0, None)      # a click a moment ago in another browser counts
+        listing = self.app.inbox_listing()
+        if listing is None:
+            raise ActionError(503, "inbox_silent", self.tx["inbox_silent"], None)
+        items = {i.get("id"): i for i in listing if isinstance(i, dict)}
+        found = [items.get(i) or {} for i in ids]
+        if any(i.get("state") != "open" for i in found):
+            raise ActionError(409, "point_moved", self.tx["point_moved"], None)
+        return found
+
+    def yes_as_said(self, ctx: Ctx, rows: list[dict], said: str, target: str | None, saw: str | None) -> None:
+        """The yes of a page that said beforehand what it does (delegations.py yes_plan), worked out again at the click:
+        an agent starts only where both say so, a command runs only when it is the one the page showed. Anything that
+        moved on since refuses the yes or leaves it at the approval; `yes_did` of the answer is what it came to,
+        `failed` with `yes_failed` (why) when the yes went in and the agent did not start."""
+        found = self.still_asked([r.get("inbox_id") for r in rows]) if all(r.get("inbox_id") for r in rows) else []
+        if not found or any(i.get("gate") == "only-you" for i in found):
+            raise self.not_applicable("a yes with `said` goes to inbox items a yes can approve", "keys")
+        plans = [self.app.delegations.yes_plan(i) for i in found]
+        if any(p["do"] == "run" and (said != "run" or p["saw"] != saw) for p in plans):
+            raise ActionError(409, "command_moved", self.tx["command_moved"], None)
+        did = []
+        for row, plan in zip(rows, plans):
+            does = plan["do"] if plan["do"] == said else "approve"
+            if not self.approve(ctx, row, None if does == "run" else self.tx["approved_only"]):
+                return
+            self.app.delegations.on_answer()
+            if does == "start" and self.launch(ctx, [row], "go", target or self.app.cfg.target) == "failed":
+                does = "failed"
+                ctx.extra["yes_failed"] = self.app.scrub(re.sub(r"^ERROR:?\s*", "", ctx.start_report))
+            did.append(does)
+        ctx.extra["yes_did"] = did[0] if len(set(did)) == 1 else "approve"
 
     def run_now(self, ctx: Ctx, entries: list[dict], target: str | None) -> None:
         """Approved items started now: one with an action of its own by the runner's pass (inbox.py run, as the
@@ -1117,7 +1158,7 @@ class WorkVerbs:
             self.settle_soon(ctx)
 
     def v_settle(self, ctx: Ctx, keys: list[str], outcome: str, text: str | None = None, stream: bool = False,
-                 reason: str | None = None) -> None:
+                 reason: str | None = None, unanswered: bool = False) -> None:
         """Done or not doing, for any row: a finite task closes through task.py, an inbox item closes or
         drops, every other row (a GitHub issue, an application, a deadline from a protocol) leaves the
         briefing for good, while its source stays as it is. A stream never settles. All rows are checked
@@ -1139,6 +1180,8 @@ class WorkVerbs:
             else:
                 plan.append(("other", key, row))
         extra = f": {text}" if text else ""
+        if unanswered:
+            self.still_asked([self.inbox_id(row) for kind, _, row in plan if kind == "inbox"])
         tasks = [k for kind, k, _ in plan if kind == "task"]
         if tasks:
             self.v_task_close(ctx, tasks, outcome, text, stream)

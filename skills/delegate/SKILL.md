@@ -130,7 +130,8 @@ git -C <repo> worktree add -b <type>/<name> <repo>-wt-<part> origin/<default bra
 [`assets/part-order.md`](assets/part-order.md): it knows nothing but that text. Say the
 model on every start, from `bridge-config.yaml` `models:`: an open order takes the
 strongest, one with a given path the middle one. Sharpen the order before you take a
-stronger model.
+stronger model. Begin the description of every sub-agent, a checker's too, with the id of its
+part and a colon: `jobs: build the notice`. Only then the cockpit's page Projects shows it on that part.
 
 **Three at a time**, fewer when their tests are heavy: agents that starve each other
 report failures that are none. Agents run the tests of what they touched; the full

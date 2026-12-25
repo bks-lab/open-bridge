@@ -17,6 +17,7 @@ import { CHAT } from './text-chat.js'
 import { A2A } from './text-a2a.js'
 import { BRIDGES } from './text-bridges.js'
 import { DATA_ROOMS } from './text-data-rooms.js'
+import { DELEGATIONS } from './text-delegations.js'
 
 /** The CLI an error names ("the claude CLI is not available"), or null */
 const cliName = e => /\bthe (\S+) CLI\b/.exec(String(e?.message ?? ''))?.[1] ?? null
@@ -1313,6 +1314,7 @@ const en = {
   a2a: A2A.en,
   bridges: BRIDGES.en,
   dataRooms: DATA_ROOMS.en,
+  delegations: DELEGATIONS.en,
   agentsTab: 'A2A connections',
   agentsIntro: 'A2A agents this Bridge may ask. Nothing goes out without your click.',
   agentsListHide: 'Hide the list of agents for more room',
@@ -1688,6 +1690,8 @@ const en = {
     stale_tab: 'This tab is gone or changed meanwhile.',
     tab_moved: 'The tab moved on before the answer, nothing was sent.',
     point_moved: 'Answered elsewhere meanwhile, nothing was written. The page shows it as it is now.',
+    command_moved: 'The command changed meanwhile, nothing was approved. The page shows it as it is now.',
+    inbox_silent: 'The inbox did not answer, nothing was written. Try it again.',
     tab_draft: 'Something is typed in that tab, nothing was sent.',
     control_tab: 'The control session keeps its name.',
     task_tab_name: 'This tab\'s name comes from its task and stays.',
@@ -3244,6 +3248,7 @@ const de = {
   a2a: A2A.de,
   bridges: BRIDGES.de,
   dataRooms: DATA_ROOMS.de,
+  delegations: DELEGATIONS.de,
   agentsTab: 'A2A-Zugänge',
   agentsIntro: 'A2A-Agenten, die diese Bridge fragen darf. Nichts geht ohne deinen Klick hinaus.',
   agentsListHide: 'Liste der Agenten ausblenden, mehr Platz für das Gespräch',
@@ -3609,6 +3614,8 @@ const de = {
     stale_tab: 'Dieser Tab ist weg oder hat sich geändert.',
     tab_moved: 'Der Tab ist inzwischen weiter, es wurde nichts gesendet.',
     point_moved: 'Inzwischen anderswo beantwortet, es wurde nichts geschrieben. Die Seite zeigt den Punkt jetzt, wie er ist.',
+    command_moved: 'Der Befehl hat sich inzwischen geändert, es wurde nichts freigegeben. Die Seite zeigt ihn jetzt, wie er ist.',
+    inbox_silent: 'Der Posteingang hat nicht geantwortet, es wurde nichts geschrieben. Versuch es noch einmal.',
     tab_draft: 'Im Tab steht ein Entwurf, es wurde nichts gesendet.',
     control_tab: 'Die Steuersitzung behält ihren Namen.',
     task_tab_name: 'Der Name dieses Tabs kommt von seiner Aufgabe und bleibt.',

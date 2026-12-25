@@ -597,6 +597,7 @@ class Collector:
                 self.ended_ms = self.app.clock()
                 self.pass_ms = max(0.0, self.ended_ms - self.started_ms)
             self.app.broadcast("loading", self.loading_state())
+        self.app.delegations.on_model()     # a write under work/ ends in a pass: an item filed or answered
         return True
 
     def drain(self) -> None:

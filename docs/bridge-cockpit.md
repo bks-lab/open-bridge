@@ -1,7 +1,7 @@
 ---
 summary: "The Bridge cockpit, a local web page that watches and steers the whole Bridge: switch it on in bridge-config.yaml (cockpit:), open it with /cockpit or scripts/bridge-cockpit.py, decide rows, steer agent tabs and ask Claude or Codex from the browser. Covers the three columns, the Files tab, the news ticker, the status pages and their folders, the task check, the GitHub filters, a page's search over every day before with Ask AI, the keyboard, the safety model, the Setup page, the relay mod cockpit-relay, the files under .bridge/cockpit/, how to build the briefing profile it shows, and what to do when something is off."
 type: guide
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - bridge-cockpit-dev.md
   - briefings.md
@@ -327,7 +327,7 @@ the next, the same choice as Settings, Appearance, Colours), and Help (`?`) last
 Explain first in it, then the topics of the look-up card and the tour. The
 look-up card stands in Settings, Appearance. Under it sits the page bar. In front stand the
 tabs of every day: "Start" (a new visit opens on it, a reload stays where it
-was), "Today" (the briefing), "Files" (the records, a search first, see [The Files
+was), "Today" (the briefing), "Projects" (only where a task has parts, see [Projects](#projects)), "Files" (the records, a search first, see [The Files
 tab](#the-files-tab)), "Chat", then the profile's pages with the
 default `group: main` (Work and Operations in a typical profile). Behind them
 come Background jobs (unless the profile places it under a page,
@@ -3874,6 +3874,81 @@ click on the branch leaves it. Cmd or Ctrl Enter in the box sends as well.
 
 The settings page switches `enabled` and `auto` on top of the config, kept in
 `.bridge/cockpit/guide.json`, with its own "Reset to config".
+
+### Projects
+
+The tab Projects (`@delegations`, right after the briefing) shows every open task and stream that several agents
+build, so one page answers what runs, what waits for you and what does not add up. It reads the `parts:` of each
+STATUS.md ([work-system.md](work-system.md#parts-one-task-several-agents), skill `delegate`). Without such a task there
+is no tab. Its number counts only what waits for you: the open decisions and questions of these tasks.
+`?page=delegations` opens it.
+
+From top to bottom:
+
+- **Waits for you**: one question at a time with its recommendation. One click answers exactly one question: the card
+  stays on it, says what was answered, offers **Undo**, and the next one comes only with **Next question** at the far
+  right. What comes in meanwhile changes the count, never the question or the text being typed; the text stays with its
+  question. One that was settled or put off elsewhere says so in its place. Escape closes the field and keeps the text.
+  **No** closes the item as not wanted, with your reason if you give one. **Answer ...** closes it as done with your
+  words as its note. A question that is no yes or no (`kind: question`) takes only words, and what only you can do
+  (`gate: only-you`) has no Yes. The answer stands on the inbox item; the coordinator reads it there.
+
+  What **Yes** does stands under the buttons:
+
+  | The item | Yes |
+  |---|---|
+  | has an action of its own | runs it on the next pass; the command is shown |
+  | has none, and nobody works on the task | approves it and starts an agent on it |
+  | has none, and a session or tab works on the task | only approves it. The coordinator is not told yet, say it in its tab |
+  | has none, and no terminal could start an agent | only approves it |
+
+  The server works this out again at the click (`do_it` with `said`): it starts an agent only where the page said so and
+  it still holds, and refuses the yes when the item's command is not the one the page showed (`saw`), which then shows
+  the new one. An agent that could not be started leaves the yes standing: the card says why, with **Undo**. Undo takes
+  back the yes, not an agent it started: the card says that it keeps running. A **No** or an answer from this page is
+  refused once the question has any answer, a yes included (`settle` with `unanswered`), also while the agent of that
+  yes is still starting; every other page hears of the answer before the start is over.
+- **Does not add up**: where two sources say different things.
+
+  | The list says | and |
+  |---|---|
+  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ...". One answered and not taken up yet is none either, see below |
+  | waits for you | you answered, and the same question (same key) was filed again since: your answer stands beside it |
+  | done | GitHub says the pull request is still open, in an answer read after the STATUS.md was last changed |
+  | not done | GitHub says it is merged, or closed without a merge |
+  | being built or checked | it is certain that no session works on it: its own sessions rest, or, where it has none, none without a task is at work or in a state nobody could read (the control tab does not count), and nothing of the task moved for 15 minutes. A part whose open pull request waits for its CI is left out |
+
+  A source that did not answer contradicts nothing. What could not be read is said in a line at the end of the page.
+- **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
+  the cards with a question, then those with a contradiction, then those at work, then the rest. A list that does not
+  hold shows the sentence that says why instead of its parts.
+- **Runs without a project**: sessions with sub-agents at work that belong to no task.
+
+**Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
+that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
+parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
+built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
+request has a failing check. **Answered** is a part the list still says waits for you, whose question you approved, or
+whose question you closed or dropped in the last 24 hours: your answer is given, the coordinator has not taken it up
+yet. It is no contradiction and does not count as waiting for you. Only the newest question of the part counts, and only
+an answer whose event proves a person: a click in the cockpit (`by: web`) or a button on the phone (`via`). A command
+line names only its machine or its `--by`: an item closed that way is no answer, and about a yes given that way the page
+says nothing for 24 hours. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
+answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
+needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
+
+**An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
+notice`), upper or lower case. Every other agent stands on the card. Which session works on which task is what the
+Sessions view knows: a link by hand, the task's own tab, or what the session was seen working on. A question belongs to
+a part when its key says so (`delegate:<task>:<part>:...`).
+
+`GET /api/delegations` answers from memory and never waits for GitHub. Opening the page asks GitHub beside it for at most
+12 pull requests, through `briefing.py detail`, which keeps each answer for ten minutes; a part the list calls done
+since that answer is asked past it. The next ones follow a minute later at the earliest, while the page is on screen. A
+merged one is not asked again, and three calls in a row without an answer end the round. Until then a pull request reads
+"state unknown". An inbox that did not answer is asked again after a minute.
+
+The people of a served cockpit (`served.access`) get neither the page nor its data.
 
 ### Data Rooms
 

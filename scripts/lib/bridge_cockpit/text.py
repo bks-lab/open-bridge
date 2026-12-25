@@ -97,11 +97,14 @@ EN: dict = {
 
     # result notes (keys after the text.ts key)
     "approved_note": "Yes given, it runs on the next pass",
+    "approved_only": "Yes given",
     "approved_pending": "runs on the next pass: {title}",
     "approve_failed": "Let AI do it failed: {err}",
     "later_back": "Later, back on {until}",
     "planned_back": "Planned for {until}",
     "point_moved": "Answered elsewhere meanwhile, nothing was written. The page shows it as it is now.",
+    "command_moved": "The command changed meanwhile, nothing was approved. The page shows it as it is now.",
+    "inbox_silent": "The inbox did not answer, nothing was written. Try it again.",
     "later_note": "Later until {until}",
     # Later to the watch list (lib/answers.py LIST_DAY): no day, so none is named
     "list_note": "On the watch list, without a day",
@@ -586,11 +589,14 @@ DE: dict = {
     "control_not_waiting": "Der {ws}-Tab arbeitet gerade, nichts getippt",
 
     "approved_note": "Freigegeben, es läuft beim nächsten Durchlauf",
+    "approved_only": "Freigegeben",
     "approved_pending": "läuft beim nächsten Durchlauf: {title}",
     "approve_failed": "AI machen lassen ging nicht: {err}",
     "later_back": "Später, zurück am {until}",
     "planned_back": "Eingeplant für {until}",
     "point_moved": "Inzwischen anderswo beantwortet, es wurde nichts geschrieben. Die Seite zeigt den Punkt jetzt, wie er ist.",
+    "command_moved": "Der Befehl hat sich inzwischen geändert, es wurde nichts freigegeben. Die Seite zeigt ihn jetzt, wie er ist.",
+    "inbox_silent": "Der Posteingang hat nicht geantwortet, es wurde nichts geschrieben. Versuch es noch einmal.",
     "later_note": "Später bis {until}",
     "list_note": "Auf der Merkliste, ohne Tag",
     "list_back": "Auf der Merkliste, ohne Tag",
