@@ -8,7 +8,7 @@ agent tabs, the number of every page) keeps its last value of each day, so the p
 the day before. Two weeks are kept, nothing older.
 
 Ids are the ones the page makes (logic.js homeCatalog): `q:<section>:<slug of the label>`, `c:waiting`,
-`c:tabs`, `p:<page>`. The week's closed tasks come from work/done/<YYYY-MM>/<slug>/STATUS.md, `closed:`.
+`p:<page>`. The week's closed tasks come from work/done/<YYYY-MM>/<slug>/STATUS.md, `closed:`.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def quotas(model: dict) -> dict:
 
 def counts(model: dict) -> dict:
     c = model.get("counts") or {}
-    out = {"c:waiting": int(c.get("now") or 0), "c:tabs": int(c.get("waiting_tabs") or 0)}
+    out = {"c:waiting": int(c.get("now") or 0)}
     for page in model.get("pages") or []:
         badge = page.get("badge")
         if isinstance(badge, dict) and isinstance(badge.get("n"), int):
