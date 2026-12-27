@@ -298,6 +298,9 @@ const WORDS = {
     'Old forms taken off the website': 'Alte Formulare von der Website genommen', 'The list of the old forms': 'Die Liste der alten Formulare', 'The forms are gone': 'Die Formulare sind weg',
     'Collect the open points of the monthly meeting and find out who does what.': 'Sammle die offenen Punkte vom Monatstreffen und finde heraus, wer was macht.',
     'Write the changelog entry for the release and check every link in it.': 'Schreibe den Changelog-Eintrag für das Release und prüfe jeden Link darin.', 'Polish the release': 'Dem Release den letzten Schliff geben',
+    'The yearly report on two pages': 'Der Jahresbericht auf zwei Seiten', 'The numbers of the year': 'Die Zahlen des Jahres', 'The draft': 'Der Entwurf',
+    'Compare two export formats': 'Zwei Exportformate vergleichen', 'Old photos on the shared drive': 'Alte Fotos auf dem gemeinsamen Laufwerk',
+    'Compare the two export formats and say which one the app should use.': 'Vergleiche die beiden Exportformate und sag, welches die App nehmen soll.', 'Find the photos on the shared drive that exist twice.': 'Finde die Fotos auf dem gemeinsamen Laufwerk, die es doppelt gibt.',
     'Ask the two teams for their old names': 'Die zwei Teams nach ihren alten Namen fragen', 'Tell the office that the folder moved': 'Dem Büro sagen, dass der Ordner umgezogen ist',
     'screenshots: take the setup steps': 'screenshots: die Schritte der Einrichtung aufnehmen',
     'The demo report shows a new member where they stand': 'Der Demo-Bericht zeigt einem neuen Mitglied, wo es steht',
@@ -1334,7 +1337,7 @@ export function buildState(now = Date.now(), opts = {}) {
     agents: empty ? { peers: [], convs: [] } : agentsState(now),
     // the shared counts of the Bridges page (rounds.py state)
     rounds: { on: true, unread: empty ? 0 : 2, rev: 1, polling: false, sending: [] },
-    delegations: { on: !empty, waiting: empty ? 0 : 1, rev: 1 },
+    delegations: { on: !empty, waiting: empty ? 0 : 2, rev: 1 },
     triage: empty ? { running: null, error: null, last: null, items: {} } : triageState(now),
     launch: launchState(LAUNCH_CONFIG, !!createMockJev),
     ticker: tickerState(TICKER_CONFIG, now),
@@ -1731,7 +1734,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     const parts = list.map(p => ({ needs: [], held: null, answer: null, again: null, unsure: false, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
-    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
+    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
       total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
   }
   const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
@@ -1739,7 +1742,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
   const cards = [
     project({ slug: 'demo-task', title: 'Guide for new team members', asks: answered ? 0 : 1, tab: { ref: 'surface:12', name: 'demo-task research', workspace: 'Demo', state: 'waiting' } }, guide,
       { screenshots: [agent('p1', 'screenshots: take the setup steps', 6)] }, { outline: { github: 'merged' }, report: { asks: !answered }, tests: { github: 'open', ci: 'running' } }),
-    project({ slug: 'alpha-release', title: 'Reports as a file in the app', agents: [agent('p4', 'Look for a library that writes the format', 2)], tab: { ref: 'surface:7', name: 'alpha-release', workspace: 'Ops', state: 'working' },
+    project({ slug: 'alpha-release', title: 'Reports as a file in the app', agents: [agent('p4', 'Look for a library that writes the format', 2)], tab: { ref: 'surface:7', name: 'alpha-release', workspace: 'Ops', state: 'needs-you' }, tab_asks: true,
       contradictions: [{ kind: 'no_question', parts: ['pilot'], red: [] }] }, [
       { id: 'format', what: 'The file format, written down and agreed', state: 'done', repo: 'acme/app', pr: 'acme/app#21', url: url(21), checked: 'a second agent wrote and read a file' },
       { id: 'jobs', what: 'The job that writes the file every night', state: 'building', needs: ['format'], repo: 'acme/app', branch: 'feat/export-job' },
@@ -1748,16 +1751,19 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
       { id: 'pilot', what: 'The first file for a pilot group', state: 'decision', needs: ['format'], result: 'deliverables/first-file.csv', checked: 'opened it in two programs' }],
     { jobs: [agent('p2', 'jobs: write the nightly job', 14)], notice: [agent('p3', 'notice: check the text on a phone', 3)] },
     { format: { github: 'merged' }, notice: { github: 'open', ci: 'failing', shown: 'stuck' } })]
-  cards.push(...made.map(x => project({ slug: x.slug, title: x.title, unsplit: x.session ? 'unaware' : 'splitting', at_work: true }, [])))
+  cards.push(...made.map(x => project({ slug: x.slug, title: x.title, ...(x.ended ? { unsplit: 'nobody', at_work: false, start: true, go_on: { how: 'start' } } : { unsplit: x.session ? 'unaware' : 'splitting' }) }, [])))
   const quiet = (band, days, over, list, left = {}, live = {}) => {
     const card = project({ at_work: false, band, quiet_since_ms: now - days * DAY, ...over }, list, {}, live)
+    if (card.start) card.go_on = { how: 'start' }
     return { ...card, close: card.stream ? null : demoClose(card, left) }
   }
   cards.push(
-    quiet('now', 0.1, { slug: 'help-texts', title: 'Shorter texts on the help pages', start: true }, [
+    quiet('now', 0.01, { slug: 'help-texts', title: 'Shorter texts on the help pages', start: true }, [
       { id: 'first-day', what: 'The page about the first day', state: 'done', checked: 'two colleagues read it' }, { id: 'holidays', what: 'The page about holidays', state: 'open' }]),
     ...(going.has('supplier-list') ? [project({ slug: 'supplier-list', title: 'One list of all suppliers', agents: [agent('p9', 'One list without doubles', 0)] }, DEMO_SUPPLIERS)]
-      : [quiet('resting', 3, { slug: 'supplier-list', title: 'One list of all suppliers', start: true }, DEMO_SUPPLIERS, { steps: ['Ask the two teams for their old names'] })]),
+      : [quiet('resting', 3, { slug: 'supplier-list', title: 'One list of all suppliers', start: true, next_said: 'Ask the two teams for their old names' }, DEMO_SUPPLIERS, { steps: ['Ask the two teams for their old names'] })]),
+    quiet('resting', 2, { slug: 'yearly-report', title: 'The yearly report on two pages', go_on: { how: 'tab' }, tab: { ref: 'surface:10', name: 'report-draft', workspace: 'Demo', state: 'waiting' } }, [
+      { id: 'numbers', what: 'The numbers of the year', state: 'done' }, { id: 'draft', what: 'The draft', state: 'open', needs: ['numbers'] }]),
     quiet('resting', 6, { slug: 'dead-links', key: 'streams/dead-links', stream: true, title: 'Links that lead nowhere' }, [
       { id: 'handbook', what: 'The links of the handbook', state: 'done' }, { id: 'website', what: 'The links of the website', state: 'done' }]),
     quiet('finished', 1, { slug: 'welcome-mail', title: 'A welcome mail that people read' }, [
@@ -1768,15 +1774,19 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     quiet('finished', 4, { slug: DEMO_MOVED, title: 'Old forms taken off the website' }, [
       { id: 'list', what: 'The list of the old forms', state: 'done' }, { id: 'forms', what: 'The forms are gone', state: 'done', needs: ['list'] }], { items: moved ? 1 : 0 }))
   const seen = [
-    { id: '9f2c6a17', sid: DEMO_LOOSE, name: 'demo-bridge-notes', workspace: 'Demo', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0, active_min: 74,
+    { tab_asks: false, id: '9f2c6a17', sid: DEMO_LOOSE, name: 'demo-bridge-notes', workspace: 'Demo', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0, active_min: 74,
       agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)], started_ms: now - 80 * MIN, quiet_since_ms: null, band: 'now', task: null,
       goal: 'Collect the open points of the monthly meeting and find out who does what.' },
-    { id: '5b7d1e20', sid: DEMO_QUIET, name: 'demo-bridge-changelog', workspace: 'Ops', project: 'demo-bridge', tab: { ref: 'surface:13', name: 'changelog', workspace: 'Ops', state: 'waiting' }, running: 0, more_agents: 0, active_min: 95,
+    { tab_asks: false, id: '5b7d1e20', sid: DEMO_QUIET, name: 'demo-bridge-changelog', workspace: 'Ops', project: 'demo-bridge', tab: { ref: 'surface:13', name: 'changelog', workspace: 'Ops', state: 'waiting' }, running: 0, more_agents: 0, active_min: 95,
       agents: [], started_ms: now - 5 * 60 * MIN, quiet_since_ms: now - 130 * MIN, band: 'resting', task: { slug: 'release-polish', title: 'Polish the release', stream: false },
       goal: 'Write the changelog entry for the release and check every link in it.' }].filter(x => !made.some(m => m.session === x.sid))
   const also = [{ id: '1c9e4f33', sid: '1c9e4f33-0000-4000-8000-000000000000', name: 'demo-bridge-search', workspace: 'Docs', tab: { ref: 'surface:14', name: 'docs search', workspace: 'Docs', state: 'working' } },
     ...seen.filter(x => hidden.has(x.sid) && x.band === 'now').map(({ id, sid, name, workspace, tab }) => ({ id, sid, name, workspace, tab }))]
-  const shown = { cards: cards.filter(x => !gone.has(x.slug)), seen: seen.filter(x => !hidden.has(x.sid)), also }
+  const ended = [{ id: 'c2a90b14', sid: 'c2a90b14-0000-4000-8000-000000000000', name: 'Compare two export formats', ended_ms: now - 15 * 60 * MIN, task: { slug: 'release-polish', title: 'Polish the release', stream: false },
+      goal: 'Compare the two export formats and say which one the app should use.' },
+    { id: 'd7e13f58', sid: 'd7e13f58-0000-4000-8000-000000000000', name: 'Old photos on the shared drive', ended_ms: now - 2 * DAY, task: null, goal: 'Find the photos on the shared drive that exist twice.' }].filter(x => !hidden.has(x.sid) && !made.some(m => m.session === x.sid))
+  const beyond = { tasks: 7, tasks_doing: 2, inbox: 3, bridges: ['team-bridge', 'home-bridge'] }
+  const shown = { ended, beyond, cards: cards.filter(x => !gone.has(x.slug)), seen: seen.filter(x => !hidden.has(x.sid)), also }
   return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
     answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
     questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
@@ -2925,7 +2935,7 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
-        const none = { cards: [], questions: [], answers: [], seen: [], also: [], running: 0, sources: { sessions: true, inbox: true, asking: false } }
+        const none = { cards: [], questions: [], answers: [], seen: [], also: [], ended: [], beyond: null, running: 0, sources: { sessions: true, inbox: true, asking: false } }
         return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold, projectsMade, projectsDid)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
@@ -3088,19 +3098,19 @@ export function createMockTransport(opts = {}) {
             emit('delegations', state.delegations)
           }, 12000)
           if (args.yes) Object.assign(result, { yes_did: 'approve', undo: [{ title: DEMO_QUESTION, kind: 'inbox', undo: { verb: 'inbox_reopen', args: { id: DEMO_QUESTION.slice(6) } } }] })
-          state.delegations = { ...state.delegations, waiting: 0, rev: state.delegations.rev + 1 }
+          state.delegations = { ...state.delegations, waiting: 1, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)
         }
         if (verb === 'inbox_reopen' && args.id === DEMO_QUESTION.slice(6) && projectAnswer) {
           projectAnswer = null
-          state.delegations = { ...state.delegations, waiting: 1, rev: state.delegations.rev + 1 }
+          state.delegations = { ...state.delegations, waiting: 2, rev: state.delegations.rev + 1 }
           wait(() => emit('delegations', state.delegations), 60)
         }
         if (verb === 'project_new') {
           // one form makes one project, as on the server
           const was = projectsMade.find(x => x.form === args.form)
           const title = (args.name || String(args.goal ?? '').trim().split('\n')[0]).slice(0, 80)
-          const made = was ?? { form: args.form, slug: `project-${projectsMade.length + 1}`, title, session: args.session ?? null }
+          const made = was ?? { form: args.form, slug: `project-${projectsMade.length + 1}`, title, session: args.session ?? null, ended: ['c2a90b14', 'd7e13f58'].includes(args.session?.slice(0, 8)) }
           if (!was) projectsMade.push(made)
           projectsTell()
           return ok({ ...result, note: '', project: { slug: made.slug, ...(was ? { again: true } : {}) } })
