@@ -242,6 +242,15 @@ def s_shelve(w: World) -> None:
     w.act("shelve", key="task:demo-task", reason="after the release", until=TOMORROW)
 
 
+def s_project(w: World) -> None:
+    """A project closed from its card, and the undo it hands out"""
+    folder = w.root / "work" / "tasks" / "export"
+    folder.mkdir(parents=True)
+    (folder / "STATUS.md").write_text("---\nstatus: review\nlast_updated: 2026-10-08\nparts: []\n---\n\n# Export\n", encoding="utf-8")
+    res = w.act("project_close", slug="export", saw=w.app.delegations.view()["cards"][0]["close"]["saw"])
+    w.act("task_reopen", **res["undo"][0]["undo"]["args"])
+
+
 def s_merge(w: World) -> None:
     """Merge on the Work through page, and its undo: task.py merge with the heading, task.py unmerge with --as"""
     from lib.bridge_cockpit.actions_work import merge_marks
@@ -476,6 +485,7 @@ SCENARIOS = {
     "filed": Scenario(s_filed, {"inbox.add", "workplace.launch"}),
     "waits": Scenario(s_waits, {"inbox.defer", "task.wait"}),
     "shelve": Scenario(s_shelve, {"task.shelve"}),
+    "project": Scenario(s_project, {"task.close", "task.reopen"}),
     "park": Scenario(s_park, {"task.status"}),
     "to_task": Scenario(s_to_task, {"task.new"}),
     "merge": Scenario(s_merge, {"task.merge", "task.unmerge"}, config=FLOW_CFG),

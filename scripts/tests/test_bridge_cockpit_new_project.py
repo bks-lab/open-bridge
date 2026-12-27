@@ -212,14 +212,14 @@ def test_a_task_of_which_nobody_said_that_it_is_a_project_has_no_card(b):
 def test_a_session_becomes_a_project_without_a_coordinator_and_without_a_word_into_its_tab(b):
     drives(b)                                                                  # nothing is launched, so no driver is needed
     b.sessions(session(1, agents=[agent("Look for a library")]))
-    assert [x["sid"] for x in b.view()["loose"]] == [SID.format(1)]            # also where no project is there yet
+    assert [x["sid"] for x in b.view()["also"]] == [SID.format(1)]            # also where no project is there yet
     before = len(b.world.runner.calls)
     res = b.make(name="session 1", session=SID.format(1))
     assert res["ok"] and res["project"] == {"slug": "session-1"}
     assert b.app.store.session_links()[SID.format(1)]["how"] == "hand"
     assert {b.world.runner.key(c) for c in b.world.runner.calls[before:]} <= {"task.new", "inbox.list", "briefing.collect", "workplace.tasks"}
     card = b.card("session-1")
-    assert (card["unsplit"], card["start"]) == ("unaware", False) and b.view()["loose"] == []
+    assert (card["unsplit"], card["start"]) == ("unaware", False) and b.view()["also"] == []
     assert b.make(name="session 1", session=SID.format(1))["project"]["again"] is True and b.launched == []
     b.sessions(session(1, status="idle"), session(2, "session-1"))             # a coordinator's own tab
     assert b.card("session-1")["unsplit"] == "splitting"

@@ -308,6 +308,37 @@ class WorkVerbs:
             return
         self.start_coordinator(ctx, slug, title)
 
+    def v_project_close(self, ctx: Ctx, slug: str, saw: str) -> None:
+        """A project closed from its card, as task_close closes a task that is done. What stays behind is worked out again:
+        a question, a step or somebody at work since the page showed it refuses the click, and so does a second one"""
+        self.app.tabs.poll(asks=False)
+        found = self.app.delegations.closing(slug)
+        if found is None or found[1]["saw"] != saw:
+            raise ActionError(409, "point_moved", self.tx["project_moved"], "saw")
+        self.close_rows(ctx, [(m.task_row(slug, found[0]), {})], "done")
+        self.app.delegations.on_answer()
+
+    def session_name(self, session: str) -> str | None:
+        return next((m.short(x.get("name") or session[:8], 40) for x in self.app.sessions.state() if x.get("sid") == session), None)
+
+    def v_work_hide(self, ctx: Ctx, session: str) -> None:
+        """"Not a project": the work of this session is not listed as recognised any more"""
+        name = self.session_name(session)
+        if name is None:
+            raise ActionError(409, "stale_row", "no such session here", "session")
+        self.app.store.hide_work(session)
+        ctx.subject = session
+        ctx.extra["undo"] = [{"title": name, "kind": "other", "undo": {"verb": "work_unhide", "args": {"session": session}}}]
+        ctx.note(self.tx["work_hidden"].format(name=name))
+        self.app.delegations.update()
+
+    def v_work_unhide(self, ctx: Ctx, session: str) -> None:
+        if not self.app.store.unhide_work(session):
+            raise ActionError(409, "stale_row", "the session is not hidden", "session")
+        ctx.subject = session
+        ctx.note(self.tx["work_unhidden"].format(name=self.session_name(session) or session[:8]))
+        self.app.delegations.update()
+
     def v_advise(self, ctx: Ctx, keys: list[str], note: str | None = None) -> None:
         if note:
             self.start_noted(ctx, self.entries(keys), note, "report", self.app.cfg.target)
@@ -1181,7 +1212,10 @@ class WorkVerbs:
         return run.ok, run.err or ""
 
     def v_task_close(self, ctx: Ctx, keys: list[str], reason: str, text: str | None = None, stream: bool = False) -> None:
-        rows = self.task_rows(keys, closing=True, stream=stream)
+        self.close_rows(ctx, self.task_rows(keys, closing=True, stream=stream), reason, text)
+
+    def close_rows(self, ctx: Ctx, rows: list[tuple[dict, dict]], reason: str, text: str | None = None) -> None:
+        """Close the tasks of these (row, out), each with the undo that gives it back its status"""
         done = failed = 0
         for row, out in rows:
             slug = self.slug(row)

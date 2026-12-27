@@ -103,6 +103,11 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     # one that runs without a project and becomes this one (then no coordinator starts)
     "project_new": {"form": ("form_id", True), "goal": ("typed", True), "released": ("typed", False), "name": ("title", False),
                     "area": ("line", False), "session": ("session_id", False)},
+    # a project closed from its card: `saw` the mark of what the page said would stay behind (delegations.py close_of)
+    "project_close": {"slug": ("slug", True), "saw": ("command_mark", True)},
+    # work the page recognised is no project, for this session, and taken back
+    "work_hide": {"session": ("session_id", True)},
+    "work_unhide": {"session": ("session_id", True)},
     "advise": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "start_agent": {"keys": ("keys", True), "model": ("launch_model", False), "effort": ("launch_effort", False), "note": ("text", False)},
     "collect_context": {"key": ("key", True), "model": ("launch_model", False), "effort": ("launch_effort", False),
@@ -354,7 +359,7 @@ READ_ONLY_VERBS = frozenset({"snapshot_list", "organize_propose", "workspace_pla
 # only stores with their own locks (store.py, launch.py, ticker.py, guide.py, features.py): they never wait for a write
 # that runs
 LOCAL_VERBS = frozenset({"person_settings", "ask_engine", "pin", "hide", "home_tiles", "ticker_settings", "ticker_settings_reset", "launch_settings",
-                         "launch_settings_reset", "session_link", "run_seen", "finding_ack", "finding_unack",
+                         "launch_settings_reset", "session_link", "work_hide", "work_unhide", "run_seen", "finding_ack", "finding_unack",
                          "seen_read", "seen_unread", "seen_focus", "guide_read", "guide_settings", "guide_settings_reset",
                          "tour_done", "tour_reset", "explain_note", "flow_themes_run", "flow_theme_move", "flow_theme_new",
                          "flow_theme_rename", "flow_activity_summary", "flow_instruct", "files_ask", "timeline_ask", "tab_keys",

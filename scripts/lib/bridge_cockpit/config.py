@@ -24,6 +24,7 @@ from . import describe as dsc
 from . import guide as gd
 from . import origin as og
 from . import prio as pr
+from . import recognise as rec
 from . import seen as sn
 from . import signin as si
 from . import themes as thm
@@ -176,6 +177,8 @@ class WebConfig:
     # the files tab's question to its records (cockpit.files_search, files_search_of): {enabled, budget_per_day,
     # model, block}; off by default, block empty
     files_search: dict = field(default_factory=lambda: files_search_defaults())
+    # the slash commands whose session is never work without a project (cockpit.projects.routine, recognise.py)
+    projects_routine: tuple = rec.ROUTINE
     # what the history search reads besides the work system (history_paths_of): the raw meeting transcripts
     # (work.meetings.raw_record_dir under doc_sensor.onedrive_root), None for none, and the meeting folders below
     # the root (work.meetings.home_dir)
@@ -462,7 +465,7 @@ BLOCK = {
     "files_scope": ("choice", "files_scope", FILES_SCOPES),
     "origin_map": ("origin_map",), "describe": ("describe",), "a2a_sources": ("a2a_sources",),
     "flow": ("flow",), "work_views": ("work_views",), "files_search": ("files_search",),
-    "served": ("served",),
+    "projects": ("projects",), "served": ("served",),
 }
 USAGE_KEYS = ("remotes", "remote_file", "host", "clicks")   # read by usage.remote_hosts, clicks by the loader
 # cockpit.local_name: the page also answers under <label>.localhost (RFC 6761: always this computer)
@@ -565,6 +568,28 @@ def _check_usage(value: Any, where: str) -> list[str]:
         elif not isinstance(v, str) or not v.strip():
             out.append(f"{at}: must be text, got {_show(v)}; using \"~/.bridge/resources/usage.json\"")
     return out
+
+
+COMMAND_NAME_RE = re.compile(r"[\w:.-]{1,64}")
+
+
+def projects_routine_of(value: Any) -> tuple[tuple, list[str]]:
+    """cockpit.projects.routine as command names without their slash, and a warning for what is left out. A list is
+    taken as it is, an empty one means that nothing is a routine; anything else keeps the default"""
+    where = "cockpit.projects"
+    if value is None:
+        return rec.ROUTINE, []
+    if not isinstance(value, dict):
+        return rec.ROUTINE, [f"{where}: must be a mapping, got {_show(value)}; using the defaults"]
+    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k != "routine"]
+    words = value.get("routine")
+    if words is None:
+        return rec.ROUTINE, warnings
+    if not isinstance(words, list):
+        return rec.ROUTINE, [*warnings, f"{where}.routine: must be a list of slash commands, got {_show(words)}; using the defaults"]
+    names = [w.strip().lstrip("/") if isinstance(w, str) else "" for w in words]
+    warnings += [f"{where}.routine: {_show(w)} is no slash command; ignored" for w, n in zip(words, names) if not COMMAND_NAME_RE.fullmatch(n)]
+    return tuple(dict.fromkeys(n for n in names if COMMAND_NAME_RE.fullmatch(n))), warnings
 
 
 def origin_map_of(value: Any) -> tuple[tuple, list[str]]:
@@ -744,6 +769,9 @@ def check_block(block: Any, cfg: WebConfig, where: str = "cockpit", keys: dict =
             continue
         if kind == "origin_map":
             out += origin_map_of(value)[1]
+            continue
+        if kind == "projects":
+            out += projects_routine_of(value)[1]
             continue
         if kind == "describe":
             out += dsc.check(value, cfg.describe, at)
@@ -946,7 +974,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     focus_to_files=w.get("focus_to_files") is True, work_tab=w.get("work_tab") is not False,
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
-                    a2a_sources=peer_sources,
+                    a2a_sources=peer_sources, projects_routine=projects_routine_of(w.get("projects"))[0],
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,

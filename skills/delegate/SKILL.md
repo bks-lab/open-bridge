@@ -224,8 +224,9 @@ Every part that lands, and every merge, gets its row in the log (`scripts/worklo
 --append`), like any other work.
 
 Remove worktrees you created once their branch is merged and `git status` in them is
-empty. Then `/task-close-postmortem`, or leave the task in `review` when the person
-wants to look first.
+empty. Then set the task to `review` (`python3 scripts/task.py status <slug> review`) and tell the person it is
+finished: they close it on the cockpit's page Projects, or tell you to close it (`/task-close-postmortem`). The last
+`done` is theirs ([`docs/work-system.md`](../../docs/work-system.md)).
 
 ## 7. What comes back to the person
 

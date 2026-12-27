@@ -115,6 +115,7 @@ their defaults:
 | `work_tab` | `true` | `enable` writes `false` for a first cockpit (no `cockpit:` block yet, or an empty one); a block that is there keeps the tab until you say so. `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions, the task check and Jev get theirs back |
 | `focus_to_files` | `false` | `true`: when the focus on the start page runs out, its calm card and its last step lead on into the Files view of the work tab rather than to the tasks |
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
+| `projects.routine` | `[briefing, debrief, doc-system, archive, checkup, inbox, calendar]` | the slash commands whose session the page Projects never lists as work without a project, however long it runs, see [Projects](#projects). Your list replaces this one; `[]` means no command is a routine |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
 | `files_search.budget_per_day` | `20` | how many questions a day may go to the model; `0` none |
 | `files_search.model` | none | the model, `haiku`, `sonnet` or `opus`; none: the service `cockpit-files` of `workflow/ai-services/` (default Haiku) |
@@ -3923,7 +3924,8 @@ From top to bottom:
 - **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
   the cards with a question, then those with a contradiction, then those at work, then the rest. A list that does not
   hold shows the sentence that says why instead of its parts.
-- **Runs without a project**: sessions with sub-agents at work that belong to no task, each with **Make it a project**.
+- **Work without a project**: sessions at something bigger that no card shows, each with **Make it a project**, see
+  [below](#work-recognised-without-a-project).
 
 **New project** opens a form beside the page: the goal, what the coordinator may do without asking (optional), a name
 (optional, else the first line of the goal) and the area, the one the page is narrowed to filled in. The form says what
@@ -3940,6 +3942,55 @@ only the task.
 - **Without a terminal that can start agents** the button is off, the reason stands under it, and nothing is created.
 - What you typed stays through Escape and every update of the page, until you send it or press **Cancel**. A reload of
   the page forgets it.
+
+#### Now, resting, finished
+
+The server gives every card a `band`:
+
+| `band` | When |
+|---|---|
+| `finished` | at least one part is done and every other one done or dropped, no question about it is open or put off, nothing contradicts itself and nobody is at work. Never a stream, a list that does not hold, a list without parts or one where all were dropped |
+| `now` | a question waits for you, somebody is at work or a coordinator is on its way, or it moved in the last 24 hours |
+| `resting` | all the rest, a stream whose parts are all done too |
+
+An inbox that did not answer, or sessions not read yet, count as unknown: nothing is called finished until both have
+answered. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
+where that is earlier, since a git pull writes that time anew; a session of the task that moved later counts instead. A resting card with
+a part that can start (`next`) offers **Start the coordinator** too, by the rules below.
+
+**Closing a project** (`project_close`) is a click on its card, for every project that is no stream and has nobody at
+work. `close` says what would stay behind, as numbers: open lines under `## Next Steps` (an untouched line of the
+template does not count), inbox items that are open, put off or waiting (`null`: the inbox did not answer), parts neither
+done nor dropped, and open pull requests. The click carries the mark of exactly that (`saw`). The server looks again, and where anything of it
+changed, or somebody is at work by now, it closes nothing and answers `409 point_moved`, a second click on the same button
+included. Otherwise the task closes as done, as everywhere else, and **Undo** brings it back with the status it had.
+
+#### Work recognised without a project
+
+`seen` lists the live sessions of this Bridge that are at something bigger and have no card. A session counts once it
+
+- started at least 2 sub-agents and was active for 20 minutes, or was active for 60 minutes, and
+- did not begin with a routine: a slash command of `projects.routine`, or the start text of an inbox tab.
+
+Active is the time between two events of its transcript up to ten minutes apart; what its sub-agents wrote counts as
+activity, and what overlaps counts once. It is worked out from the files, so it does not matter whether a page was open.
+Once a session counts, it stays. It stands under `now` while it works or was quiet for less than 30 minutes, then under
+`resting`, and leaves after 12 quiet hours or when it ends. The control tab and the sessions of another Bridge never
+stand there. `task` names the task without parts it is known to work on; that can be a guess, so it is a note.
+`goal` is your first prompt, at most 600 characters, to fill in the form **New project**. It goes to the owner's page
+only and into no log. `flow.infer_sessions` does not switch this reading off.
+
+`also` names what else is at work right now: below that rule, a routine, or hidden.
+
+**Not a project** (`work_hide`) takes a session off the list for good, on this machine, for the newest 300 of them.
+Its Undo is `work_unhide`.
+
+A transcript is read from where the last scan stopped, at most 32 MB of all of them per scan.
+
+The verbs of the page: `project_new`, `coordinator_start`, `project_close {slug, saw}`, `work_hide {session}`,
+`work_unhide {session}`. All are the owner's only.
+
+#### Not split yet
 
 The card of a project not split yet says that the coordinator is splitting it, or that nobody works on it, with the
 button to start one. **Make it a project** opens the same form with the name of the session. It creates the task and links the

@@ -185,13 +185,11 @@ def test_more_agents_than_the_scan_lists_are_counted(b):
     assert (card["running"], card["more_agents"]) == (15, 14)
 
 
-def test_sessions_with_agents_and_no_task_run_without_a_project(b):
+def test_every_agent_on_the_page_is_counted(b):
     write_task(b.root, "export", [part("jobs", "building")])
     write_task(b.root, "plain", None)
-    b.sessions(session(1, "export", [agent("jobs: a")]), session(2, None, [agent("tidy up")]), session(3, None), session(4, "plain", [agent("x")]))
-    view = b.view()
-    assert [x["name"] for x in view["loose"]] == ["session 2"]
-    assert view["loose"][0]["agents"][0]["description"] == "tidy up" and view["running"] == 2
+    b.sessions(session(1, "export", [agent("jobs: a")]), session(2, None, [agent("tidy up")]), session(3, None, status="idle"), session(4, "plain", [agent("x")]))
+    assert b.view()["running"] == 3 and "loose" not in b.view()
 
 
 # ------------------------------------------------------------ what contradicts itself
