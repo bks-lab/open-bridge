@@ -406,6 +406,18 @@ def test_a_prompt_is_what_the_person_wrote(c):
     assert len(prompt("word " * 400)[0]) <= 600
     for content, more in (("<command-name>/clear</command-name>", {}), ("x", {"isMeta": True}), ("x", {"isSidechain": True}), ([{"type": "tool_result"}], {}), (7, {})):
         assert prompt(content, **more) is None, content
+    assert prompt("x", origin={"kind": "human"}) and prompt("x", origin=None) and prompt("x", origin={})
+    for kind in ("task-notification", "schedule"):
+        assert prompt("<task-notification>The agent built the export</task-notification>", origin={"kind": kind}) is None
+
+
+def test_a_sub_agents_report_is_neither_the_goal_nor_a_routine(c):
+    path = c.session(1, prompt=None)
+    machine = {"origin": {"kind": "task-notification"}}
+    add(path, {"type": "user", "message": {"content": "/briefing of the agent that built it"}, **machine}, {"type": "user", "message": {"content": "The agent built the whole export"}, **machine},
+        {"type": "user", "message": {"content": "Build the yearly export"}, "origin": {"kind": "human"}})
+    c.write(path, every(90, 0))
+    assert c.scan()[0] == ["work 1"] and c.b.view()["seen"][0]["goal"] == "Build the yearly export"
 
 
 def test_work_leaves_when_it_is_quiet_for_long_or_its_session_ends(c):
@@ -516,7 +528,10 @@ def test_a_growing_transcript_does_not_tell_every_page_every_time(c):
 
 
 @pytest.mark.parametrize("prompts, goal", [
-    (["test"], ""), (["test", "go on", "Build the yearly export"], "Build the yearly export"), (["/delegate build the yearly export of all"], ""),
+    (["test"], ""), (["test", "go on", "Build the yearly export"], "Build the yearly export"), (["/delegate build the yearly export of all"], "build the yearly export of all"),
+    (["<command-message>delegate</command-message><command-name>/delegate</command-name><command-args>build the yearly export</command-args>"], "build the yearly export"),
+    (["/delegate it", "Build the yearly export"], "Build the yearly export"), (["Hello", "/briefing the whole work of this week"], ""),
+    (["<bash-input>ls -la /some/long/folder</bash-input>", "<pasted_content id=\"1\">a text of some length</pasted_content>"], ""),
     (["[Pasted text #1 +20 lines]", "https://example.org/a/long/address", "~/a/long/path/to/some/file.md", "```\nTraceback, line 4\n```"], ""),
     (["see https://example.org/a and build it"], "see https://example.org/a and build it"),
     (["ok"] * 10 + ["Build the yearly export"], "")])
@@ -823,6 +838,19 @@ def test_ended_sessions_are_looked_for_only_when_a_page_asks_and_a_minute_apart(
     assert len(looks) == 2
 
 
+def test_the_page_says_while_ended_work_is_read_for_the_first_time(c):
+    b, later = c.b, []
+    b.page.looked_back, b.page.look_ms, b.page.start_thread = False, None, later.append
+    assert b.view()["sources"]["ended"] is False
+    b.events.clear()
+    later.pop()()
+    assert b.view()["sources"]["ended"] is True and [n for n, _ in b.events] == ["delegations"]       # also without any found
+    b.world.clock.now += dg.LOOK_GAP_MS
+    assert b.view()["sources"]["ended"] is True and len(later) == 1
+    object.__setattr__(b.app.cfg, "projects_recognise", False)
+    assert dg.Delegations(b.app).looked_back is True
+
+
 def test_an_ended_session_can_be_hidden_or_kept_as_a_project(c):
     b = c.b
     drives(b, "launch")
@@ -874,14 +902,38 @@ def test_beyond_counts_what_is_not_on_the_page(b):
         (folder / "STATUS.md").write_text(f"---\nstatus: {status}\n---\n\n# X\n", encoding="utf-8")
     b.items = [question(), question(2, task="other"), question(3, kind="draft", task=None), question(4, kind="fyi"), question(5, state="deferred"), question(6, task="other", state="approved")]
     b.app.bridges.state = lambda: [{"name": "Kim's Bridge", "path": "/x"}]
-    assert b.view()["beyond"] == {"tasks": 3, "tasks_doing": 2, "inbox": 2, "bridges": ["Kim's Bridge"]}      # demo-task is the third
+    assert b.view()["beyond"] == {"tasks": 3, "tasks_doing": 2, "inbox": 2, "closed": 0, "bridges": ["Kim's Bridge"]}      # demo-task is the third
     b.items = None
     assert b.view()["beyond"]["inbox"] is None
 
 
+def test_questions_a_closed_project_left_behind_are_counted_apart(b):
+    put(b, "gone", updated=0)
+    put(b, "there", updated=0, status="done")
+    ask = lambda n, task, **more: question(n, task=task, **{"from": dg.COORDINATOR, **more})      # noqa: E731
+    b.items = [ask(1, "gone"), ask(2, "gone", kind="question"), ask(3, "gone", kind="draft"), ask(4, "gone", **{"from": "homebox"}), ask(5, "gone", state="done"), ask(6, "nowhere"), ask(7, None),
+               ask(8, "demo-task")]
+    assert b.view()["beyond"]["closed"] == 0
+    close_task(b, "gone", 0)
+    assert (b.view()["beyond"]["closed"], b.view()["beyond"]["inbox"]) == (2, 7)
+    b.items = [ask(1, "there")]
+    assert b.view()["beyond"]["closed"] == 1                            # done, and still in its folder
+    b.items = None
+    assert b.view()["beyond"]["closed"] is None
+
+
+def test_the_names_of_the_other_bridges_are_read_only_when_a_page_asks(b):
+    asked = []
+    b.app.bridges.state = lambda: asked.append(1) or []
+    b.page.on_sessions()
+    b.page.state()
+    b.page.update(tell=True)
+    assert asked == [] and b.view()["beyond"]["bridges"] == [] and asked == [1]
+
+
 def test_beyond_is_there_without_any_project(b):
     b.items = [question()]
-    assert b.view()["beyond"] == {"tasks": 1, "tasks_doing": 1, "inbox": 1, "bridges": []} and b.page.state() == {"on": False, "waiting": 0, "rev": 0}
+    assert b.view()["beyond"] == {"tasks": 1, "tasks_doing": 1, "inbox": 1, "closed": 0, "bridges": []} and b.page.state() == {"on": False, "waiting": 0, "rev": 0}
     b.items = None
     assert b.view()["beyond"]["inbox"] is None
 

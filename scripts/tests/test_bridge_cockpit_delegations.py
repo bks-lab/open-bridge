@@ -75,6 +75,7 @@ class Bridge:
             if thread.name == "bridge-cockpit-delegations":
                 thread.join(30)
         self.page.start_thread = lambda run: run()
+        self.page.looked_back = True            # the first look for ended sessions tells every page, a test of its own
         self.pulls: dict = {}
         self.items: list | None = []
         self.asked: list[str] = []

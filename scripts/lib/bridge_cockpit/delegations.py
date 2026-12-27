@@ -341,10 +341,11 @@ class Delegations:
         self.titles: dict[str, tuple] = {}      # STATUS.md without parts -> (mtime, size, title)
         self.plain: dict[str, str | None] = {}  # path of an open task without parts -> its status
         self.tied: dict[str, str] = {}          # live session -> the card it stood on last
-        self.closed: dict[str, float | None] = {}       # slug of a task that is not open -> when it closed
+        self.closed: dict[str, float] = {}       # slug of a task that is not open -> when it closed
         self.before = Recogniser(app.cfg.projects_routine)      # of the sessions that ended
         self.past: dict[str, dict] = {}         # sid -> {moved, cwd} of those
         self.look_ms: float | None = None
+        self.looked_back = not app.cfg.projects_recognise       # whether that was done once
         self.looking = False
         self.built: dict = dict(NOTHING)
         self.told = ""
@@ -396,7 +397,9 @@ class Delegations:
                     times.append(min(path.stat().st_mtime * 1000, float("inf") if day is None else day))
                 except OSError:
                     continue
-            self.closed[slug] = max(times, default=None)
+            if not times:               # it may be closed on another machine and come with a pull
+                return None
+            self.closed[slug] = max(times)
         return self.closed[slug]
 
     def asks_in(self, session: dict) -> bool:
@@ -563,7 +566,7 @@ class Delegations:
                               sort_keys=True, default=str)
             with self.lock:
                 self.built = built
-                if (said == self.told and not tell) or (bare and not self.told):
+                if not tell and (said == self.told or (bare and not self.told)):
                     return
                 self.told = said
                 self.rev += 1
@@ -674,10 +677,20 @@ class Delegations:
         beyond = {"tasks": len(self.plain), "tasks_doing": sum(s == "doing" for s in self.plain.values()),
                   "inbox": None if items is None else sum(isinstance(i, dict) and i.get("state") == "open" and i.get("kind") in WAITS
                                                           and i.get("id") not in {q["id"] for q in questions} for i in items),
-                  "bridges": [b["name"] for b in self.app.bridges.state()]}
+                  "closed": None if items is None else sum(self.left_behind(i) for i in items)}
         return {"cards": cards, "questions": questions, "answers": answers, "seen": seen, "also": also,
                 "ended": self.ended(apart, set(of_slug), live, now), "beyond": beyond,
                 "running": sum(c["running"] for c in cards) + sum(x["agents"]["running_count"] for x, _ in apart), "inbox": items is not None}
+
+    def left_behind(self, item: Any) -> bool:
+        """Whether an open question of a coordinator belongs to a project that is closed by now"""
+        if not isinstance(item, dict) or item.get("state") != "open" or item.get("kind") not in ASKS or item.get("from") != COORDINATOR:
+            return False
+        slug = item.get("task")
+        if not isinstance(slug, str) or not details.SLUG_RE.match(slug):
+            return False
+        here = [kept for path, kept in self.files.items() if Path(path).parent.name == slug]
+        return all(not kept[2] and kept[3] == "done" for kept in here) if here else self.closed_ms(slug) is not None
 
     def without_project(self, sessions: list[tuple[dict, str | None]], now: float) -> tuple[list[dict], list[dict]]:
         """(seen, also): the work recognised in these (session, slug of a task without parts), and what else is at
@@ -758,8 +771,8 @@ class Delegations:
                 self.app.log_error(f"delegations: ended sessions: {exc!r}")
             finally:
                 with self.lock:
-                    self.looking = False
-            self.update()
+                    first, self.looking, self.looked_back = not self.looked_back, False, True
+            self.update(tell=first)         # the page says that it is still being read
         self.start_thread(run)
 
     def spellings(self) -> tuple:
@@ -852,6 +865,8 @@ class Delegations:
         self.ask_github(tasks)
         self.look_back()
         self.update(inbox=True, tasks=tasks, force=fresh)
+        bridges = [b["name"] for b in self.app.bridges.state()]     # only when a page asks: it reads the registry
         with self.lock:
             built = {k: v for k, v in self.built.items() if k != "inbox"}
-            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "inbox": self.items is not None or not tasks, "asking": self.asking}}
+            built["beyond"] = {**built["beyond"], "bridges": bridges}
+            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "ended": self.looked_back, "inbox": self.items is not None or not tasks, "asking": self.asking}}

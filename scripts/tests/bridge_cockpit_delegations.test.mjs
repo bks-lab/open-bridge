@@ -834,9 +834,10 @@ test('the finished parts of a project at work are one line that opens, and stay 
   assert.equal(names().length, 4)
   await x.click(fold())
   x.ui({ projectView: 'flow' })
-  assert.deepEqual([x.el.$$('.dlg-col').length, names().length], [2, 2], 'the flow leaves the finished ones out as well')
-  await x.click(fold())
-  assert.deepEqual([x.el.$$('.dlg-col').length, names().length], [3, 4])
+  assert.deepEqual([x.el.$$('.dlg-col').length, names().length, fold()], [3, 4, null], 'the flow draws the finished ones too')
+  assert.equal(x.el.$$('[data-edge]').length, 2)
+  x.ui({ projectView: 'tiles' })
+  assert.deepEqual([names().length, !!fold()], [2, true])
 })
 
 test('a finished project shows no tile until its row is opened, and it stays open over an update', async () => {
@@ -892,7 +893,7 @@ test('a project with something open is asked about once, in its place, with all 
   const x = living({ cards, questions: [ask({ card: 'tasks/a', summary: 'Keep the old one?' })] }, serving(cards))
   const row = () => x.row('tasks/a')
   for (const w of [en.stays.steps(1), en.stays.items(1), en.stays.pulls(1)]) assert.ok(row().text().includes(w), w)
-  await x.click(row().button(en.close.close))
+  await x.click(row().button(en.close.ask))
   assert.deepEqual(x.sent, [])
   const asked = row().$('.dlg-sure')
   for (const w of ['“Tell the office”', '“Ask Kim”', '“acme/app#7”', en.close.sure]) assert.ok(asked.text().includes(w), w)
@@ -901,7 +902,7 @@ test('a project with something open is asked about once, in its place, with all 
   assert.deepEqual(x.sent, [])
   await x.click(asked.button(en.cancel))
   assert.ok(!row().$('.dlg-sure'))
-  await x.click(row().button(en.close.close))
+  await x.click(row().button(en.close.ask))
   await x.click(row().$('.dlg-sure').button(en.close.anyway))
   assert.equal(x.sent.length, 1)
   assert.ok(x.band('finished').text().includes(en.close.closed))
@@ -914,7 +915,7 @@ test('what the list leaves out is counted, open parts are named, a silent inbox 
   const words = x.el.$('.dlg-sure').text()
   for (const w of [en.stays.steps(3), en.stays.unknown(), `${en.stays.parts(2)}: “Deliver api”, “Deliver page”`]) assert.ok(words.includes(w), w)
   const silent = living({ cards: [FINISHED('f', { items: null })] })
-  await silent.click(silent.row('tasks/f').button(en.close.close))
+  await silent.click(silent.row('tasks/f').button(en.close.ask))
   assert.ok(silent.el.$('.dlg-sure') && !silent.sent.length)
 })
 
@@ -933,7 +934,7 @@ test('a refused close says that something changed and shows it as it is', async 
   await x.click(x.row('tasks/a').button(en.close.close))
   assert.ok(x.row('tasks/a').text().includes(en.close.moved) && x.row('tasks/a').text().includes(en.stays.steps(1)))
   assert.ok(!x.el.text().includes(en.close.closed))
-  await x.click(x.row('tasks/a').button(en.close.close))
+  await x.click(x.row('tasks/a').button(en.close.ask))
   assert.ok(x.el.$('.dlg-sure').text().includes('“Tell the office”') && x.sent.length === 1)
 })
 
@@ -1011,7 +1012,7 @@ test('a recognised session that rests is a row, and its task is a note, never th
 test('an update while a question stands: other words are named, a click right then counts for nothing, and it can vanish', async () => {
   const cards = [FINISHED('a', { steps: ['One'] })]
   const x = living({ cards }, serving(cards))
-  await x.click(x.row('tasks/a').button(en.close.close))
+  await x.click(x.row('tasks/a').button(en.close.ask))
   await x.live({ rev: 3 })
   assert.ok(x.el.$('.dlg-sure') && !x.el.$('.dlg-sure').text().includes(en.close.changed))
   later()
@@ -1258,9 +1259,9 @@ test('Continue: a start, a field for a tab that is open, a question first where 
   assert.equal(living({ cards: [RESTING('r', { go_on: null, start: false })] }).el.button(en.goOn), null)
   const said = steered({ cards: [RESTING('r', { next_said: 'Wait for the printer' })] })
   const row = () => said.row('tasks/r')
-  assert.ok(row().text().includes('Next: “Wait for the printer”') && !row().text().includes(en.nextPart))
+  assert.ok(row().text().includes('Note: “Wait for the printer”') && row().text().includes('Could come next: “Deliver page”'))
   await said.click(row().button(en.goOn))
-  assert.ok(!said.sent.length && row().$('.dlg-sure').text().includes('“Wait for the printer”'))
+  assert.ok(!said.sent.length && ['“Wait for the printer”', '“Deliver page”'].every(w => row().$('.dlg-sure').text().includes(w)))
   later()
   await said.live({ cards: [RESTING('r', { next_said: 'Print it' })] })
   await said.click(row().button(en.go.start), false)
@@ -1282,7 +1283,9 @@ test('what ended without a project is one folded line; it can be kept and hidden
   assert.ok(x.band('resting').text().includes(en.ended.title(2)) && !x.el.text().includes('Old photos'))
   assert.ok(x.el.$('.dlg-top').text().includes('Nothing running, no project waits for you'), 'it is not counted as resting')
   await x.click(x.el.$('.dlg-ended-open'))
-  assert.ok(x.row('seen/s7').text().includes('ended 3:00 h ago'))
+  assert.ok(x.row('seen/s7').text().includes('ended 3:00 h ago') && !x.el.text().includes(ENDED.goal))
+  await x.click(x.row('seen/s7').$('.dlg-row-open'))
+  assert.ok(x.row('seen/s7').text().includes(`${en.ended.first} ${ENDED.goal}`))
   await x.click(x.row('seen/s8').button(en.found.not))
   assert.deepEqual(x.sent[0], ['work_hide', { session: '00000000-0000-4000-8000-000000000008' }])
   assert.ok(x.row('seen/s8').text().includes(en.found.gone) && x.el.text().includes(en.ended.title(1)))
@@ -1295,10 +1298,20 @@ test('what ended without a project is one folded line; it can be kept and hidden
   assert.ok(x.el.button(en.startCoordinator))
 })
 
+test('ended work that is still being read is said to be, and no more once it was read', () => {
+  const x = over => living({ cards: [], sources: { sessions: true, ended: false, inbox: true, asking: false }, ...over })
+  assert.ok(x().band('resting').text().includes(en.ended.reading))
+  assert.ok(!x({ ended: [ENDED] }).el.text().includes(en.ended.reading) && !living({ cards: [] }).el.text().includes(en.ended.reading))
+  assert.deepEqual([en.ended.reading, text.TABLES.de.delegations.ended.reading], ['Ended work is still being read ...', 'Beendete Arbeit wird noch gelesen ...'])
+})
+
 test('the head and the foot say what this page does not cover, and nothing where it is not known', () => {
-  const beyond = { tasks: 4, tasks_doing: 1, inbox: 3, bridges: ['team'] }
+  const beyond = { tasks: 4, tasks_doing: 1, inbox: 3, closed: 0, bridges: ['team'] }
   const x = living({ cards: [card({ at_work: true })], beyond })
-  assert.ok(x.el.$('.dlg-top').text().includes('1 running, no project waits for you, 3 more in the inbox'))
+  const top = over => living({ cards: [card({ at_work: true })], beyond, ...over }).el.$('.dlg-top').text()
+  assert.ok(top().includes('1 running, no project waits for you, 3 entries wait in the inbox') && !top().includes('closed'))
+  assert.ok(top({ questions: [ask()] }).includes('one waits for you, 3 more in the inbox'))
+  assert.ok(top({ beyond: { ...beyond, inbox: 1, closed: 1 } }).includes('1 entry waits in the inbox, including 1 question from a closed project'))
   const foot = x.el.$('.dlg-beyond')
   assert.ok(foot.text().includes('4 open tasks have no parts') && foot.text().includes('1 of them in work') && foot.text().includes('team'))
   const dark = living({ cards: [card()], beyond: { ...beyond, inbox: null } })

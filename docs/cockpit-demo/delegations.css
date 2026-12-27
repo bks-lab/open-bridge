@@ -162,7 +162,6 @@
 .dlg-row-told { padding: 0 14px 14px 36px; }
 .dlg-row-told .dlg-broken { margin-top: 0; }
 .dlg p.dlg-row-told { margin: 0 14px 14px 36px; padding: 6px 10px; }
-.dlg-row-name { font-size: 15px; font-weight: 600; line-height: 1.4; padding-left: 24px; overflow-wrap: anywhere; }
 .dlg-row-meta .chip { background: transparent; }
 .dlg-row-text > .dlg-note { padding-left: 24px; }
 .dlg .dlg-note { overflow-wrap: anywhere; }
@@ -183,8 +182,8 @@
 .dlg .dlg-ended-open { font-size: 13px; font-weight: 500; color: var(--on-surface-muted); }
 .dlg ul.dlg-ended { list-style: none; margin: 0; padding: 0 0 0 24px; border-top: 1px solid var(--border); }
 .dlg .dlg-meta .dlg-state, .dlg-card-head .dlg-state { vertical-align: text-bottom; }
-.dlg [data-left]:focus, .dlg [data-said]:focus, .dlg-h:focus, .dlg-row-name:focus { outline: none; }
-.dlg [data-left]:focus-visible, .dlg [data-said]:focus-visible, .dlg-h:focus-visible, .dlg-row-name:focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; border-radius: var(--radius-sm); }
+.dlg [data-left]:focus, .dlg [data-said]:focus, .dlg-h:focus { outline: none; }
+.dlg [data-left]:focus-visible, .dlg [data-said]:focus-visible, .dlg-h:focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; border-radius: var(--radius-sm); }
 @media (max-width: 720px) {
   .dlg-row-head { flex-direction: column; align-items: stretch; }
   .dlg-row-head .btn-row { padding-left: 24px; }

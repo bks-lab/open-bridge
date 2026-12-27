@@ -3886,7 +3886,7 @@ page stands behind **More** where the terminal can start agents, for its button 
 `?page=delegations` opens it.
 
 The line under the heading counts what runs, rests and is finished and what waits for you, and links to what else waits in
-the inbox. From top to bottom:
+the inbox, among it the questions of a coordinator whose project is closed by now (`beyond.closed`). From top to bottom:
 
 - **Waits for you**: one question at a time with its recommendation. One click answers exactly one question: the card
   stays on it, says what was answered, offers **Undo**, and the next one comes only with **Next question** at the far
@@ -3949,10 +3949,10 @@ work, then the rest.
 
 - **A card** in Now says "2 of 8 done" and shows a bar with one piece per part, the parts and the agents at work. The
   finished parts are folded into one line. A list that does not hold shows the sentence that says why instead of its parts.
-- **A row** in Resting and Finished says when it last moved, and a resting one what comes next: the step the task names
-  itself (`next:` in its STATUS.md, `next_said`), else the first part that can start (`next`). A click opens its parts.
+- **A row** in Resting and Finished says when it last moved, and a resting one what comes next: the note the task
+  holds itself (`next:` in its STATUS.md, `next_said`) and the first part that can start (`next`). A click opens its parts.
 
-**Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
+**Tiles** and **Flow** show the same parts. Flow draws all of them, the finished ones too, and puts them in columns by what they need, with a line for each need (one
 that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
 parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
 built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
@@ -3984,7 +3984,7 @@ page only.
 - **Look in** shows the screen of the tab here, **To the tab** goes there.
 - **Continue** (`go_on`) starts the coordinator where nobody is there and the terminal can start one
   (`{how: "start"}`), or opens the message field where its tab is open, idle and asks nothing (`{how: "tab"}`). Where the
-  task names its next step itself, the page shows it and asks once before it starts a coordinator. A finished project has
+  task holds a note on what comes next, the page asks once before it starts a coordinator and names the note and the part. A finished project has
   no Continue.
 
 **Start the coordinator** (`start`, `workplace.py launch --mode delegate`) stands where a coordinator's question is open
@@ -3993,7 +3993,7 @@ nobody listens, works on the task or is on its way (`starting`). Only a click st
 What a Yes does is the same with the button there as without it.
 
 **Close** (`project_close`) closes the task as done, for every project that is no stream, has nobody at work and no tab
-that asks. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
+that asks. Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
 (`close`): `steps`, the open lines under `## Next Steps` (an untouched line of the template does not count), `items`, the
 inbox items `{id, summary}` that are open, put off or waiting (`null`: the inbox did not answer), `parts`, the ids of
 those neither done nor dropped, and `pulls`, the open pull requests. Steps and items are at most ten, each text at most
@@ -4020,15 +4020,18 @@ Once a session counts, it stays. After its task was closed it starts over: only 
 quiet hours or when it ends, never while its tab asks. The control tab and the sessions of another Bridge never stand
 there. `task` names an open task it is known to work on or to have looked at; that can be a guess, so it is a note.
 
-`goal`, which fills in the form, is the first of your first ten prompts that has at least 20 characters and is
-neither a slash command nor only something pasted, at most 600 characters, empty without one. It goes to the owner's page
+`goal`, which fills in the form, is the first of your first ten prompts that has at least 20 characters and is not only
+something pasted, at most 600 characters, empty without one. After a slash command that is no routine it is the words
+behind the command. What a program put into the session, such as the report of a sub-agent (`origin` in the transcript),
+is no prompt of yours. It goes to the owner's page
 only and into no log.
 
 `also` names what else is at work right now: below that rule, a routine, or hidden.
 
 `ended` holds the same kind of work whose session ended, or is quiet for more than 12 hours, for three days after it
 last moved, the newest 20: also after a restart of the computer. It stands folded under Resting as "Ended without a
-project". Left out is what belongs to a project or to a task closed since. The name is the title of its transcript.
+project"; a click on a row shows how it began. Until they were read once after a start of the cockpit, the page says that
+they are still being read (`sources.ended`). Left out is what belongs to a project or to a task closed since. The name is the title of its transcript.
 
 **Keep as a project** opens the form of a new project with the name and the goal filled in (`project_new` with
 `session`). It creates the task and links the session to it by hand, starts no coordinator and writes nothing into the

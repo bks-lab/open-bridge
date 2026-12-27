@@ -57,6 +57,9 @@ export function staysOpen(card) {
   return [...some('parts', id => what.get(id)), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
 }
 
+// what the question before a start is about: it changed when this did
+const goSaw = card => `${card.go_on?.how}/${card.next_said ?? ''}/${card.next?.[0] ?? ''}`
+
 /** What the person did on this page, kept outside the rows, since a closed project leaves the list: `left` by key (a
  *  project's, or seen/<id>) is what stands in its place until the page is left, `sure` the one question that is open (to
  *  close, or to go on), `told` why something did not happen, `went` a project that goes on, `msg` the message to a tab as
@@ -123,7 +126,7 @@ export function useSteps(data, c, root) {
   }, [listed, left, sure, went, msg, data])
   // the words of the open question changed under the reader: it says so, and a click right then counts for nothing
   const asked = sure && data.cards.find(x => x.key === sure.key)
-  const saw = asked ? (sure.kind === 'go' ? `${asked.go_on?.how}/${asked.next_said ?? ''}` : asked.close?.saw ?? null) : undefined
+  const saw = asked ? (sure.kind === 'go' ? goSaw(asked) : asked.close?.saw ?? null) : undefined
   useLayoutEffect(() => {
     if (!sure || saw === undefined || saw === sure.saw) return
     changed.current = Date.now()
@@ -219,7 +222,7 @@ export function useSteps(data, c, root) {
     goOn(card, place, e) {
       if (stray(e)) return
       if (sure?.key === card.key && sure.kind === 'go') setSure(null)
-      else if (card.next_said) ask('go', card, place, `${card.go_on?.how}/${card.next_said}`)
+      else if (card.next_said) ask('go', card, place, goSaw(card))
       else { want.current = ['data-head', card.key]; start(card, place) }
     },
     goSure(card, e) {
@@ -361,15 +364,8 @@ function Unsplit({ card, c, row }) {
     ${card.unsplit === 'unaware' ? html`<div class="dlg-say-it"><code>${say}</code><${Btn} icon="copy" u="project-copy" onClick=${() => c.copy(say)}>${u.copy}<//></div>` : null}`
 }
 
-/** The parts whose finished ones are folded away stand in columns of their own */
-export function levelsOf(parts, edges) {
-  const col = {}
-  const of = id => (col[id] ??= 1 + Math.max(-1, ...edges.filter(([, z]) => z === id).map(([a]) => of(a))))
-  return parts.map(p => ({ ...p, column: of(p.id) }))
-}
-
 /** The parts of a project: the bar, the finished ones as one line that opens, and what is open or at work. `whole`: an
- *  opened row with nothing left to do shows them at once */
+ *  opened row with nothing left to do shows them at once. The flow draws all of them, the finished ones too */
 function Parts({ card, s, c, h, whole = false }) {
   const d = T().delegations
   const over = card.parts.filter(p => ['done', 'dropped'].includes(p.shown))
@@ -380,22 +376,15 @@ function Parts({ card, s, c, h, whole = false }) {
   const picked = card.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)?.id ?? null
   const tile = p => html`<${Tile} key=${p.id} p=${p} at=${`${card.key}/${p.id}`} open=${picked === p.id} c=${c} />`
   const tiles = (list, words) => (list.length ? html`<div class="dlg-tiles" role="group" aria-label=${words}>${list.map(tile)}</div>` : null)
-  const flow = flowOf(card, s, h)
+  const flow = flowOf(card, s)
   return html`<div class="dlg-bar" aria-hidden="true">${BAR.flatMap(st => card.parts.filter(p => p.shown === st).map(p => html`<i key=${p.id} class=${`is-${st}`}></i>`))}</div>
-    ${over.length && !all ? html`<button type="button" class="dlg-fold" data-u="project-fold" aria-expanded=${shown ? 'true' : 'false'} onClick=${e => h.flip(fold, e)}><${Turn} />${d.folded(over.filter(p => p.shown === 'done').length, over.filter(p => p.shown === 'dropped').length)}</button>` : null}
+    ${over.length && !all && !flow ? html`<button type="button" class="dlg-fold" data-u="project-fold" aria-expanded=${shown ? 'true' : 'false'} onClick=${e => h.flip(fold, e)}><${Turn} />${d.folded(over.filter(p => p.shown === 'done').length, over.filter(p => p.shown === 'dropped').length)}</button>` : null}
     ${flow ? html`<${Flow} card=${flow} open=${picked} tile=${tile} />`
       : html`${shown ? tiles(over, d.parts(card.title)) : null}${tiles(rest, d.parts(card.title))}`}`
 }
 
-/** What the flow draws: all parts, or without the finished ones while those are folded; null where no line is left */
-function flowOf(card, s, h) {
-  if (s.ui.projectView !== 'flow') return null
-  const rest = card.parts.filter(p => !['done', 'dropped'].includes(p.shown))
-  if (h.open[`parts/${card.key}`] || !rest.length && card.band !== 'now') return card.edges.length ? card : null
-  const on = new Set(rest.map(p => p.id))
-  const edges = card.edges.filter(e => e.every(x => on.has(x)))
-  return edges.length ? { ...card, parts: levelsOf(rest, edges), edges } : null
-}
+/** What the flow draws: every part, so its lines show what came of what; null where no part needs another */
+const flowOf = (card, s) => (s.ui.projectView === 'flow' && card.edges.length ? card : null)
 
 const Turn = () => html`<span class="dlg-turn" aria-hidden="true"><${Icon} name="chevronRight" size=${18} /></span>`
 const Told = ({ words }) => (words ? html`<p class="dlg-broken" role="status">${words}</p>` : null)
@@ -434,7 +423,7 @@ function Sure({ card, h }) {
   if (h.sure.kind === 'go') {
     const can = card.go_on?.how === 'start' || card.start
     return html`<div class="dlg-sure" role="alert">${h.sure.changed && can ? html`<p>${d.close.changed}</p>` : null}
-      ${can ? html`${card.next_said ? html`<p>${d.go.said} ${isolated(d.quoted(card.next_said))}</p>` : null}<p>${d.go.sure}</p>` : html`<p>${d.go.busy}</p>`}
+      ${can ? html`${card.next_said ? html`<p>${d.go.said} ${isolated(d.quoted(card.next_said))}</p>` : null}${nextOf(card) ? html`<p>${d.nextPart} ${isolated(d.quoted(nextOf(card).what))}</p>` : null}<p>${d.go.sure}</p>` : html`<p>${d.go.busy}</p>`}
       <div class="btn-row" data-spot=${`sure/${card.key}`}>${can ? html`<${Btn} variant="primary" u="project-go-sure" onClick=${e => h.goSure(card, e)}>${d.go.start}<//>` : null}
         <${Btn} variant="ghost" u="project-close-not" onClick=${e => h.keep(card.key, e)}>${d.cancel}<//></div></div>`
   }
@@ -447,6 +436,9 @@ function Sure({ card, h }) {
     <div class="btn-row" data-spot=${`sure/${card.key}`}>${card.close ? html`<${Btn} variant="primary" u="project-close-sure" onClick=${e => h.surely(card, e)}>${list.length ? d.close.anyway : d.close.close}<//>` : null}
       <${Btn} variant="ghost" u="project-close-not" onClick=${e => h.keep(card.key, e)}>${d.cancel}<//></div></div>`
 }
+
+/** The part that could start next */
+const nextOf = card => card.parts.find(p => p.id === card.next?.[0])
 
 /** What stands where a project or a recognised session was: on its way out, gone with its Undo, or gone elsewhere */
 function Left({ k, g, h }) {
@@ -465,7 +457,7 @@ function Card({ card, s, c, h, place }) {
   const asks = staysOpen(card).length > 0
   const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null, movedWord(card.quiet_since_ms, s)]
-  return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s, h) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
+  return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
     <div class="dlg-card-head"><div><h4 class="dlg-title" id=${titleId(card)} tabindex="-1" data-head=${card.key}>${isolated(card.title)}</h4><p class="muted small"><${Dots} list=${meta} /></p></div>
       <div class="btn-row" data-spot=${card.key}>${card.close && !personOf(s) ? html`<${Btn} variant="ghost" u="project-close" onClick=${e => h.close(card, place, e)}>${asks ? d.close.ask : d.close.close}<//>` : null}
       <${Look} tab=${card.tab} s=${s} c=${c} />${card.tab ? html`<${Btn} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}</div></div>
@@ -494,7 +486,7 @@ function Row({ card, s, c, h, place }) {
   const rests = card.band === 'resting'
   const open = !!h.open[card.key]
   const stays = staysOpen(card)
-  const next = card.parts.find(p => p.id === card.next?.[0])
+  const next = nextOf(card)
   const mine = !personOf(s)
   const byTab = card.go_on?.how === 'tab' && card.tab
   const quiet = card.quiet_since_ms
@@ -503,11 +495,11 @@ function Row({ card, s, c, h, place }) {
     <p class="dlg-row-meta">${rests ? html`<span>${[count, card.stream ? d.stream : null, quiet ? d.quiet(dayWord(quiet)) : null].filter(Boolean).join(', ')}</span>`
       : html`<span class="dlg-state is-done"><${Mark} of="done" />${[count, movedWord(quiet, s)].filter(Boolean).join(', ')}</span>`}
       ${card.problem ? html`<${Warn}>${d.unreadable}<//>` : card.unsplit ? html`<span>${d.noParts}</span>` : null}
-      ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
+      ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : null}${next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
       ${stays.filter(x => x.kind !== 'parts').map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
       ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
-      ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${rests && stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
+      ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
     <${Sure} card=${card} h=${h} />
@@ -549,6 +541,9 @@ function Found({ x, s, c, h, place }) {
     <${Told} words=${h.told[key]} /><${FoundActs} x=${x} s=${s} c=${c} h=${h} place=${place} /><${Talk} k=${key} tab=${x.tab} asks=${x.tab_asks} s=${s} c=${c} h=${h} place=${place} /></section>`
 }
 
+/** What a session began with, in an opened row */
+const Began = ({ x }) => html`<div class="dlg-row-body"><p class="dlg-goal">${x.goal ? html`<span class="muted">${T().delegations.ended.first}</span> ${isolated(x.goal)}` : html`<span class="muted">${T().delegations.ended.none}</span>`}</p></div>`
+
 /** A recognised session that rests: opened it says what it began with, and takes a message */
 function FoundRow({ x, s, c, h, place }) {
   const d = T().delegations
@@ -558,18 +553,19 @@ function FoundRow({ x, s, c, h, place }) {
       <p class="dlg-row-meta"><span class="chip">${d.found.chip}</span><span><${Dots} list=${foundMeta(x, s)} /></span></p><${Task} x=${x} /></div>
     <${FoundActs} x=${x} s=${s} c=${c} h=${h} place=${place} tab /></div>
     ${h.told[key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[key]} /></div>` : null}
-    ${open ? html`<div class="dlg-row-body">${x.goal ? html`<p class="dlg-goal"><span class="muted">${d.ended.first}</span> ${isolated(x.goal)}</p>` : null}</div>` : null}
+    ${open ? html`<${Began} x=${x} />` : null}
     <div class="dlg-row-talk"><${Talk} k=${key} tab=${x.tab} asks=${x.tab_asks} s=${s} c=${c} h=${h} place=${place} quiet=${!open} look=${open} /></div></li>`
 }
 
 /** Sessions that ended and never became a project, behind one line */
-function Ended({ list, s, c, h }) {
+function Ended({ list, reading, s, c, h }) {
   const d = T().delegations
   const open = !!h.open.ended
-  const rows = lined('ended', list.map(x => ({ x, key: `seen/${x.id}`, title: x.name })), h, ({ x, key }, place) => html`<li class="dlg-row" key=${key} data-row=${key}><div class="dlg-row-head"><div class="dlg-row-text"><h4 class="dlg-row-h dlg-row-name" tabindex="-1" data-head=${key}>${isolated(x.name)}</h4>
+  const rows = lined('ended', list.map(x => ({ x, key: `seen/${x.id}`, title: x.name })), h, ({ x, key }, place) => html`<li class="dlg-row" key=${key} data-row=${key}><div class="dlg-row-head"><div class="dlg-row-text"><h4 class="dlg-row-h"><button type="button" class="dlg-row-open" data-head=${key} data-u="project-row" aria-expanded=${h.open[key] ? 'true' : 'false'} onClick=${e => h.flip(key, e)}><${Turn} /><span>${isolated(x.name)}</span></button></h4>
       <p class="dlg-row-meta"><span>${sinceWord(x.ended_ms, s, d.ended.ago, d.ended.on)}</span></p><${Task} x=${x} /></div><${FoundActs} x=${x} s=${s} c=${c} h=${h} place=${place} /></div>
-    ${h.told[key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[key]} /></div>` : null}</li>`)
-  if (!rows.length) return null
+    ${h.told[key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[key]} /></div>` : null}
+    ${h.open[key] ? html`<${Began} x=${x} />` : null}</li>`)
+  if (!rows.length) return reading ? html`<li class="dlg-row"><p class="muted small dlg-reading" role="status">${d.ended.reading}</p></li>` : null
   return html`<li class="dlg-row" data-row="ended"><div class="dlg-row-head"><button type="button" class="dlg-row-open dlg-ended-open" data-head="ended" data-u="project-ended" aria-expanded=${open ? 'true' : 'false'} onClick=${e => h.flip('ended', e)}><${Turn} /><span>${d.ended.title(list.filter(x => !h.left[`seen/${x.id}`]).length)}</span></button></div>
     ${open ? html`<ul class="dlg-ended">${rows}</ul>` : null}</li>`
 }
@@ -617,7 +613,8 @@ export function Bands({ data, s, c, h }) {
   const inNow = lined('now', [...now.cards, ...now.seen], h, (x, place) => (x.x ? html`<${Found} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Card} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} />`))
   const row = (x, place) => (x.x ? html`<${FoundRow} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Row} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} />`)
   const inResting = lined('resting', [...resting.cards, ...resting.seen], h, row)
-  const ended = data.ended.length || Object.values(h.left).some(g => g.band === 'ended')
+  const reading = data.sources.ended === false
+  const ended = reading || data.ended.length || Object.values(h.left).some(g => g.band === 'ended')
   const inFinished = lined('finished', finished.cards, h, row)
   const still = finished.cards.filter(x => x.close && !h.left[x.key])
   const many = !personOf(s) && still.length > 1 && still.some(x => !staysOpen(x).length)
@@ -627,7 +624,7 @@ export function Bands({ data, s, c, h }) {
       ${inNow.length ? html`<div class="dlg-grid">${inNow}</div>` : html`<p class="muted dlg-none">${none}</p>`}
       ${data.also.length ? html`<p class="muted small dlg-else">${d.also} ${data.also.map((x, i) => html`<${Keep} key=${x.id}>${i ? ', ' : ''}${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-also-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>`
         : isolated(foundName(x))}${x.tab?.workspace ?? x.workspace ? html` (${isolated(x.tab?.workspace ?? x.workspace)})` : null}<//>`)}</p>` : null}<//>
-    ${inResting.length || ended ? html`<${Band} id="resting"><ul class="panel dlg-rows">${inResting}<${Ended} key="ended" list=${data.ended} s=${s} c=${c} h=${h} /></ul><//>` : null}
+    ${inResting.length || ended ? html`<${Band} id="resting"><ul class="panel dlg-rows">${inResting}<${Ended} key="ended" list=${data.ended} reading=${reading} s=${s} c=${c} h=${h} /></ul><//>` : null}
     ${inFinished.length || together ? html`<${Band} id="finished" act=${many ? html`<${Btn} variant="ghost" u="project-close-all" onClick=${e => h.closeAll(still, e)}>${d.close.all}<//>` : null}>
       <ul class="panel dlg-rows"><${Together} key="all" h=${h} cards=${finished.cards} />${inFinished}</ul><//>` : null}`
 }
@@ -644,8 +641,8 @@ export function Headline({ data, h, c }) {
   const count = band => all.filter(x => x.band === band).length
   const waits = data.questions.length + all.filter(x => x.tab_asks && !data.questions.some(q => q.card === x.key)).length
   const words = [now || data.sources.sessions ? d.now(now) : null, count('resting') ? d.resting(count('resting')) : null, count('finished') ? d.finished(count('finished')) : null, waits || data.sources.inbox ? d.waits(waits) : d.unknown].filter(Boolean).join(', ')
-  const more = data.beyond?.inbox
-  return html`<p class="muted dlg-line">${words[0].toUpperCase() + words.slice(1)}${more ? html`, <button type="button" class="dlg-link" data-u="project-inbox" onClick=${() => c.setPage('briefing')}>${d.inbox(more)}</button>` : null}</p>`
+  const { inbox: more, closed } = data.beyond ?? {}
+  return html`<p class="muted dlg-line">${words[0].toUpperCase() + words.slice(1)}${more ? html`, <button type="button" class="dlg-link" data-u="project-inbox" onClick=${() => c.setPage('briefing')}>${d.inbox(more, waits)}${closed ? `, ${d.closed(closed)}` : ''}</button>` : null}</p>`
 }
 
 /** What this page does not cover, so that nobody takes it for everything */

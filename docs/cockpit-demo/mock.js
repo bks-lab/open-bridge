@@ -1785,9 +1785,9 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
   const ended = [{ id: 'c2a90b14', sid: 'c2a90b14-0000-4000-8000-000000000000', name: 'Compare two export formats', ended_ms: now - 15 * 60 * MIN, task: { slug: 'release-polish', title: 'Polish the release', stream: false },
       goal: 'Compare the two export formats and say which one the app should use.' },
     { id: 'd7e13f58', sid: 'd7e13f58-0000-4000-8000-000000000000', name: 'Old photos on the shared drive', ended_ms: now - 2 * DAY, task: null, goal: 'Find the photos on the shared drive that exist twice.' }].filter(x => !hidden.has(x.sid) && !made.some(m => m.session === x.sid))
-  const beyond = { tasks: 7, tasks_doing: 2, inbox: 3, bridges: ['team-bridge', 'home-bridge'] }
+  const beyond = { tasks: 7, tasks_doing: 2, inbox: 3, closed: 1, bridges: ['team-bridge', 'home-bridge'] }
   const shown = { ended, beyond, cards: cards.filter(x => !gone.has(x.slug)), seen: seen.filter(x => !hidden.has(x.sid)), also }
-  return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
+  return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, ended: true, inbox: true, asking: false },
     answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
     questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
       detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', back: null, yes: { do: 'approve', why: 'listens' } }] }
@@ -2935,7 +2935,7 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
-        const none = { cards: [], questions: [], answers: [], seen: [], also: [], ended: [], beyond: null, running: 0, sources: { sessions: true, inbox: true, asking: false } }
+        const none = { cards: [], questions: [], answers: [], seen: [], also: [], ended: [], beyond: { tasks: 0, tasks_doing: 0, inbox: 0, closed: 0, bridges: [] }, running: 0, sources: { sessions: true, ended: true, inbox: true, asking: false } }
         return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold, projectsMade, projectsDid)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them

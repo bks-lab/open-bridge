@@ -44,7 +44,7 @@ ROUTINE = ("briefing", "debrief", "doc-system", "archive", "checkup", "inbox", "
 # commands of the agent itself: they ask for nothing, the prompt after them is the first one
 HARNESS = frozenset("clear compact config context cost effort exit fast help login logout mcp model permissions plugin "
                     "rename resume status theme usage".split())
-COMMAND_RE = re.compile(r"<command-name>\s*/?([\w:.-]+)\s*</command-name>")
+ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 TYPED_RE = re.compile(r"/([\w:.-]+)(?=\s|\Z)")
 # how workplace.py launch_prompt begins for an inbox item, with and without a start note, whatever the mode
 INBOX_TAB_RE = re.compile(r"(?:The person gave you a sentence for this start: .{0,200}?inbox\.py show .{0,300}? disagree\. )?"
@@ -53,6 +53,8 @@ INBOX_TAB_RE = re.compile(r"(?:The person gave you a sentence for this start: .{
 STARTED_RE = re.compile(r"The person gave you a sentence for this start: |You are the (?:[\w-]+ ){0,3}(?:tab|coordinator) ")
 # nothing but what was pasted: a placeholder, an address, a path, a fenced block
 PASTE_RE = re.compile(r"(?:\s*(?:\[(?:Pasted text|Image)[^\]]*\]|https?://\S+|~?/\S+))+\s*|\s*```.*```\s*", re.S)
+# what stands in a prompt and is none: a text that was pasted, a command the person ran in the shell, and its output
+BLOCK_RE = re.compile(r"<(pasted_content|bash-input|bash-stdout|bash-stderr)\b[^>]*>.*?</\1>", re.S)
 # transcripts the agent writes for itself beside the sub-agents a session started
 OWN_AGENT_RE = re.compile(r"agent-a(?:compact|prompt_suggestion|side_question)-")
 
@@ -88,20 +90,31 @@ def time_in(line: bytes) -> dict | None:
 
 def prompt_of(entry: dict) -> tuple[str, str | None, bool] | None:
     """(what the person wrote, cut to GOAL_MAX, the slash command it starts with, whether an inbox tab was started with it)
-    of an event; None where it is no prompt"""
+    of an event; None where it is no prompt. With a command the words are what stands after it. An event whose `origin`
+    names something else than a person (a sub-agent's report, a schedule) is no prompt"""
     if entry.get("type") != "user" or any(entry.get(k) for k in ("isSidechain", "isMeta", "isCompactSummary")):
         return None
+    origin = entry.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return None
     content = (entry.get("message") if isinstance(entry.get("message"), dict) else {}).get("content")
-    text = guide._user_text(content)
-    typed = TYPED_RE.match(text or "")
-    command = typed[1] if typed else None
-    return None if not text or command in HARNESS else (guide.clean(text, GOAL_MAX), command, bool(INBOX_TAB_RE.match(text)))
+    if isinstance(content, list):
+        content = "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
+    content = BLOCK_RE.sub(" ", content) if isinstance(content, str) else ""
+    text = guide._user_text(content) or ""
+    typed = TYPED_RE.match(text)
+    if not text or (typed and typed[1] in HARNESS):
+        return None
+    args = ARGS_RE.search(content)
+    said = text if not typed else args[1] if args else text[typed.end():]
+    return guide.clean(said, GOAL_MAX), typed[1] if typed else None, bool(INBOX_TAB_RE.match(text))
 
 
-def goal_of(prompts: list, since: float = 0) -> str:
-    """The first of these (when, prompt_of) that says what the person wants, after `since`; "" without one"""
+def goal_of(prompts: list, since: float = 0, routine: frozenset = frozenset(ROUTINE)) -> str:
+    """The first of these (when, prompt_of) that says what the person wants, after `since`; "" without one. The words
+    after a routine command never do"""
     for when, (text, command, _) in prompts:
-        if (when or 0) >= since and not command and len(text) >= GOAL_MIN and not PASTE_RE.fullmatch(text) and not STARTED_RE.match(text):
+        if (when or 0) >= since and command not in routine and len(text) >= GOAL_MIN and not PASTE_RE.fullmatch(text) and not STARTED_RE.match(text):
             return text
     return ""
 
@@ -265,7 +278,7 @@ class Recogniser:
         active = sum(b - a for a, b in joined(spans))
         if (agents >= AGENTS_MIN and active >= WITH_AGENTS_MS or active >= ALONE_MS) and not self.is_routine(files[0].prompts):
             self.once.add((sid, since))
-        return {"agents": agents, "active_ms": active, "goal": goal_of(files[0].prompts, since), "big": (sid, since) in self.once, "title": files[0].title,
+        return {"agents": agents, "active_ms": active, "goal": goal_of(files[0].prompts, since, self.routine), "big": (sid, since) in self.once, "title": files[0].title,
                 "headless": bool(files[0].headless)}
 
     def strong(self, sid: str) -> list[str]:
