@@ -148,7 +148,7 @@ class Transcript:
 
     def same(self, fh: Any, st: os.stat_result) -> bool:
         """Whether what was read of the file still stands in it"""
-        if self.ino != st.st_ino or st.st_size < self.at or fh.read(len(self.head)) != self.head:
+        if self.ino != st.st_ino or fh.read(len(self.head)) != self.head:
             return False
         fh.seek(self.at - len(self.tail))
         return fh.read(len(self.tail)) == self.tail

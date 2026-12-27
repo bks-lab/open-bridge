@@ -260,7 +260,9 @@ def test_what_came_up_since_the_page_was_drawn_refuses_the_click(real, since):
         put(b, status="doing", updated=72 * HOUR)
     elif since == "work":
         b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
-        b.app.sessions.last = [session(1)]
+        def poll(*a, **k):                                              # only a new look at the sessions shows it
+            b.app.sessions.last = [session(1)]
+        b.app.tabs.poll = poll
     elif since == "inbox":
         b.items = None
     else:
@@ -681,6 +683,16 @@ def test_the_session_of_a_project_closed_ten_minutes_ago_is_no_new_work(c, how):
     assert (x["active_min"], x["goal"]) == (70, "")                     # the old goal was the old project's
 
 
+def test_the_agents_of_a_closed_project_do_not_count_for_what_comes_after(c):
+    put(c.b, updated=0)
+    c.b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
+    c.session(1, every(180, 0), subs=[every(100, 90), every(100, 90)])
+    close_task(c.b, "export", 30 * MIN)
+    assert c.scan()[0] == []                                            # half an hour, and both agents are older
+    c.write(c.file(1, "agent-a8"), [20]), c.write(c.file(1, "agent-a9"), [10])
+    assert c.scan()[0] == ["work 1"]
+
+
 def test_a_pull_does_not_move_the_day_of_a_close(c):
     put(c.b, updated=0)
     c.b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
@@ -728,6 +740,7 @@ def test_after_a_reboot_the_bigger_work_of_three_days_is_there_and_nothing_else(
     c.scan()
     ended(c)
     assert [x["sid"] for x in c.b.view()["ended"]] == [SID.format(1), SID.format(5)]
+    assert SID.format(4) not in c.b.page.past                           # what is too old is not even read
     assert c.b.page.state()["on"] is False
 
 
@@ -860,6 +873,10 @@ def test_a_truncated_or_rewritten_file_is_read_anew(c):
     path.write_bytes(b"".join(whole.splitlines(True)[:2]))
     reads(path, file)
     assert file.spans == [[NOW - 60 * MIN, NOW - 60 * MIN]]
+    start = path.read_bytes().replace(b"Build", b"Paint")               # the same length, another start
+    path.write_bytes(start)
+    at(path, NOW - 1)
+    assert reads(path, file)[1] == len(start) and file.prompts[0][1][0] == "Paint the yearly export"
     other = whole.replace(b"Build the yearly export", b"Paint the yearly export").replace(stamp(NOW - 60 * MIN).encode(), stamp(NOW - 57 * MIN).encode()) + whole
     path.write_bytes(other)                                             # longer than before, in the same file
     at(path, NOW)
@@ -867,6 +884,14 @@ def test_a_truncated_or_rewritten_file_is_read_anew(c):
     path.with_name("new").write_bytes(other)
     os.replace(path.with_name("new"), path)
     assert reads(path, file)[1] == len(other)                           # another file in its place
+
+
+def test_a_long_file_cut_at_its_end_is_read_anew(c):
+    path = c.session(1, every(100, 5))
+    file, _ = reads(path)
+    path.write_bytes(b"".join(path.read_bytes().splitlines(True)[:11]))     # its start is the same
+    reads(path, file)
+    assert file.spans == [[NOW - 100 * MIN, NOW - 55 * MIN]]
 
 
 def test_one_scan_reads_no_more_than_its_share_and_the_next_goes_on(c, monkeypatch):
