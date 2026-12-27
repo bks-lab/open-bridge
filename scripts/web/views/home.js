@@ -4,7 +4,7 @@
 
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import {
-  attentionTabs, duration, indexRows, short, stateToken, canTab, previewText, tabLines, tabWords, shownNumber, flowBucketsOn, waitingRows, doWord, workPageOf, homeCatalog, homeChosen,
+  attentionTabs, duration, indexRows, short, stateToken, canTab, previewText, tabLines, tabWords, shownNumber, flowBucketsOn, waitingRows, doWord, workPageOf, homeChosen, jobCounts,
   homeContinue, homeProjects, homeView, inProject, meterPace, projectTone, tabOfTask, asksYou, countInProject, focusPick,
   nextEvent, untilText, liveStage, stageTone, homeRowQueue, RETURN_STAGES, greetingText, dayLabel, workPageId,
   rowProject, homeAreas, areasCoverProjects, areaJump, homeQuota, tabStateKey, AREA_PAGES, areaScope, tickerPage,
@@ -18,7 +18,7 @@ import { DayPages, DayView, TabClose } from './detail.js'
 import { PageBadge } from './header.js'
 import {
   A2A_TRAFFIC_PAGE, AGENTS_PAGE, BRIDGES_PAGE, ASK_MAX, CHAT_PAGE, CHECK_PAGE, DATA_ROOMS_PAGE, DELEGATIONS_PAGE, JEV_PAGE, SESSIONS_PAGE, SETTINGS_PAGE, START_PAGE, WORKERS_PAGE, briefingTitle,
-  openPages, pageOrder, workViewNow,
+  openPages, pageOrder, startOf, subPagesOf, tabBadgeOf, workViewNow,
 } from './nav.js'
 import { HomeFocusView } from './focus.js'
 import { HomeList } from './list.js'
@@ -352,9 +352,24 @@ function CountTile({ n, label, parts, tone, onClick, title, before, scope }) {
   </button>`
 }
 
+/** A page's number on the start page: the badge of its tab (nav.js tabBadgeOf), so a folder counts the findings of
+ *  its sub pages and the outages under it. With a project (`scope`) a count without rows of its own to filter counts
+ *  the page's items of that project; findings are never filtered */
+export function pageNumber(s, p, scope = null) {
+  const badge = tabBadgeOf(s, p)
+  const bad = badge?.kind === 'bad'
+  const n = scope && !bad && badge === p.badge ? countInProject((p.sections ?? []).flatMap(sec => sec.items ?? []), scope) : badge?.n ?? 0
+  return { n, bad }
+}
+
 /** What makes up a page's number: its largest sections, or for a page with findings where they are */
 export function pageParts(s, p) {
-  if (p.badge?.kind === 'bad') return (s.model?.alarms ?? []).filter(a => a.page_id === p.id).map(a => `${a.section_title} ${a.count}`)
+  if (tabBadgeOf(s, p)?.kind === 'bad') {
+    const subs = subPagesOf(s, p.id)
+    const own = (s.model?.alarms ?? []).filter(a => a.page_id === p.id || subs.includes(a.page_id)).map(a => `${a.section_title} ${a.count}`)
+    const down = subs.includes(WORKERS_PAGE) ? jobCounts(s.workers?.data).failing : 0
+    return down ? [...own, `${T().workersTab}: ${T().folderOutages(down)}`] : own
+  }
   return (p.sections ?? []).filter(x => (x.total ?? x.count ?? 0) > 0)
     .sort((a, b) => (b.total ?? b.count) - (a.total ?? a.count)).slice(0, 3).map(x => `${x.title} ${x.total ?? x.count}`)
 }
@@ -389,7 +404,7 @@ function DoneTile({ s }) {
 export function catalogLabel(x) {
   const h = T().home
   if (x.kind === 'quota' || x.kind === 'page') return x.label
-  return { 'c:waiting': h.waitingNow, 'c:tabs': h.tabsWaiting, 'c:next': h.nextTitle, 'c:done': h.doneTitle,
+  return { 'c:waiting': h.waitingNow, 'c:tabs': T().tabsTitle, 'c:projects': T().delegations.tab, 'c:next': h.nextTitle, 'c:done': h.doneTitle,
     's:day': h.dayTitle, 's:areas': h.areasTitle, 's:focus': h.focusTitle, 's:pinned': h.pinnedTitle, 's:continue': h.continueTitle, 's:waiting': h.waitingTitle,
     's:tasks': h.tasksTitle, 's:starts': h.startTitle, 'o:today': h.optToday, 'o:preview': h.optPreview,
     'o:trend': h.optTrend, 'o:title': h.optTitle, 'o:project': h.optProject, 'o:classic': h.optClassic, 'o:stage': h.optStage,
@@ -418,9 +433,11 @@ function tileMaker(s, c, chosen, project, hud = false) {
         before=${scope ? null : before[x.id]} title=${h.openPage(briefingTitle(s))} onClick=${() => c.setPage('briefing')} />`
     }
     if (x.id === 'c:tabs') {
-      const n = scope ? tabs.filter(tb => tb.waiting && !tb.is_control && inProject(tb, scope)).length : counts.waiting_tabs ?? 0
-      return html`<${CountTile} key=${x.id} n=${n} label=${h.tabsWaiting} tone=${n ? 'warning' : null} scope=${scope}
-        before=${scope ? null : before[x.id]} parts=${!scope && counts.working_tabs ? [h.tabsWorking(counts.working_tabs)] : []}
+      const list = homeContinue(tabs, scope)
+      const waits = list.filter(tb => tb.waiting).length
+      const working = list.filter(tb => tb.state === 'working').length
+      return html`<${CountTile} key=${x.id} n=${list.length} label=${t.tabsTitle} tone=${waits ? 'warning' : null} scope=${scope}
+        parts=${[waits ? h.tabsWaits(waits) : null, working ? h.tabsWorking(working) : null].filter(Boolean)}
         title=${t.tabsTitle} onClick=${() => c.setDrawer('tabs')} />`
     }
     const p = x.page
@@ -430,11 +447,11 @@ function tileMaker(s, c, chosen, project, hud = false) {
       return html`<${CountTile} key=${x.id} n=${st.value} label=${st.label} tone=${st.tone}
         parts=${st.sub ? [st.sub] : []} title=${st.label} onClick=${st.onClick ?? undefined} />`
     }
-    const bad = p.badge?.kind === 'bad'
-    const n = scope ? countInProject((p.sections ?? []).flatMap(sec => sec.items ?? []), scope) : p.badge?.n ?? 0
-    return html`<${CountTile} key=${x.id} n=${n} label=${bad && !scope ? `${p.title}: ${h.finding(n)}` : p.title} scope=${scope}
-      tone=${bad ? 'danger' : p.badge?.warn ? 'warning' : null} parts=${scope ? [] : pageParts(s, p)} before=${scope ? null : before[x.id]}
-      title=${h.openPage(p.title)} onClick=${() => c.setPage(p.id)} />`
+    const { n, bad } = pageNumber(s, p, scope)
+    // the day book holds the page's own badge: a number that differs from it has no day before to stand against
+    return html`<${CountTile} key=${x.id} n=${n} label=${bad ? `${p.title}: ${h.finding(n)}` : p.title} scope=${bad ? null : scope}
+      tone=${bad ? 'danger' : p.badge?.warn ? 'warning' : null} parts=${scope && !bad ? [] : pageParts(s, p)}
+      before=${scope || n !== (p.badge?.n ?? 0) ? null : before[x.id]} title=${h.openPage(p.title)} onClick=${() => c.setPage(p.id)} />`
   }
 }
 
@@ -676,8 +693,7 @@ function HomeBoard({ s, c }) {
   const waitingAll = rowsOf('now')
   const tasksAll = rowsOf('work').filter(r => r.task)
   const projects = workspacesOn(s) ? withoutOff(s, homeProjects(tabs, [...waitingAll, ...tasksAll])) : []
-  const catalog = homeCatalog(s.model, { workers: s.workers?.status !== 'none' })
-  const chosen = homeChosen(s.model, s.home)
+  const { catalog, chosen } = startOf(s)
   const on = new Set(chosen)
   const { areas, all: areasWhole } = on.has('s:areas') ? startAreas(s, h.all) : { areas: [], all: null }
   const named = areas.filter(a => !a.none)
@@ -696,7 +712,7 @@ function HomeBoard({ s, c }) {
   const workPage = workPageId(s.model)
   const relayDown = s.relay?.enabled && !s.relay?.online
   const starts = pageOrder(s).filter(id => id !== START_PAGE && !on.has(`p:${id}`))
-  const pageBadge = id => (s.model?.pages ?? []).find(p => p.id === id)?.badge
+  const pageBadge = id => tabBadgeOf(s, (s.model?.pages ?? []).find(p => p.id === id))
   const byKey = indexRows(s.model)
   const pinned = (s.home?.pins ?? []).map(k => byKey.get(k)).filter(Boolean).filter(r => inProject(r, project))
   const areasShelf = on.has('s:areas') ? html`<${HomeAreas} areas=${areas} all=${areasWhole} project=${project} c=${c} />` : null

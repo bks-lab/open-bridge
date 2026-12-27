@@ -7,13 +7,13 @@
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import {
   DESK_PARTS, LAUNCH_EFFORTS, LAUNCH_MODELS, MAX_STATIONS, bandsProblem, dropAmong, featureDisabled, featureGroups, flowModeOf, flowModePatch,
-  featuresLocked, homeCatalog, homeChosen, homeView, homeViewSet, jevModelValid, launchPatch, moveAmong, personOf, presetBoard, presetChanges, presetOn,
+  featuresLocked, homeView, homeViewSet, jevModelValid, launchPatch, moveAmong, personOf, presetBoard, presetChanges, presetOn,
   restartNotice, restartedLately, flowBucketsOn,
 } from '../logic.js'
 import { T, language } from '../text.js'
 import { Segmented } from './detail.js'
 import { catalogLabel } from './home.js'
-import { JEV_PAGE } from './nav.js'
+import { JEV_PAGE, startOf } from './nav.js'
 import { Btn, Chip, Empty, Icon, StateLine, useRoving } from './parts.js'
 import { GuideSettings } from './guide.js'
 import { TickerSettings } from './ticker.js'
@@ -61,8 +61,7 @@ export function Row({ label, explain, mark, wide, note, children }) {
 
 /** What the start page offers and shows, and a save that keeps what it offered (homeChosen reads both) */
 function useHome(s, c) {
-  const catalog = homeCatalog(s.model, { workers: s.workers?.status !== 'none' })
-  const chosen = homeChosen(s.model, s.home)
+  const { catalog, chosen } = startOf(s)
   const save = list => c.setHomeTiles(list, catalog.map(x => x.id))
   const flip = (id, on) => save(on ? (chosen.includes(id) ? chosen : [...chosen, id]) : chosen.filter(x => x !== id))
   return { catalog, chosen, on: new Set(chosen), save, flip, view: homeView(chosen), pick: v => save(homeViewSet(chosen, v)) }
