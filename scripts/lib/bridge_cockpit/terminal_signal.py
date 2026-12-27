@@ -15,7 +15,10 @@
   never asked. The colour of a status is a token of the cockpit's design (design.py): `warning` for what waits, `danger`
   for what is stuck, of the dark palette, since a terminal's sidebar is dark. No focus change, no notification.
 - **The switch** (`terminal_signal` of the Features area, helpers; cockpit.projects.signal in the config, on unless
-  `false`) acts at once: off clears every workspace it wrote to, on writes them again.
+  `false`) acts at once: off clears every workspace it wrote to, a failed clear is retried like any write and keeps
+  the tabs watched (tabs.py interval) until nothing stands there; on writes them again.
+- **A driver without `signal`** costs nothing: no poll, no write, and a leftover of signal-shown.json is dropped,
+  since it can never be cleared through that driver.
 """
 from __future__ import annotations
 
@@ -82,6 +85,7 @@ class TerminalSignal:
         self.failed: dict[str, tuple] = {}                  # ws_ref -> (what was tried, when) of a write that failed
         self.last: tuple | None = None                      # the cards, spaces and inbox of the last build
         self.busy = False
+        self.can: bool | None = None                        # whether the driver names `signal`, None until asked
 
     def start_thread(self, run: Callable[[], None]) -> None:
         threading.Thread(target=run, name="bridge-cockpit-signal", daemon=True).start()
@@ -112,9 +116,12 @@ class TerminalSignal:
     # ------------------------------------------------------------ what stands where
 
     def watching(self) -> bool:
-        """Whether something of a project stands in the terminal or should: the tabs are then polled without a page"""
+        """Whether the tabs are polled without a page: something stands in the terminal (also with the switch off, until
+        its clear went through), or should while the switch is on; never for a driver that cannot show it"""
         with self.lock:
-            return bool(self.shown or self.target) and self.settings()["enabled"]
+            if self.can is False:
+                return False
+            return bool(self.shown) or (bool(self.target) and self.settings()["enabled"])
 
     def read_shown(self) -> dict:
         data = read_json(self.shown_path)
@@ -162,7 +169,13 @@ class TerminalSignal:
                         self.busy, done = False, True
                         return
                 # the driver is asked only when there is something to write, and only one that can show it
-                if "signal" not in self.app.driver_caps():
+                self.can = "signal" in self.app.driver_caps()
+                if not self.can:
+                    # it can never be cleared through this driver: dropped, so nothing is polled for it
+                    with self.lock:
+                        dropped, self.shown = bool(self.shown), {}
+                    if dropped:
+                        atomic_write_json(self.shown_path, {})
                     return
                 colors = design.palette(design.front_matter(design.design_file(self.app.root)))["dark"]
                 for ws, want in sorted(todo.items()):

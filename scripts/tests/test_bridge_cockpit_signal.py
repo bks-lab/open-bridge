@@ -9,6 +9,7 @@ Hermetic: a temp Bridge, a fake runner that records every workplace call, a fake
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -316,3 +317,34 @@ def test_nothing_is_written_before_the_sessions_and_the_inbox_were_read_once(b):
     assert s.take() == []                       # the inbox never read: its questions are not known, a guess would flicker
     b.page.update(inbox=True)
     assert s.take() == [["workspace:1", *setting(0.5, "1 of 2")]]      # a decision without a question asks nobody
+
+
+def test_switched_off_with_a_failed_clear_it_is_cleared_later_and_watched_until_then(b):
+    from lib.bridge_cockpit.tabs import HIDDEN_TABS_S
+    s = Signals(b)
+    b.app.client_count = b.app.connected_count = lambda: 0
+    write_task(b.root, "export", [part("plan", "done"), part("page")])
+    b.sessions(session(1, "export"))
+    b.view()
+    s.take()
+    s.answer = lambda argv: RunResult(False, 1, "ERROR cmux is not running", "", 1)
+    b.app.features.save({"terminal_signal": False})
+    assert s.take() == [["workspace:1", "--clear"]] and b.app.terminal_signal.shown
+    assert b.app.tabs.interval() == HIDDEN_TABS_S         # what still stands keeps the tabs watched
+    s.answer = lambda argv: ok("shown")
+    b.world.clock.now += ts.RETRY_S * 1000 + 1
+    b.sessions(session(1, "export"))                       # the next poll ends in a build
+    assert s.take() == [["workspace:1", "--clear"]]
+    assert b.app.terminal_signal.shown == {} and b.app.tabs.interval() == float("inf")
+
+
+def test_a_driver_that_cannot_show_it_costs_no_poll_and_drops_a_leftover(b):
+    s = Signals(b, caps=["tabs", "sessions", "open", "launch", "send", "rename"])
+    b.app.client_count = b.app.connected_count = lambda: 0
+    sig = b.app.terminal_signal
+    sig.shown = {"workspace:4": [0.5, "1 of 2", None, None]}       # left by a cockpit under another driver
+    write_task(b.root, "export", [part("plan", "done"), part("page")])
+    b.sessions(session(1, "export"))
+    b.view()
+    assert s.take() == [] and sig.shown == {} and json.loads(sig.shown_path.read_text()) == {}
+    assert b.app.tabs.interval() == float("inf")

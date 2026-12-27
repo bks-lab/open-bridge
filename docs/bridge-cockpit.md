@@ -4036,9 +4036,12 @@ workspace, has its signal taken off there, and a workspace that no project holds
 driver names `signal` in its caps: a terminal that cannot show it (tmux) is never asked. Nothing takes the focus and
 nothing makes a sound. What stands where is kept in `signal-shown.json` (section 6), so a cockpit started again clears
 what the last one left; a write that failed is tried again after a minute, and a clear of a workspace that is gone
-counts as done. **Settings, Features, Projects in the terminal** (`cockpit.projects.signal`) switches it off at once
-and clears every workspace it wrote to; on again, it writes them anew. A served cockpit asks no driver and writes
-nothing.
+counts as done. While something stands there the tabs are looked at once a minute also without an open page, so a
+tab that moves is seen; a driver that cannot show it costs no such poll, and what an earlier driver left in
+`signal-shown.json` is then forgotten, since this one can never clear it. **Settings, Features, Projects in the
+terminal** (`cockpit.projects.signal`) switches it off at once and clears every workspace it wrote to; a clear that
+fails is tried again each minute, and the tabs stay watched until nothing stands there. On again, it writes them
+anew. A served cockpit asks no driver and writes nothing.
 
 #### Work recognised without a project
 
