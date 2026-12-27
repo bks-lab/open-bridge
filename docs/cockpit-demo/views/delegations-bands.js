@@ -49,13 +49,13 @@ const within = (el, cls) => { for (let n = el; n; n = n.parentNode) if (` ${n.ge
 
 /** What would stay open if this project were closed: [{kind, n, names}], as the server lists it (delegations.py close_of,
  *  `_more` counts what it left out). A part goes by what it delivers. An inbox that did not answer is `unknown`, a list
- *  of parts that does not hold is `unread`, and `next` is the task's own note on what comes next */
+ *  of parts that does not hold is `unread`, `there` are sessions that may be at it, and `next` is the task's own note on what comes next */
 export function staysOpen(card) {
   const x = card.close
   if (!x) return []
   const what = new Map(card.parts.map(p => [p.id, p.what]))
   const some = (kind, name = y => y) => (x[kind].length ? [{ kind, n: x[kind].length + (x[`${kind}_more`] ?? 0), names: x[kind].map(name).filter(Boolean) }] : [])
-  return [...(x.unread ? [{ kind: 'unread', n: 0, names: [] }] : []), ...some('parts', id => what.get(id)), ...(x.next ? [{ kind: 'next', n: 1, names: [x.next] }] : []), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
+  return [...(x.unread ? [{ kind: 'unread', n: 0, names: [] }] : []), ...some('parts', id => what.get(id)), ...some('there', y => y.name), ...(x.next ? [{ kind: 'next', n: 1, names: [x.next] }] : []), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
 }
 
 // what the question before a start is about: it changed when this did
@@ -512,7 +512,7 @@ function Row({ card, s, c, h, place }) {
       : html`<span class="dlg-state is-done"><${Mark} of="done" />${[count, movedWord(quiet, s)].filter(Boolean).join(', ')}</span>`}
       ${card.problem ? html`<${Warn}>${d.unreadable}<//>` : card.unsplit ? html`<span>${d.noParts}</span>` : null}
       ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : null}${next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
-      ${stays.filter(x => !['parts', 'next', 'unread'].includes(x.kind)).map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
+      ${stays.filter(x => !['parts', 'next', 'unread', 'there'].includes(x.kind)).map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
       ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>

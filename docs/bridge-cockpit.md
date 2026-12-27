@@ -3940,7 +3940,7 @@ The server gives every card a `band`:
 | `now` | a question waits for you, its tab asks you something, somebody is at work, may be, or is on the way, or it moved in the last 30 minutes |
 | `resting` | all the rest, a stream whose parts are all done too |
 
-**Certainly nobody** means: every session with any tie to the task rests at its prompt, with no agent, no command and no
+**Certainly nobody** means: every session on the card rests at its prompt, with no agent, no command and no
 state that could not be read; every live tab of the task or of an inbox item of it, also one of another agent whose
 session nobody knows, stands at its prompt and asks nothing; no coordinator listens or is on its way; and the sessions
 were read. An inbox that did not answer counts as unknown too, nothing is called finished then. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
@@ -3976,8 +3976,10 @@ own transcript names it last (within its last 400 events, also with Work through
 it wrote to it (a verb of `task.py` that changes something, an edit of its files) or named it at least three times. A
 session that read a STATUS.md once stays among the work without a project, with the task as a note. Until its transcript
 was read to the end, or with `projects.recognise: false`, it stands on the card. This holds for this page only. Such a
-session may still be the coordinator somebody started by hand: nothing is started beside it, nothing is closed while it
-does not rest, and the card names it, with the way to its tab (`there`).
+session may still be the coordinator somebody started by hand: nothing is started beside it, and the card names it, with
+the way to its tab (`there`). It moves no card to another band and takes no Close away: many sessions read a finished
+project once at their start. Where something in the project is still open, the question before a close names it, and
+one that came since the page was drawn refuses the click.
 
 #### Steering from a card
 
@@ -4004,8 +4006,8 @@ What a Yes does is the same with the button there as without it.
 there, and whose status can be read. Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
 (`close`): `steps`, the open lines under `## Next Steps` (an untouched line of the template does not count), `items`, the
 inbox items `{id, summary}` that are open, put off or waiting (`null`: the inbox did not answer), `parts`, the ids of
-those neither done nor dropped, `pulls`, the open pull requests, `next`, the note on what comes next, and `unread`, a
-list of parts that does not hold. Steps and items are at most ten, each text at most
+those neither done nor dropped, `pulls`, the open pull requests, `next`, the note on what comes next, `there`, the
+sessions that may be at it while a part is open, and `unread`, a list of parts that does not hold. Steps and items are at most ten, each text at most
 200 characters; `steps_more` and `items_more` count the rest. The click carries the mark of all of it, listed or not
 (`saw`). The server looks again: where anything of it changed, or somebody is at work by now, it closes nothing and
 answers `409 point_moved`, also to a second click on the same button, and the row shows the new state. "Closed. Undo"

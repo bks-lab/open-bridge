@@ -229,9 +229,11 @@ def test_only_where_certainly_nobody_is_there_is_started_closed_or_called_over(b
     if tie in ("tab only", "item tab") and state in ("busy", "shell", "unknown", "agents"):
         state = {"busy": "working", "shell": "", "unknown": "odd", "agents": "working"}[state]
     someone(b, tie, state)
-    rests = state in RESTS
+    rests = state in RESTS or tie == "weak"         # who only looked at it takes no finished project back
     assert finished() == (("finished", True) if rests else ("now", False))
     saw = "0" * 16
+    if tie == "weak":
+        assert b.card()["there"] == []
     if not rests:
         assert refused(lambda: b.world.act("project_close", slug="export", saw=saw)).code == "point_moved"
     put(b, parts=[part("a", "decision"), part("b")], updated=72 * HOUR)
@@ -321,7 +323,8 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     add(path, uses("Bash", command=command))
     c.scan()
     card = b.card()
-    assert (card["at_work"], card["band"], card["start"], card["close"]) == (at_it, "now", False, None) and b.app.session_tasks() == {}
+    assert (card["at_work"], card["band"], card["start"], bool(card["close"])) == ((True, "now", False, False) if at_it else (False, "resting", False, True))
+    assert b.app.session_tasks() == {}
     assert [x["name"] for x in card["there"]] == ([] if at_it else ["work 1"])
     assert refused(lambda: b.world.act("coordinator_start", slug="export")).code == "coordinator_there"
     b.app.store.refuse_session(SID.format(1), "export")
@@ -416,7 +419,7 @@ def test_the_open_steps_are_counted_and_the_untouched_template_line_is_not(b):
     close = b.card()["close"]
     assert {k: v for k, v in close.items() if k != "saw"} == {
         "steps": ["Ask Kim", "nested", "last"], "steps_more": 0, "items": [{"id": b.items[n]["id"], "summary": "Merge the export?"} for n in range(3)],
-        "items_more": 0, "parts": ["b"], "pulls": [], "unread": False, "next": None}
+        "items_more": 0, "parts": ["b"], "pulls": [], "unread": False, "next": None, "there": []}
 
 
 def test_a_long_list_is_cut_and_its_mark_covers_all_of_it(b):
@@ -470,6 +473,28 @@ def test_the_undo_gives_back_the_very_status(real, status):
     [undo] = b.close(b.saw())["undo"]
     assert b.world.act("task_reopen", **undo["undo"]["args"])["ok"]
     assert path.read_text(encoding="utf-8").replace('"2', "2").replace('"\n', "\n").split("## Notes")[0].strip() == before.strip()
+
+
+def test_a_session_that_only_looked_at_it_is_named_where_something_is_open_and_never_holds_up_a_finished_one(real):
+    b = real
+    def looks(n):
+        b.app.infer_on = lambda: True
+        b.app.sessions.seen_state = lambda: {SID.format(i): {"task": "export", "since_ms": 1} for i in range(1, n + 1)}
+        b.page.recognised.through, b.page.recognised.strong = (lambda sid: True), (lambda sid: [])
+        b.sessions(*[session(i) for i in range(1, n + 1)])
+    looks(0)
+    done = b.saw()
+    put(b, parts=[*DONE, part("more")], status="review", updated=72 * HOUR)
+    opened = b.saw()
+    looks(1)
+    assert b.card()["close"]["there"] == [{"id": "s1", "name": "session 1"}]
+    assert refused(lambda: b.close(opened)).code == "point_moved" and b.closes() == []
+    opened = b.saw()
+    b.sessions(session(1, status="idle"))
+    assert b.saw() == opened                                            # whether it types right now changes nothing
+    put(b, status="review", updated=72 * HOUR)
+    looks(2)
+    assert b.close(done)["ok"]
 
 
 def test_what_cannot_be_read_is_said_or_not_closed(real):
@@ -948,8 +973,9 @@ def test_five_sessions_that_only_read_a_status_are_not_on_its_card(c):
             uses("Bash", command="python3 scripts/task.py parts export"))
     seen_on(b, "export", *range(1, 6))
     assert c.scan() == (["work 1"], ["work 2", "work 3", "work 4", "work 5"])
-    assert (b.card()["at_work"], b.card()["band"], b.card()["close"]) == (False, "now", None)       # perhaps one does work here
-    assert [x["name"] for x in b.card()["there"]] == [f"work {n}" for n in range(1, 6)]
+    assert (b.card()["at_work"], b.card()["band"], b.card()["there"], b.card()["close"]["there"]) == (False, "finished", [], [])
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    assert b.card()["band"] == "resting" and [x["name"] for x in b.card()["there"]] == [x["name"] for x in b.card()["close"]["there"]] == [f"work {n}" for n in range(1, 6)]
     assert b.view()["seen"][0]["task"] == {"slug": "export", "title": "Export for app", "stream": False}
     assert b.app.session_tasks()[SID.format(2)]["task"] == "export"     # the other pages see it as before
 

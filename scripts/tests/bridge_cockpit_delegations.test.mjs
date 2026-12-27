@@ -785,7 +785,7 @@ test('the demo makes a project from the form', async () => {
 // ---------------------------------------------------------------- now, resting, finished
 
 const over = (id, more = {}) => part(id, 'done', more)
-const shut = (stays = {}) => ({ saw: '00000000000000aa', steps: [], steps_more: 0, items: [], items_more: 0, parts: [], pulls: [], unread: false, next: null, ...stays })
+const shut = (stays = {}) => ({ saw: '00000000000000aa', steps: [], steps_more: 0, items: [], items_more: 0, parts: [], pulls: [], unread: false, next: null, there: [], ...stays })
 const DAY = 86400000
 const FINISHED = (slug, stays, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'finished', quiet_since_ms: NOW - 2 * DAY, done: 2, total: 2, parts: [over('a'), over('b')], close: shut(stays), ...more })
 const RESTING = (slug, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'resting', quiet_since_ms: NOW - 3 * DAY, next: ['page'], start: true, go_on: { how: 'start' }, close: shut({ parts: ['api', 'page'] }), ...more })
@@ -954,7 +954,7 @@ test('what the list leaves out is counted, open parts are named, a silent inbox 
 })
 
 test('a note on what comes next and a list that cannot be read are asked about before a close', async () => {
-  for (const [stays, words] of [[{ next: 'Tell Kim' }, [en.stays.next(1), '“Tell Kim”']], [{ unread: true }, [en.stays.unread()]]]) {
+  for (const [stays, words] of [[{ next: 'Tell Kim' }, [en.stays.next(1), '“Tell Kim”']], [{ unread: true }, [en.stays.unread()]], [{ parts: ['b'], there: [{ id: 's1', name: 'by hand' }] }, [en.stays.there(1), '“by hand”']]]) {
     const x = living({ cards: [FINISHED('a', stays)] })
     await x.click(x.row('tasks/a').button(en.close.ask))
     assert.ok(!x.sent.length && words.every(w => x.el.$('.dlg-sure').text().includes(w)), words[0])

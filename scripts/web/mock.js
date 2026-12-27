@@ -1721,7 +1721,7 @@ const DEMO_SUPPLIERS = [{ id: 'collect', what: 'The lists of three teams, put si
   { id: 'merge', what: 'One list without doubles', state: 'open', needs: ['collect'] }, { id: 'search', what: 'A search over the list', state: 'open', needs: ['merge'] }]
 /** What closing a project would leave open, and its mark, as delegations.py close_of */
 function demoClose(card, { steps = [], items = [] } = {}) {
-  const found = { steps, steps_more: 0, items, items_more: 0, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.id), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr), unread: !!card.problem, next: card.next_said }
+  const found = { steps, steps_more: 0, items, items_more: 0, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.id), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr), unread: !!card.problem, next: card.next_said, there: [] }
   const mark = [...JSON.stringify([card.slug, card.parts.map(p => [p.id, p.state]), found])].reduce((n, ch) => (Math.imul(n, 31) + ch.charCodeAt(0)) >>> 0, 7)
   return { saw: mark.toString(16).padStart(16, '0'), ...found }
 }

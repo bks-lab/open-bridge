@@ -145,21 +145,24 @@ def band_of(task: dict, card: dict, held: bool, known: bool, busy: bool, asked: 
     return "now" if busy or asked or now - moved_ms < NOW_MS else "resting"
 
 
-def close_of(task: dict, card: dict, items: list[tuple[str, str]] | None, busy: bool) -> dict | None:
+def close_of(task: dict, card: dict, items: list[tuple[str, str]] | None, busy: bool, perhaps: list[dict]) -> dict | None:
     """What closing a project would leave behind, and `saw`, the mark of all of it (also of what is not listed) that a
     click carries; None where it cannot be closed: a stream, somebody there (`busy`), or a status nobody could read, which
     an undo could not give back. `items`: (id, summary) of what still waits in the inbox, None when it did not answer.
-    `unread`: the list of parts does not hold, so what is open in it is not known"""
+    `unread`: the list of parts does not hold, so what is open in it is not known. `perhaps`: the sessions that only looked at
+    the task; where something in it is still open one of them may be at it, so they are named and the mark covers them"""
     if task["stream"] or busy or not STATUS_WORD_RE.match(task["status"] or ""):
         return None
+    over = card["parts"] and all(p["state"] in ("done", "dropped") for p in card["parts"])
+    near = [] if over else sorted(({"id": x["id"], "name": x["name"]} for x in perhaps), key=lambda x: x["id"])
     pulls = sorted({p["pr"] for p in card["parts"] if p["github"] == "open"})
-    seen = [task["status"], [[p["id"], p["state"]] for p in card["parts"]], task["steps"], items and [i for i, _ in items], pulls, card["problem"], task["next_said"]]
+    seen = [task["status"], [[p["id"], p["state"]] for p in card["parts"]], task["steps"], items and [i for i, _ in items], pulls, card["problem"], task["next_said"], [x["id"] for x in near]]
     return {"saw": hashlib.sha256(json.dumps(seen).encode("utf-8")).hexdigest()[:16], 
             "steps": [s[:CLOSE_TEXT_MAX] for s in task["steps"][:CLOSE_LIST_MAX]], "steps_more": max(0, len(task["steps"]) - CLOSE_LIST_MAX),
             "items": None if items is None else [{"id": i, "summary": s[:CLOSE_TEXT_MAX]} for i, s in items[:CLOSE_LIST_MAX]],
             "items_more": max(0, len(items or []) - CLOSE_LIST_MAX),
             "parts": [p["id"] for p in card["parts"] if p["state"] not in ("done", "dropped")], "pulls": pulls,
-            "unread": bool(card["problem"]), "next": task["next_said"]}
+            "unread": bool(card["problem"]), "next": task["next_said"], "there": near}
 
 
 def columns(parts: list[dict]) -> dict[str, int]:
@@ -532,14 +535,14 @@ class Delegations:
 
     def there(self, slug: str, sessions: list[dict], tabs: list[dict], coming: bool) -> dict:
         """Who is on a task, as far as anybody can tell: {maybe, who}. `maybe`: it is not certain that nobody works or
-        waits there. `sessions`: every one with a tie to it, as (session, weak); a tab counts as resting only at its prompt
+        waits there; a session that only looked at the task (weak) does not count for that, only for a start. `sessions`: every one with a tie to it, as (session, weak); a tab counts as resting only at its prompt
         with nothing asked, a session only when it is surely idle. `who`: those the card itself does not show and that
         stand in the way, each {id, name, tab}"""
         rests = lambda x: surely_idle(x) and not self.asks_in(x)       # noqa: E731
         hears = inbox_listen.listening(self.app.root, slug, COORDINATOR)
         beside = [x for x, weak in sessions if weak or self.is_control(x.get("tab"), x.get("tab_slug")) or not (x.get("tab") or at_work(x))]
         shown = len(sessions) > len(beside) or tabs or coming or hears
-        return {"maybe": bool(coming or hears or any(not rests(x) for x, _ in sessions) or any(t.get("state") != "waiting" or self.tab_asks(t) for t in tabs)),
+        return {"maybe": bool(coming or hears or any(not rests(x) for x, weak in sessions if not weak) or any(t.get("state") != "waiting" or self.tab_asks(t) for t in tabs)),
                 "who": [{"id": x["id"], "name": x["name"], "tab": tab_of([x])} for x in beside if not shown or not rests(x)]}
 
     def start_begins(self, slug: str) -> None:
@@ -702,7 +705,9 @@ class Delegations:
             maybe = near["maybe"] or not self.scanned
             one.update({"at_work": works_here, "tab": tab_of([{"tab": place}]) if place else None, "there": near["who"], "status": t["status"], "next_said": t["next_said"], "tab_asks": tab_asks, "starting": t["slug"] in coming, "next": t["parts"]["can_start"], "quiet_since_ms": None if busy else int(quiet),
                         "band": band_of(t, one, bool(held[key]), items is not None and self.scanned, busy or maybe, asked, quiet, now),
-                        "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or maybe or tab_asks or self.reading)})
+                        "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or maybe or tab_asks or self.reading, [x for x, weak in tied if weak])})
+            if one["band"] == "finished":           # nothing is started there, so a session that only looked is no news
+                one["there"] = [x for x in one["there"] if x["id"] not in {y["id"] for y, weak in tied if weak}]
             rest[key] = [x for x in places if x.get("state") == "waiting"] if not (busy or maybe) else []
 
         can = bool(cards) and "launch" in self.app.driver_caps()
