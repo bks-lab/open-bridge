@@ -225,6 +225,7 @@ work:
 #   files_scope: active    # active | all = every task and stream is a file, the backlog behind the queue on chips
 #   projects:              # the page Projects: a session that began with one of these commands is never work without a project
 #     routine: [briefing, debrief, doc-system, archive, checkup, inbox, calendar]
+#     recognise: true      # false: no transcript is read for that page, it recognises no work by itself
 #   files_search:          # the files tab's "Ask AI": one model call over the records shown, only on a click
 #     enabled: false
 #     budget_per_day: 20

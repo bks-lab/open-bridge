@@ -179,6 +179,8 @@ class WebConfig:
     files_search: dict = field(default_factory=lambda: files_search_defaults())
     # the slash commands whose session is never work without a project (cockpit.projects.routine, recognise.py)
     projects_routine: tuple = rec.ROUTINE
+    # whether the page Projects reads transcripts to recognise work without a project (cockpit.projects.recognise)
+    projects_recognise: bool = True
     # what the history search reads besides the work system (history_paths_of): the raw meeting transcripts
     # (work.meetings.raw_record_dir under doc_sensor.onedrive_root), None for none, and the meeting folders below
     # the root (work.meetings.home_dir)
@@ -573,23 +575,27 @@ def _check_usage(value: Any, where: str) -> list[str]:
 COMMAND_NAME_RE = re.compile(r"[\w:.-]{1,64}")
 
 
-def projects_routine_of(value: Any) -> tuple[tuple, list[str]]:
-    """cockpit.projects.routine as command names without their slash, and a warning for what is left out. A list is
-    taken as it is, an empty one means that nothing is a routine; anything else keeps the default"""
+def projects_of(value: Any) -> tuple[tuple, bool, list[str]]:
+    """cockpit.projects: (routine as command names without their slash, recognise, a warning for what is left out). A
+    list is taken as it is, an empty one means that nothing is a routine; anything else keeps the default"""
     where = "cockpit.projects"
     if value is None:
-        return rec.ROUTINE, []
+        return rec.ROUTINE, True, []
     if not isinstance(value, dict):
-        return rec.ROUTINE, [f"{where}: must be a mapping, got {_show(value)}; using the defaults"]
-    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k != "routine"]
+        return rec.ROUTINE, True, [f"{where}: must be a mapping, got {_show(value)}; using the defaults"]
+    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k not in ("routine", "recognise")]
+    on = value.get("recognise")
+    if on is not None and not isinstance(on, bool):
+        warnings.append(f"{where}.recognise: must be true or false, got {_show(on)}; using true")
+    on = on is not False
     words = value.get("routine")
     if words is None:
-        return rec.ROUTINE, warnings
+        return rec.ROUTINE, on, warnings
     if not isinstance(words, list):
-        return rec.ROUTINE, [*warnings, f"{where}.routine: must be a list of slash commands, got {_show(words)}; using the defaults"]
+        return rec.ROUTINE, on, [*warnings, f"{where}.routine: must be a list of slash commands, got {_show(words)}; using the defaults"]
     names = [w.strip().lstrip("/") if isinstance(w, str) else "" for w in words]
     warnings += [f"{where}.routine: {_show(w)} is no slash command; ignored" for w, n in zip(words, names) if not COMMAND_NAME_RE.fullmatch(n)]
-    return tuple(dict.fromkeys(n for n in names if COMMAND_NAME_RE.fullmatch(n))), warnings
+    return tuple(dict.fromkeys(n for n in names if COMMAND_NAME_RE.fullmatch(n))), on, warnings
 
 
 def origin_map_of(value: Any) -> tuple[tuple, list[str]]:
@@ -771,7 +777,7 @@ def check_block(block: Any, cfg: WebConfig, where: str = "cockpit", keys: dict =
             out += origin_map_of(value)[1]
             continue
         if kind == "projects":
-            out += projects_routine_of(value)[1]
+            out += projects_of(value)[2]
             continue
         if kind == "describe":
             out += dsc.check(value, cfg.describe, at)
@@ -974,7 +980,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     focus_to_files=w.get("focus_to_files") is True, work_tab=w.get("work_tab") is not False,
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
-                    a2a_sources=peer_sources, projects_routine=projects_routine_of(w.get("projects"))[0],
+                    a2a_sources=peer_sources, projects_routine=projects_of(w.get("projects"))[0], projects_recognise=projects_of(w.get("projects"))[1],
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,

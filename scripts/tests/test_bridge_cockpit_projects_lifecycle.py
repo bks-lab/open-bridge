@@ -129,7 +129,7 @@ def test_a_pull_that_writes_the_files_time_anew_wakes_nothing(b):
     put(b, parts=[part("a")], updated=72 * HOUR, wrote=0)
     midnight = dt.datetime.combine(dt.date.fromisoformat(day(NOW - 48 * HOUR)), dt.time()).timestamp() * 1000
     card = b.card()
-    assert card["band"] == "resting" and card["quiet_since_ms"] == int(midnight)
+    assert card["band"] == "resting" and card["quiet_since_ms"] == int(midnight) - 1      # still that day, on the page too
     put(b, parts=[part("a")], updated=0, wrote=2 * HOUR)                # the file's own time is the nearer one
     assert b.card()["quiet_since_ms"] == int(NOW - 2 * HOUR)
     put(b, parts=[part("a")], updated=-96 * HOUR, wrote=-HOUR)          # a day and a time to come
@@ -352,7 +352,7 @@ def test_only_gaps_up_to_ten_minutes_count_and_what_overlaps_counts_once(c):
     c.session(1, [100, 90, 79, 70], subs=[[95, 85], [79, 69]])
     c.scan()
     known = c.b.page.recognised.of(SID.format(1))
-    assert known == {"agents": 2, "active_ms": 31 * MIN, "goal": "Build the yearly export", "big": True, "title": None}    # 100 to 69, the eleven bridged by an agent
+    assert known == {"agents": 2, "active_ms": 31 * MIN, "goal": "Build the yearly export", "big": True, "title": None, "headless": False}    # 100 to 69, the eleven bridged by an agent
     c.session(2, [100, 90, 79, 70])
     c.scan()
     assert c.b.page.recognised.of(SID.format(2))["active_ms"] == 19 * MIN
@@ -377,7 +377,8 @@ def test_the_list_of_routines_is_the_configs(tmp_path):
     assert load_web_config(tmp_path, {}).projects_routine == ("briefing", "debrief", "doc-system", "archive", "checkup", "inbox", "calendar")
     assert routine({"routine": ["/standup", "standup", "x y"]}).projects_routine == ("standup",)
     assert routine({"routine": []}).projects_routine == ()
-    assert [len(routine(v).config_warnings) for v in ({"routine": ["ok"]}, {"routine": ["x y"]}, {"routine": "a"}, {"other": 1}, 7)] == [0, 1, 1, 1, 1]
+    assert [len(routine(v).config_warnings) for v in ({"routine": ["ok"]}, {"routine": ["x y"]}, {"routine": "a"}, {"other": 1}, 7, {"recognise": "no"}, {"recognise": False})] == [0, 1, 1, 1, 1, 1, 0]
+    assert [routine(v).projects_recognise for v in ({}, 7, {"recognise": "no"}, {"recognise": False}, {"routine": 7, "recognise": False})] == [True, True, True, False, False]
     first = [(None, rec.prompt_of({"type": "user", "message": {"content": "/standup"}}))]
     assert rec.Recogniser(("standup",)).is_routine(first) and not rec.Recogniser().is_routine(first)
 
@@ -525,6 +526,45 @@ def test_the_goal_is_the_first_prompt_that_says_something(c, prompts, goal):
     c.write(path, every(90, 0))
     c.scan()
     assert c.b.view()["seen"][0]["goal"] == goal
+
+
+@pytest.mark.parametrize("entrypoints, person", [(["sdk-cli"], False), (["cli"], True), (["claude-desktop"], True), (["something-new"], True), ([], True), ([7], True),
+                                                 (["sdk-cli", "cli"], True), (["cli", "sdk-cli"], True)])
+def test_a_run_of_a_program_is_nobodys_work(c, entrypoints, person):
+    rows = [{"type": "system", "entrypoint": x} for x in entrypoints]
+    add(c.session(1, every(90, 0), status="busy"), *rows)
+    add(c.session(2, [5], status="busy"), *rows)
+    add(gone(c, 3, every(200, 60), quiet=60), *rows)
+    at(c.file(3), NOW - 60 * MIN)
+    assert c.scan() == ((["work 1"], ["work 2"]) if person else ([], []))
+    assert len(ended(c)) == person
+
+
+OPENED: list = []
+
+
+def _heard(event, args):
+    if event == "open" and str(args[0]).endswith(".jsonl") and OPENED:
+        OPENED.append(args[0])
+
+
+def test_the_switch_leaves_every_transcript_closed(tmp_path):
+    b = Bridge(World(tmp_path, "cockpit:\n  enabled: true\n  projects:\n    recognise: false\n"))
+    c = Claude(b, tmp_path / "claude")
+    c.session(1, every(90, 0), status="busy")
+    c.session(2, every(90, 0))
+    gone(c, 3, every(200, 60), quiet=60)
+    sys.addaudithook(_heard)
+    try:
+        for on in (False, True):
+            object.__setattr__(b.app.cfg, "projects_recognise", on)
+            OPENED[:] = ["listening"]
+            found = c.scan()
+            assert found == (([], ["work 1"]) if not on else (["work 1", "work 2"], [])) and len(b.view()["ended"]) == on
+            assert (len(OPENED) > 1) is on
+    finally:
+        OPENED.clear()
+        b.world.close()
 
 
 # ------------------------------------------------------------ a tab that asks
@@ -766,7 +806,7 @@ def test_a_live_session_quiet_for_long_has_ended_too_and_twenty_are_shown(c):
     c.b.world.act("work_hide", session=SID.format(1))
     assert c.b.view()["ended"] == []
     c.b.page.past = {f"s{n}": {"moved": NOW - n, "cwd": "/x"} for n in range(30)}
-    c.b.page.before.of = lambda sid, since=0: {"big": True, "goal": "", "title": sid}
+    c.b.page.before.of = lambda sid, since=0: {"big": True, "goal": "", "title": sid, "headless": False}
     assert [x["name"] for x in c.b.view()["ended"]] == [f"s{n}" for n in range(dg.ENDED_MAX)] and dg.ENDED_MAX == 20
 
 

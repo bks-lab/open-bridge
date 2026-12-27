@@ -47,19 +47,14 @@ const dayWord = ms => formatDay(isoDate(ms), language())
 const rowKeyOf = el => { for (let n = el; n; n = n.parentNode) { const k = n.getAttribute?.('data-row'); if (k) return k } return null }
 const within = (el, cls) => { for (let n = el; n; n = n.parentNode) if (` ${n.getAttribute?.('class') ?? ''} `.includes(` ${cls} `)) return true; return false }
 
-/** What would stay open if this project were closed: [{kind, n, names}]. The server counts; what the page knows by name
- *  is named (its parts, their pull requests, the questions that wait). An inbox that did not answer is `unknown` */
-export function staysOpen(card, questions = []) {
+/** What would stay open if this project were closed: [{kind, n, names}], as the server lists it (delegations.py close_of,
+ *  `_more` counts what it left out). A part goes by what it delivers. An inbox that did not answer is `unknown` */
+export function staysOpen(card) {
   const x = card.close
   if (!x) return []
-  const names = { parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.what), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr),
-    items: questions.filter(q => q.card === card.key).map(q => q.summary), steps: [] }
-  const some = kind => {
-    const list = Array.isArray(x[kind]) ? x[kind] : null
-    const n = list ? list.length : x[kind] ?? 0
-    return n ? [{ kind, n, names: [...new Set((list?.every(y => typeof y === 'string') && ['steps', 'items'].includes(kind) ? list : names[kind]).filter(Boolean))].slice(0, n) }] : []
-  }
-  return [...some('parts'), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items')), ...some('pulls')]
+  const what = new Map(card.parts.map(p => [p.id, p.what]))
+  const some = (kind, name = y => y) => (x[kind].length ? [{ kind, n: x[kind].length + (x[`${kind}_more`] ?? 0), names: x[kind].map(name).filter(Boolean) }] : [])
+  return [...some('parts', id => what.get(id)), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
 }
 
 /** What the person did on this page, kept outside the rows, since a closed project leaves the list: `left` by key (a
@@ -181,10 +176,10 @@ export function useSteps(data, c, root) {
     isNow: key => data.cards.some(x => x.key === key && x.band === 'now'),
     flip(key, e) { if (!stray(e)) setOpen(x => ({ ...x, [key]: !x[key] })) },
     /** Closes a project at once, or asks first where something would stay open */
-    close(card, place, questions, e) {
+    close(card, place, e) {
       if (stray(e)) return
       if (sure?.key === card.key && sure.kind === 'close') { setSure(null); return }
-      if (staysOpen(card, questions).length) { ask('close', card, place, card.close.saw); return }
+      if (staysOpen(card).length) { ask('close', card, place, card.close.saw); return }
       want.current = ['data-left', card.key]
       leave(card.key, place, 'close', () => c.projectClose(card))?.()
     },
@@ -195,9 +190,9 @@ export function useSteps(data, c, root) {
     },
     keep(key, e) { if (stray(e)) return; want.current = ['data-head', key]; setSure(null) },
     /** One after the other; what has something open stays and is named */
-    async closeAll(cards, questions, e) {
+    async closeAll(cards, e) {
       if (stray(e)) return
-      const clear = cards.filter(x => !staysOpen(x, questions).length)
+      const clear = cards.filter(x => !staysOpen(x).length)
       setSkipped(cards.filter(x => !clear.includes(x)).map(x => x.key))
       want.current = ['data-left', 'all']
       const go = clear.map(x => leave(x.key, { band: 'finished', at: 0, title: x.title }, 'close', () => c.projectClose(x), true)).filter(Boolean)
@@ -433,7 +428,7 @@ function Talk({ k, tab, asks, s, c, h, place, quiet = false, look = false }) {
 
 /** The one question of a card, in its place: before a project with something open is closed, with all that stays open,
  *  or before the coordinator of one that says itself what comes next is started */
-function Sure({ card, h, questions }) {
+function Sure({ card, h }) {
   const d = T().delegations
   if (h.sure?.key !== card.key) return null
   if (h.sure.kind === 'go') {
@@ -443,7 +438,7 @@ function Sure({ card, h, questions }) {
       <div class="btn-row" data-spot=${`sure/${card.key}`}>${can ? html`<${Btn} variant="primary" u="project-go-sure" onClick=${e => h.goSure(card, e)}>${d.go.start}<//>` : null}
         <${Btn} variant="ghost" u="project-close-not" onClick=${e => h.keep(card.key, e)}>${d.cancel}<//></div></div>`
   }
-  const list = staysOpen(card, questions)
+  const list = staysOpen(card)
   return html`<div class="dlg-sure" role="alert">
     ${h.sure.changed ? html`<p>${d.close.changed}</p>` : null}
     ${!card.close ? html`<p>${d.close.busy}</p>` : !list.length ? html`<p>${d.close.clear}</p>` : html`<p>${d.close.still}</p>
@@ -463,18 +458,18 @@ function Left({ k, g, h }) {
     ${!g.busy && g.undo.length ? html`<${Btn} variant="ghost" u="project-left-undo" onClick=${e => h.undo([k], e)}>${d.undo}<//>` : null}</div>`
 }
 
-function Card({ card, s, c, h, place, questions }) {
+function Card({ card, s, c, h, place }) {
   const d = T().delegations
   const count = st => card.parts.filter(p => p.shown === st).length
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
-  const asks = staysOpen(card, questions).length > 0
+  const asks = staysOpen(card).length > 0
   const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null, movedWord(card.quiet_since_ms, s)]
   return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s, h) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
     <div class="dlg-card-head"><div><h4 class="dlg-title" id=${titleId(card)} tabindex="-1" data-head=${card.key}>${isolated(card.title)}</h4><p class="muted small"><${Dots} list=${meta} /></p></div>
-      <div class="btn-row" data-spot=${card.key}>${card.close && !personOf(s) ? html`<${Btn} variant="ghost" u="project-close" onClick=${e => h.close(card, place, questions, e)}>${asks ? d.close.ask : d.close.close}<//>` : null}
+      <div class="btn-row" data-spot=${card.key}>${card.close && !personOf(s) ? html`<${Btn} variant="ghost" u="project-close" onClick=${e => h.close(card, place, e)}>${asks ? d.close.ask : d.close.close}<//>` : null}
       <${Look} tab=${card.tab} s=${s} c=${c} />${card.tab ? html`<${Btn} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}</div></div>
-    <${Told} words=${h.told[card.key]} /><${Sure} card=${card} h=${h} questions=${questions} />
+    <${Told} words=${h.told[card.key]} /><${Sure} card=${card} h=${h} />
     <${Inside} card=${card} s=${s} c=${c} h=${h} />
     ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : card.unsplit || !s.projects.data.sources.sessions ? null : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
     ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
@@ -494,11 +489,11 @@ function Inside({ card, s, c, h, row = false }) {
 const Warn = ({ children }) => html`<span class="dlg-state is-decision"><${Mark} of="stuck" /><span>${children}</span></span>`
 
 /** A project that rests or is finished: one line, its parts only once it is opened */
-function Row({ card, s, c, h, place, questions }) {
+function Row({ card, s, c, h, place }) {
   const d = T().delegations
   const rests = card.band === 'resting'
   const open = !!h.open[card.key]
-  const stays = staysOpen(card, questions)
+  const stays = staysOpen(card)
   const next = card.parts.find(p => p.id === card.next?.[0])
   const mine = !personOf(s)
   const byTab = card.go_on?.how === 'tab' && card.tab
@@ -512,10 +507,10 @@ function Row({ card, s, c, h, place, questions }) {
       ${stays.filter(x => x.kind !== 'parts').map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
       ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
-      ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, questions, e)}>${rests && stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
+      ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${rests && stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
-    <${Sure} card=${card} h=${h} questions=${questions} />
+    <${Sure} card=${card} h=${h} />
     ${open ? html`<div class="dlg-row-body"><${Inside} card=${card} s=${s} c=${c} h=${h} row /></div>` : null}
     <div class="dlg-row-talk"><${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} quiet=${!open || !!byTab} look=${open} /></div></li>`
 }
@@ -616,17 +611,16 @@ function Band({ id, sub = null, act = null, children }) {
 export function Bands({ data, s, c, h }) {
   const d = T().delegations
   const of = band => ({ cards: data.cards.filter(x => x.band === band), seen: data.seen.filter(x => x.band === band).map(x => ({ x, key: `seen/${x.id}`, title: foundName(x) })) })
-  const q = data.questions
   const now = of('now')
   const resting = of('resting')
   const finished = of('finished')
-  const inNow = lined('now', [...now.cards, ...now.seen], h, (x, place) => (x.x ? html`<${Found} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Card} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} questions=${q} />`))
-  const row = (x, place) => (x.x ? html`<${FoundRow} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Row} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} questions=${q} />`)
+  const inNow = lined('now', [...now.cards, ...now.seen], h, (x, place) => (x.x ? html`<${Found} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Card} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} />`))
+  const row = (x, place) => (x.x ? html`<${FoundRow} key=${x.key} x=${x.x} s=${s} c=${c} h=${h} place=${place} />` : html`<${Row} key=${x.key} card=${x} s=${s} c=${c} h=${h} place=${place} />`)
   const inResting = lined('resting', [...resting.cards, ...resting.seen], h, row)
   const ended = data.ended.length || Object.values(h.left).some(g => g.band === 'ended')
   const inFinished = lined('finished', finished.cards, h, row)
   const still = finished.cards.filter(x => x.close && !h.left[x.key])
-  const many = !personOf(s) && still.length > 1 && still.some(x => !staysOpen(x, q).length)
+  const many = !personOf(s) && still.length > 1 && still.some(x => !staysOpen(x).length)
   const together = Object.values(h.left).some(g => g.many)
   const none = !data.sources.sessions ? d.noSessions : data.cards.length + data.seen.length + data.also.length ? d.idle : d.empty
   return html`<${Band} id="now" sub=${now.seen.some(x => !h.left[x.key]) ? d.nowSub : null}>
@@ -634,7 +628,7 @@ export function Bands({ data, s, c, h }) {
       ${data.also.length ? html`<p class="muted small dlg-else">${d.also} ${data.also.map((x, i) => html`<${Keep} key=${x.id}>${i ? ', ' : ''}${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-also-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>`
         : isolated(foundName(x))}${x.tab?.workspace ?? x.workspace ? html` (${isolated(x.tab?.workspace ?? x.workspace)})` : null}<//>`)}</p>` : null}<//>
     ${inResting.length || ended ? html`<${Band} id="resting"><ul class="panel dlg-rows">${inResting}<${Ended} key="ended" list=${data.ended} s=${s} c=${c} h=${h} /></ul><//>` : null}
-    ${inFinished.length || together ? html`<${Band} id="finished" act=${many ? html`<${Btn} variant="ghost" u="project-close-all" onClick=${e => h.closeAll(still, q, e)}>${d.close.all}<//>` : null}>
+    ${inFinished.length || together ? html`<${Band} id="finished" act=${many ? html`<${Btn} variant="ghost" u="project-close-all" onClick=${e => h.closeAll(still, e)}>${d.close.all}<//>` : null}>
       <ul class="panel dlg-rows"><${Together} key="all" h=${h} cards=${finished.cards} />${inFinished}</ul><//>` : null}`
 }
 

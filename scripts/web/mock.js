@@ -301,7 +301,7 @@ const WORDS = {
     'The yearly report on two pages': 'Der Jahresbericht auf zwei Seiten', 'The numbers of the year': 'Die Zahlen des Jahres', 'The draft': 'Der Entwurf',
     'Compare two export formats': 'Zwei Exportformate vergleichen', 'Old photos on the shared drive': 'Alte Fotos auf dem gemeinsamen Laufwerk',
     'Compare the two export formats and say which one the app should use.': 'Vergleiche die beiden Exportformate und sag, welches die App nehmen soll.', 'Find the photos on the shared drive that exist twice.': 'Finde die Fotos auf dem gemeinsamen Laufwerk, die es doppelt gibt.',
-    'Ask the two teams for their old names': 'Die zwei Teams nach ihren alten Namen fragen', 'Tell the office that the folder moved': 'Dem Büro sagen, dass der Ordner umgezogen ist',
+    'Ask the two teams for their old names': 'Die zwei Teams nach ihren alten Namen fragen', 'Tell the office that the folder moved': 'Dem Büro sagen, dass der Ordner umgezogen ist', 'One old form is still linked': 'Ein altes Formular ist noch verlinkt',
     'screenshots: take the setup steps': 'screenshots: die Schritte der Einrichtung aufnehmen',
     'The demo report shows a new member where they stand': 'Der Demo-Bericht zeigt einem neuen Mitglied, wo es steht',
     'The example tests pass on a fresh machine': 'Die Beispieltests laufen auf einem frischen Rechner durch',
@@ -1720,8 +1720,8 @@ const DEMO_QUIET = '5b7d1e20-0000-4000-8000-000000000000'
 const DEMO_SUPPLIERS = [{ id: 'collect', what: 'The lists of three teams, put side by side', state: 'done', checked: 'counted by a second agent' },
   { id: 'merge', what: 'One list without doubles', state: 'open', needs: ['collect'] }, { id: 'search', what: 'A search over the list', state: 'open', needs: ['merge'] }]
 /** What closing a project would leave open, and its mark, as delegations.py close_of */
-function demoClose(card, { steps = [], items = 0 } = {}) {
-  const found = { steps, items, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).length, pulls: card.parts.filter(p => p.github === 'open').length }
+function demoClose(card, { steps = [], items = [] } = {}) {
+  const found = { steps, steps_more: 0, items, items_more: 0, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.id), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr) }
   const mark = [...JSON.stringify([card.slug, card.parts.map(p => [p.id, p.state]), found])].reduce((n, ch) => (Math.imul(n, 31) + ch.charCodeAt(0)) >>> 0, 7)
   return { saw: mark.toString(16).padStart(16, '0'), ...found }
 }
@@ -1734,7 +1734,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     const parts = list.map(p => ({ needs: [], held: null, answer: null, again: null, unsure: false, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
-    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
+    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, starting: false, unsplit: null, failed: null, tab: null, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
       total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
   }
   const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
@@ -1772,7 +1772,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
       { id: 'sort', what: 'The photos, sorted by year', state: 'done' }, { id: 'show', what: 'A page that shows them', state: 'done', needs: ['sort'], repo: 'example/repo', pr: 'example/repo#19', url: url(19) }],
     { steps: ['Tell the office that the folder moved'] }, { show: { github: 'open', ci: 'passed' } }),
     quiet('finished', 4, { slug: DEMO_MOVED, title: 'Old forms taken off the website' }, [
-      { id: 'list', what: 'The list of the old forms', state: 'done' }, { id: 'forms', what: 'The forms are gone', state: 'done', needs: ['list'] }], { items: moved ? 1 : 0 }))
+      { id: 'list', what: 'The list of the old forms', state: 'done' }, { id: 'forms', what: 'The forms are gone', state: 'done', needs: ['list'] }], { items: moved ? [{ id: '20261009-1120-old-form-still-linked-c4d5', summary: 'One old form is still linked' }] : [] }))
   const seen = [
     { tab_asks: false, id: '9f2c6a17', sid: DEMO_LOOSE, name: 'demo-bridge-notes', workspace: 'Demo', project: 'demo-bridge', tab: { ref: 'surface:9', name: 'notes', workspace: 'Demo', state: 'working' }, running: 2, more_agents: 0, active_min: 74,
       agents: [agent('e8a4c11', 'Summarise the meeting notes', 3), agent('f19b7d3', 'Find the action items', 1)], started_ms: now - 80 * MIN, quiet_since_ms: null, band: 'now', task: null,
@@ -1790,7 +1790,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
   return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, inbox: true, asking: false },
     answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
     questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
-      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', yes: { do: 'approve', why: 'listens' } }] }
+      detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', back: null, yes: { do: 'approve', why: 'listens' } }] }
 }
 const DEMO_STEPS_ANY = [[true, 'Read what is still open'], [false, 'Do the work'], [false, 'Write the result into STATUS.md']]
 const DEMO_RELATED = { 'demo-task': ['docs/demo-guide.md', 'work/tasks/docs-refresh/STATUS.md'],

@@ -751,10 +751,10 @@ test('the demo makes a project from the form', async () => {
 // ---------------------------------------------------------------- now, resting, finished
 
 const over = (id, more = {}) => part(id, 'done', more)
-const shut = (stays = {}) => ({ saw: '00000000000000aa', steps: 0, items: 0, parts: 0, pulls: 0, ...stays })
+const shut = (stays = {}) => ({ saw: '00000000000000aa', steps: [], steps_more: 0, items: [], items_more: 0, parts: [], pulls: [], ...stays })
 const DAY = 86400000
 const FINISHED = (slug, stays, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'finished', quiet_since_ms: NOW - 2 * DAY, done: 2, total: 2, parts: [over('a'), over('b')], close: shut(stays), ...more })
-const RESTING = (slug, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'resting', quiet_since_ms: NOW - 3 * DAY, next: ['page'], start: true, go_on: { how: 'start' }, close: shut({ parts: 2 }), ...more })
+const RESTING = (slug, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'resting', quiet_since_ms: NOW - 3 * DAY, next: ['page'], start: true, go_on: { how: 'start' }, close: shut({ parts: ['api', 'page'] }), ...more })
 const QUIET = { ...SEEN, id: 's3', sid: '00000000-0000-4000-8000-000000000003', name: 'compare', tab: { ref: 'surface:3', name: 'compare formats', workspace: 'demo', state: 'waiting' }, band: 'resting', running: 0, agents: [], quiet_since_ms: NOW - 2 * 3600000, task: { slug: 'x', title: 'Another thing', stream: false } }
 
 /** The page with the real actions over a server that holds its own data: `answer(verb, args, change)` is what it says to a
@@ -888,14 +888,14 @@ test('a finished project closes with one click, once, and can be taken back in i
 })
 
 test('a project with something open is asked about once, in its place, with all of it', async () => {
-  const cards = [FINISHED('a', { steps: ['Tell the office'], items: 1, pulls: 1 }, { parts: [over('a'), over('b', { github: 'open', pr: 'acme/app#7' })] })]
+  const cards = [FINISHED('a', { steps: ['Tell the office'], items: [{ id: 'i1', summary: 'Ask Kim' }], pulls: ['acme/app#7'] }, { parts: [over('a'), over('b', { github: 'open', pr: 'acme/app#7' })] })]
   const x = living({ cards, questions: [ask({ card: 'tasks/a', summary: 'Keep the old one?' })] }, serving(cards))
   const row = () => x.row('tasks/a')
   for (const w of [en.stays.steps(1), en.stays.items(1), en.stays.pulls(1)]) assert.ok(row().text().includes(w), w)
   await x.click(row().button(en.close.close))
   assert.deepEqual(x.sent, [])
   const asked = row().$('.dlg-sure')
-  for (const w of ['“Tell the office”', '“Keep the old one?”', '“acme/app#7”', en.close.sure]) assert.ok(asked.text().includes(w), w)
+  for (const w of ['“Tell the office”', '“Ask Kim”', '“acme/app#7”', en.close.sure]) assert.ok(asked.text().includes(w), w)
   asked.button(en.close.anyway).click()                    // too soon: it belongs to the first click
   await settle()
   assert.deepEqual(x.sent, [])
@@ -907,8 +907,8 @@ test('a project with something open is asked about once, in its place, with all 
   assert.ok(x.band('finished').text().includes(en.close.closed))
 })
 
-test('counts without names are counted, open parts are named, a silent inbox asks too', async () => {
-  const x = living({ cards: [RESTING('r', { close: shut({ steps: 3, items: null, parts: 2 }) })] })
+test('what the list leaves out is counted, open parts are named, a silent inbox asks too', async () => {
+  const x = living({ cards: [RESTING('r', { close: shut({ steps: ['One', 'Two'], steps_more: 1, items: null, parts: ['api', 'page'] }) })] })
   assert.ok(x.row('tasks/r').text().includes(en.stays.unknown()))
   await x.click(x.row('tasks/r').button(en.close.ask))
   const words = x.el.$('.dlg-sure').text()
@@ -965,7 +965,7 @@ test('an undo that is refused keeps the line and says so', async () => {
 })
 
 test('"Close all" closes one after the other, leaves out and names what has something open, and is one undo', async () => {
-  const cards = [FINISHED('a'), FINISHED('b', { steps: 1 }), FINISHED('c')]
+  const cards = [FINISHED('a'), FINISHED('b', { steps: ['One'] }), FINISHED('c')]
   const serve = serving(cards)
   let running = 0
   const x = living({ cards }, async (...a) => {
@@ -985,7 +985,7 @@ test('"Close all" closes one after the other, leaves out and names what has some
   await waitFor(() => x.row('tasks/c'))
   assert.deepEqual(x.sent.slice(2).map(y => [y[0], y[1].slug]), [['task_reopen', 'a'], ['task_reopen', 'c']])
   assert.ok(x.row('tasks/a') && x.row('tasks/c') && !x.el.$('.dlg-out'))
-  const none = living({ cards: [FINISHED('a', { steps: 1 }), FINISHED('b', { steps: 1 })] })
+  const none = living({ cards: [FINISHED('a', { steps: ['One'] }), FINISHED('b', { steps: ['One'] })] })
   assert.equal(none.el.button(en.close.all), null, 'nothing it could close, so no button')
 })
 
@@ -1144,7 +1144,7 @@ test('the demo has every band, and closes, refuses, hides and takes back as the 
   const late = of('finished').find(x => x.slug === 'old-forms')
   assert.equal((await act('project_close', { slug: late.slug, saw: late.close.saw })).error.code, 'point_moved')
   const again = (await read()).cards.find(x => x.slug === late.slug)
-  assert.equal(again.close.items, 1)
+  assert.equal(again.close.items.length, 1)
   assert.ok((await act('project_close', { slug: late.slug, saw: again.close.saw })).ok)
   const hidden = await act('work_hide', { session: d.seen[0].sid })
   assert.ok((await read()).also.some(x => x.sid === d.seen[0].sid))

@@ -7,6 +7,8 @@ its sub-agents, for the lists `seen` and `ended` of the page "Projects" (delegat
 - **Activity** is the time between two events up to GAP_MS apart, over the session's transcript and its sub-agents'
   together, so what overlaps counts once. A file keeps the stretches of its events, never an event.
 - **A session whose task was closed** starts over there: only what came after counts (`since`).
+- **A run of a program** (`headless`) is no person's work: every `entrypoint` of its transcript is HEADLESS. A run that a
+  person went on with, and one that names none, is a person's.
 - **Which task it works on** (`strong`): one it wrote to, or named in NAMED_MIN events. Reading one STATUS.md is no work.
 - **Reading is cheap**: a file is read from where the last scan stopped, at most READ_MAX of all files a scan; the rest
   follows with the next one. One that was truncated or written anew is read anew, a line that does not parse is skipped.
@@ -33,6 +35,7 @@ GOAL_MAX = 600
 GOAL_MIN = 20                   # a shorter prompt ("test", "go on") says nothing about a goal
 PROMPTS_MAX = 10
 NAMED_MIN = 3
+HEADLESS = "sdk-cli"            # `claude -p`; `cli` and `claude-desktop` are a person's
 READ_MAX = 32 * 1024 * 1024
 LONG = 64 * 1024                # a longer line is mostly a picture or a file: only its time is looked for (time_in)
 MARK = 256                      # so many bytes at the start and before the place reached tell a file written anew
@@ -142,6 +145,7 @@ class Transcript:
         self.spans: list = []
         self.title: str | None = None
         self.named_by_hand = False
+        self.headless: bool | None = None       # None: no event said how the session was started
         self.prompts: list = []
         self.tasks: dict[str, list] = {}
         self.events = 0
@@ -202,6 +206,8 @@ class Transcript:
             title = guide.clean(entry.get("customTitle" if kind == "custom-title" else "aiTitle"), 80)
             if title and (kind == "custom-title" or not self.named_by_hand):
                 self.title, self.named_by_hand = title, kind == "custom-title"
+        if isinstance(entry.get("entrypoint"), str):
+            self.headless = entry["entrypoint"] == HEADLESS and self.headless is not False
         if len(self.prompts) < PROMPTS_MAX:
             prompt = prompt_of(entry)
             if prompt:
@@ -250,7 +256,7 @@ class Recogniser:
             self.files, self.once = files, {k for k in self.once if k[0] in live}
 
     def of(self, sid: str, since: float = 0) -> dict | None:
-        """{agents, active_ms, goal, big, title} of a session, counted from `since` on; None where nothing of it was read"""
+        """{agents, active_ms, goal, big, title, headless} of a session, counted from `since` on; None where nothing of it was read"""
         files = list((self.files.get(sid) or {}).values())
         if not files:
             return None
@@ -259,7 +265,8 @@ class Recogniser:
         active = sum(b - a for a, b in joined(spans))
         if (agents >= AGENTS_MIN and active >= WITH_AGENTS_MS or active >= ALONE_MS) and not self.is_routine(files[0].prompts):
             self.once.add((sid, since))
-        return {"agents": agents, "active_ms": active, "goal": goal_of(files[0].prompts, since), "big": (sid, since) in self.once, "title": files[0].title}
+        return {"agents": agents, "active_ms": active, "goal": goal_of(files[0].prompts, since), "big": (sid, since) in self.once, "title": files[0].title,
+                "headless": bool(files[0].headless)}
 
     def strong(self, sid: str) -> list[str]:
         """The tasks a session works on by its own transcript: it wrote to one or named it often; the last one first"""

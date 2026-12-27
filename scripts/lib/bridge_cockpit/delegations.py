@@ -90,9 +90,9 @@ def open_steps(body: str) -> list[str]:
 
 
 def end_of_day(value: Any) -> float | None:
-    """The end of the day a frontmatter names, on this machine's clock; None where it names none"""
+    """The last moment of the day a frontmatter names, on this machine's clock; None where it names none"""
     try:
-        return dt.datetime.combine(dt.date.fromisoformat(str(value)[:10]) + dt.timedelta(days=1), dt.time()).timestamp() * 1000
+        return dt.datetime.combine(dt.date.fromisoformat(str(value)[:10]) + dt.timedelta(days=1), dt.time()).timestamp() * 1000 - 1
     except (ValueError, OverflowError, OSError):
         return None
 
@@ -612,14 +612,15 @@ class Delegations:
             if told:
                 given[key].append((named, told))
         own: dict[str, list] = {t["key"]: [] for t in tasks}
-        apart, free = [], []                    # the sessions without a card, the control tab left out
+        apart, free = [], []                    # the sessions without a card, without the control tab and runs of a program
         for x in self.app.sessions.state():
             tie = works.get(x.get("sid") or "") or {}
             slug = tie.get("task")
             if slug in of_slug and not tie["weak"]:
                 own[of_slug[slug][0]["key"]].append(x)
             elif not (x.get("tab") or {}).get("is_control"):        # the control tab works on no project of its own
-                apart.append((x, slug))
+                if not (self.recognised.of(x.get("sid") or "") or {}).get("headless"):
+                    apart.append((x, slug))
                 if not slug or tie["weak"]:
                     free.append(x)
         free_moved = max((self.app.sessions.moved_ms(x["sid"]) for x in free), default=0)
@@ -720,7 +721,7 @@ class Delegations:
                 continue
             slug = (links.get(sid) or {}).get("task") or next((s for s in self.before.strong(sid) if s in open_now or self.closed_ms(s) is not None), None)
             known = None if slug in cards else self.before.of(sid, self.closed_ms(slug) or 0 if slug and slug not in open_now else 0)
-            if known and known["big"]:
+            if known and known["big"] and not known["headless"]:
                 out.append({"id": sid[:8], "sid": sid, "name": self.past_name(sid), "ended_ms": int(was["moved"]),
                             "task": self.task_note(slug) if slug else None, "goal": known["goal"]})
         return sorted(out, key=lambda e: -e["ended_ms"])[:ENDED_MAX]
@@ -742,6 +743,8 @@ class Delegations:
         """Look for sessions that ended, on a thread of its own: only when a page asks, a minute apart at least. A
         transcript that did not change is not read again (recognise.py)"""
         now = self.app.clock()
+        if not self.app.cfg.projects_recognise:
+            return
         with self.lock:
             if self.looking or (self.look_ms is not None and 0 <= now - self.look_ms < LOOK_GAP_MS):
                 return
@@ -779,6 +782,8 @@ class Delegations:
 
     def recognise(self) -> None:
         """Read on in the transcripts of the live sessions no link puts on a card; the scan names only this Bridge's own"""
+        if not self.app.cfg.projects_recognise:         # no transcript is read for this page
+            return
         works, slugs, live = self.app.session_tasks(), {t["slug"] for t in self.tasks()}, self.app.sessions.state()
         linked = {sid for sid, v in works.items() if v.get("how") != "seen" and v["task"] in slugs}
         self.recognised.read([x for x in live if x.get("sid") and x.get("cwd") and not (x.get("tab") or {}).get("is_control") and x["sid"] not in linked],
