@@ -4,7 +4,7 @@
 
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import {
-  duration, indexRows, jobCounts, sessionCounts, short, stateToken, workerTone, homeContinue, inProject, meterPace, tabOfTask,
+  duration, indexRows, jobCounts, sessionCounts, short, stateToken, homeContinue, jobSeverity, jobsToLookAt, inProject, meterPace, tabOfTask,
   asksYou, countInProject, startWaiting, flowBucketsOn, waitingRows, focusPick, nextEvent, untilText, STAGE, stageDust, stageSpots, speechError, pulseSpeed,
   MAX_STATIONS, situation, situationText, parseVerdict, tickerStatusItems, homeRowQueue, greetingText, dayLabel, tabStateKey,
   itemRow, workPageOf, statusSplit,
@@ -15,9 +15,9 @@ import { ChatThread, Thinking, useQuickLive } from './chat.js'
 import { KindTag, OriginTag, RowBar } from './day.js'
 import { tendLines } from './detail.js'
 import {
-  DayBars, PinStar, ReturnCard, ReturnChip, jumpToTab, openWhole, pageParts, pageTitleOf, pct, returnsOf, shownTiles,
+  DayBars, PinStar, ReturnCard, ReturnChip, jumpToTab, openWhole, pageNumber, pageParts, pageTitleOf, pct, returnsOf, shownTiles,
 } from './home.js'
-import { ASK_MAX, SESSIONS_PAGE, WORKERS_PAGE, briefingTitle, sessionsName } from './nav.js'
+import { ASK_MAX, DELEGATIONS_PAGE, SESSIONS_PAGE, WORKERS_PAGE, briefingTitle, delegationsTabCount, folderPlaces, sessionsName, subPagesOf } from './nav.js'
 import { Btn, Dot, Icon, StateLine } from './parts.js'
 import { TickerBand, TickerStatusList } from './ticker.js'
 
@@ -82,15 +82,26 @@ export function stationOf(x, s, c, chosen, project) {
     return { id: x.id, label: h.waitingNow, value: String(n), sub: trend(x.id, n), tone: n ? 'warning' : null, onClick: () => c.setPage('briefing') }
   }
   if (x.id === 'c:tabs') {
-    const n = scope ? tabs.filter(tb => tb.waiting && !tb.is_control && inProject(tb, scope)).length : counts.waiting_tabs ?? 0
-    return { id: x.id, label: t.tabsTitle, value: String(n), sub: h.tabsWaitingShort, tone: n ? 'warning' : null, onClick: () => c.setDrawer('tabs') }
+    // the tabs the inspector lists; how many of them wait for you is the small line, which compact stations hide
+    const list = homeContinue(tabs, scope)
+    const waits = list.filter(tb => tb.waiting).length
+    return { id: x.id, label: t.tabsTitle, value: String(list.length), sub: waits ? h.tabsWaits(waits) : '', tone: waits ? 'warning' : null,
+      onClick: () => c.setDrawer('tabs') }
+  }
+  if (x.id === 'c:projects') {
+    const n = delegationsTabCount(s)
+    return { id: x.id, label: t.delegations.tab, value: String(n), sub: n ? t.delegations.waiting(n) : '', tone: n ? 'warning' : null,
+      onClick: () => c.setPage(DELEGATIONS_PAGE) }
   }
   const p = x.page
   // a page a partial run left out for now: the station waits for it instead of breaking the stage
   if (!p) return { id: x.id, label: x.label ?? x.id, value: '·', sub: '', tone: null, onClick: null }
-  const bad = p.badge?.kind === 'bad'
-  const n = scope ? countInProject((p.sections ?? []).flatMap(sec => sec.items ?? []), scope) : p.badge?.n ?? 0
-  return { id: x.id, label: p.title, value: String(n), sub: bad ? pageParts(s, p)[0] ?? h.finding(n) : trend(x.id, n) || (pageParts(s, p)[0] ?? ''),
+  const { n, bad } = pageNumber(s, p, scope)
+  const parts = pageParts(s, p)
+  // a folder's number has several parts, so its small line names them all
+  const found = subPagesOf(s, p.id).length ? parts.join(' · ') : parts[0]
+  return { id: x.id, label: p.title, value: String(n),
+    sub: bad ? found || h.finding(n) : (n === (p.badge?.n ?? 0) ? trend(x.id, n) : '') || (parts[0] ?? ''),
     tone: bad ? 'danger' : p.badge?.warn ? 'warning' : n ? 'info' : null, onClick: () => c.setPage(p.id) }
 }
 
@@ -229,7 +240,7 @@ function InspectRow({ tone, title, sub, side, onClick, children }) {
 
 /** The inspector: what a station stands for, opened beside the bridge instead of leaving the page. Every
  *  line in it leads on; the button at the foot opens the whole page */
-function StageInspector({ x, st, s, c, tabs, onClose }) {
+function StageInspector({ x, st, s, c, tabs, scope, onClose }) {
   const t = T()
   const h = t.home
   const lang = language()
@@ -281,19 +292,24 @@ function StageInspector({ x, st, s, c, tabs, onClose }) {
         sub=${pe.summary ? short(pe.summary, 80) : ''} onClick=${() => c.openAgent(pe.id)} />`)}
       ${foot(h.openPage(sessionsName(s)), () => c.setPage(SESSIONS_PAGE))}`
   } else if (x.id === 'c:workers') {
-    const runs = (s.workers?.data?.runs ?? []).filter(r => !['ok', 'dim'].includes(workerTone(r)))
+    // outages first, then upkeep; red is an outage alone (logic.js jobSeverity), each row in its worst finding's words
+    const worst = r => (r.findings ?? []).find(f => f.severity === jobSeverity(r)) ?? r.findings?.[0]
     body = html`${head(t.workersTab, st.value)}
       ${s.workers?.data?.stats ? html`<p class="stage-row-sub">${st.sub}</p>` : null}
-      ${runs.slice(0, 8).map(r => html`<${InspectRow} key=${r.id} tone=${workerTone(r) === 'bad' ? 'danger' : 'muted'} title=${r.title}
-        sub=${short(r.findings?.[0]?.detail ?? r.state ?? '', 90)} side=${r.host} onClick=${() => c.setPage(WORKERS_PAGE)} />`)}
+      ${jobsToLookAt(s.workers?.data?.runs).slice(0, 8).map(r => html`<${InspectRow} key=${r.id} tone=${jobSeverity(r) === 'high' ? 'danger' : 'muted'} title=${r.title}
+        sub=${short(worst(r)?.detail ?? r.state ?? '', 90)} side=${r.host} onClick=${() => c.setPage(WORKERS_PAGE)} />`)}
       ${foot(h.openPage(t.workersTab), () => c.setPage(WORKERS_PAGE))}`
   } else if (x.id === 'c:tabs') {
-    const list = homeContinue(tabs, null)
-    body = html`${head(t.tabsTitle, String(list.length))}
+    const list = homeContinue(tabs, scope)
+    body = html`${head(t.tabsTitle, st.value)}
       ${list.slice(0, 8).map(tb => html`<${InspectRow} key=${tb.ref} tone=${stateToken(tabStateKey(tb))} title=${tb.name}
         sub=${`${tb.workspace || '·'} · ${t.state[tabStateKey(tb)] ?? tb.state}`} side=${duration(s.now - (tb.since_ms || s.now))}
         onClick=${() => c.openTabView(tb.ref)}><${Btn} size="xs" variant="primary" onClick=${() => jumpToTab(s, c, tb.ref)}>${h.toTab}<//><//>`)}
       ${foot(t.tabsTitle, () => c.setDrawer('tabs'))}`
+  } else if (x.id === 'c:projects') {
+    body = html`${head(t.delegations.tab, st.value)}
+      <${ProjectsWaiting} s=${s} c=${c} />
+      ${foot(h.openPage(t.delegations.tab), () => c.setPage(DELEGATIONS_PAGE))}`
   } else if (x.id === 'c:next') {
     const now = s.now || Date.now()
     const items = (s.model?.pages ?? []).flatMap(p => (p.sections ?? []).filter(sec => sec.kind === 'calendar')
@@ -315,7 +331,10 @@ function StageInspector({ x, st, s, c, tabs, onClose }) {
     const secs = (p.sections ?? []).filter(sec => (sec.items ?? []).length)
     // the work page's items are work rows: they carry their kind and their source like every other work row
     const work = p.group === 'work' || p.id === workPageOf(s.model?.pages)?.id
-    body = html`${head(p.title, String(p.badge?.n ?? 0))}
+    // a folder's number holds what stands on the pages under it: those with findings or outages are rows of their own
+    const under = folderPlaces(s, p.id).slice(1).filter(y => y.tone === 'danger')
+    body = html`${head(p.title, st.value)}
+      ${under.map(y => html`<${InspectRow} key=${y.id} tone="danger" title=${y.label} sub=${y.note} onClick=${() => c.setPage(y.id)} />`)}
       <div class="inspect-parts">${(p.sections ?? []).filter(sec => (sec.total ?? sec.count ?? 0) > 0).map(sec => html`<span key=${sec.id} class="chip">
         ${sec.title} <span class="mono">${sec.total ?? sec.count}</span></span>`)}</div>
       ${secs.flatMap(sec => sec.items.slice(0, 4).map(it => ({ it, sec }))).slice(0, 8).map(({ it, sec }) => html`<${InspectRow}
@@ -325,6 +344,21 @@ function StageInspector({ x, st, s, c, tabs, onClose }) {
       ${foot(h.openPage(p.title), () => c.setPage(p.id))}`
   }
   return html`<section class="stage-card inspect" aria-labelledby="stage-card-title">${body}</section>`
+}
+
+/** The projects something in waits for you, read when the station is looked at and again when the server says they
+ *  changed; a click leads to the page Projects */
+function ProjectsWaiting({ s, c }) {
+  const d = T().delegations
+  useEffect(() => { c.loadDelegations() }, [s.delegations?.rev])
+  const data = s.projects?.data
+  // as the server counts them (delegations.py state): the open questions, or the parts that wait for a decision where
+  // the inbox did not answer, and a tab that asks where the project has no question already
+  const asks = x => (data.sources?.inbox === false ? (x.parts ?? []).filter(p => p.state === 'decision').length : x.asks ?? 0) || (x.tab_asks ? 1 : 0)
+  const list = [...(data?.cards ?? []).map(x => ({ key: x.key, title: x.title, n: asks(x) })),
+    ...(data?.seen ?? []).map(x => ({ key: x.id, title: x.tab?.name ?? x.name, n: x.tab_asks ? 1 : 0 }))].filter(x => x.n)
+  return list.slice(0, 8).map(x => html`<${InspectRow} key=${x.key} tone="warning" title=${x.title} sub=${d.waiting(x.n)}
+    onClick=${() => c.setPage(DELEGATIONS_PAGE)} />`)
 }
 
 /** A station's heart line: one beat drawn twice and slid along, faster the worse the station stands */
@@ -651,7 +685,8 @@ export function BridgeStage({ s, c, catalog, chosen, project, areas = null }) {
       </div>
       <div class="stage-side">
         ${sel === '@core' ? html`<${CoreInspector} s=${s} c=${c} onClose=${() => setSel(null)} onAsk=${coreAsk} onWeigh=${() => runMode('k:brief')} />`
-          : selIdx >= 0 ? html`<${StageInspector} x=${tiles[selIdx]} st=${stations[selIdx]} s=${s} c=${c} tabs=${tabs} onClose=${() => setSel(null)} />`
+          : selIdx >= 0 ? html`<${StageInspector} x=${tiles[selIdx]} st=${stations[selIdx]} s=${s} c=${c} tabs=${tabs}
+            scope=${on.has('o:project') && project ? project : null} onClose=${() => setSel(null)} />`
           : html`<${StageCard} s=${s} c=${c} tabs=${tabs} project=${project} onWeigh=${() => runMode('k:brief')} />`}
       </div>
     </div>

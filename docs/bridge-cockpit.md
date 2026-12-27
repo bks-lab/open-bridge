@@ -1769,9 +1769,20 @@ words its share per day against the even share of the window (the budget)
 and where it ends at the reset at this pace. The share per day needs the
 window's length, which a source names as `meter.window_h`; a window under a
 day shows only the projection. A click opens the row's detail. Count tiles
-follow: what waits on you, the agent tabs that wait, and every page with a
+follow: what waits on you, the agent tabs, and every page with a
 count, its largest sections underneath (a page with findings names where
 they are). A click opens the page.
+
+A station, its tile and its inspector say one number. **Agent tabs** counts the
+tabs the inspector lists (without the control tab and bare shells, under the
+chosen project where the project chip filters numbers); how many of them wait
+for you is its small line and turns it orange. The compact stations of a ring
+with more than ten hide the small line, the number stands on its own. A **page**
+carries the badge of its tab: a folder counts the findings of the pages under it
+and the outages of the background jobs too, names those parts in its small line
+and lists them in its inspector. Findings are never filtered by project. The
+inspector of **Background jobs** lists outages first, then upkeep; only an
+outage is red.
 
 What stands on the start page is your choice, all of it in one place:
 Settings, Start page, reached through Settings in the page bar like every
@@ -1785,6 +1796,13 @@ core does; last the options. Every row says in one line what it does. The choice
 one is made the page shows the overview; the other views then show the first quota of a window of a
 day or more, what waits on you, With the AI, the agent tabs, the background
 jobs, the next date, the page with the tasks, every shelf but Pinned and every option but the views.
+Without the work tab (`work_tab: false`) the page with the check-off block stands
+in place of the page with the tasks. A choice once saved stays as it is.
+
+**Projects** is a station too, offered while the page [Projects](#projects) has
+something to show and off until chosen: the number is what waits for you, as on
+its tab, its inspector names those projects and opens the page. A saved choice
+keeps it while there are no projects.
 
 More it can show, each one switched in Settings, Start page:
 

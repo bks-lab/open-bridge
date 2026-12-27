@@ -3,7 +3,7 @@
 // fixed page ids.
 // The rules every component keeps stand at the head of components.js.
 
-import { aiWaiting, personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
+import { aiWaiting, personOf, FILES_PAGE, FLOW_PAGE, areaBadge, checkInFlow, fieldsBeside, fieldsClose, fieldsDrop, fieldsHold, fieldsLayout, fieldsOf, fieldsPick, fieldsSwap, fieldsTopic, fieldsWall, filesOn, homeCatalog, homeChosen, isCheckoffPage, jobCounts, listedChats, reviewHome, roomToKeep, sessionsInFlow, subPageTile, walkRefs, wantsYou, workPageOf, workViewIn, workViewsIn } from '../logic.js'
 import { T } from '../text.js'
 
 // the Jev page's id; it has no tab, the settings lead to it (views/settings.js), and components.js loads the page
@@ -69,6 +69,13 @@ export const delegationsOn = s => !!s?.delegations?.on && !personOf(s)
 /** No project yet, but a terminal that can start one: the page stands behind More, for its button "New project" */
 export const delegationsOffered = s => !delegationsOn(s) && !personOf(s) && !!s?.driver?.caps?.includes?.('launch')
 export const delegationsTabCount = s => s?.delegations?.waiting ?? 0
+
+/** What the start page offers and what stands on it in this state (logic.js homeCatalog, homeChosen): the one reading
+ *  of every view that draws or saves the stations, so the start page and Settings agree */
+export function startOf(s) {
+  return { catalog: homeCatalog(s.model, { workers: s.workers?.status !== 'none', projects: delegationsOn(s) }),
+    chosen: homeChosen(s.model, s.home, { workTab: workTabOn(s) }) }
+}
 /** Whether the A2A agents live in the Chat as cmux: only without a Bridges page, which else is their place */
 export const agentsInChat = s => chatAsWorkspaces(s) && !bridgesOn(s)
 
@@ -334,7 +341,7 @@ function pageList(s) {
   // cockpit.work_tab: false takes the work tab out of the bar (the start page still leads into it): a page with a
   // check-off block stands in its place, and what Work through would hold (sessions, the check) has its tab again
   const work = workTabOn(s)
-  const isBlock = p => !work && (p.sections ?? []).some(x => x.view === 'checkoff') && p.group === 'main'
+  const isBlock = p => !work && isCheckoffPage(p)
   const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && p.group !== 'rooms' && !parentOf(s, p.id))
   // a fixed page behind More, unless it stands under another one (fixedSubs)
   const tab = (id, on) => (on && !parentOf(s, id) ? [{ id, more: true }] : [])

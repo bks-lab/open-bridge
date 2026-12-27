@@ -6,7 +6,7 @@
 
 import { html } from '../vendor/htm-preact-3.1.1.module.js'
 import {
-  duration, homeCatalog, homeChosen, homeListParts, homeProjects, homeRowQueue, indexRows, inProject, previewText,
+  duration, homeListParts, homeProjects, homeRowQueue, indexRows, inProject, previewText,
   projectTone, short, stateToken, tabStateKey, tickerStatusItems, untilText, upcomingEvents, greetingText, dayLabel, workPageId,
   rowProject,
 } from '../logic.js'
@@ -14,6 +14,7 @@ import { T, language } from '../text.js'
 import { ItemCardLine, titleOf } from './card.js'
 import { KindTag, OriginTag, RowBar } from './day.js'
 import { jumpToTab, openWhole, returnsOf, shownTiles, ReturnCard, ReturnChip, PinStar } from './home.js'
+import { startOf } from './nav.js'
 import { Btn, Dot, Icon, PrioChip, StateLine } from './parts.js'
 import { FeedLine, StagePrompt, leadOf, stationOf } from './stage.js'
 import { TickerStatusList } from './ticker.js'
@@ -150,8 +151,7 @@ export function HomeList({ s, c }) {
   const rowsOf = id => (s.model?.sections ?? []).find(x => x.id === id)?.rows ?? []
   const projects = homeProjects(tabsAll, [...rowsOf('now'), ...rowsOf('work').filter(r => r.task)])
   const project = projects.find(p => p.toLowerCase() === String(s.ui.area ?? '').trim().toLowerCase()) ?? null
-  const catalog = homeCatalog(s.model, { workers: s.workers?.status !== 'none' })
-  const chosen = homeChosen(s.model, s.home)
+  const { catalog, chosen } = startOf(s)
   const on = new Set(chosen)
   const byKey = indexRows(s.model)
   const parts = homeListParts(tabsAll, s.model, { project, pins: on.has('s:pinned') ? s.home?.pins ?? [] : [] })

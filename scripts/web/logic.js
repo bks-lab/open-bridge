@@ -1516,7 +1516,14 @@ export function jobCounts(view) {
 
 // worst first: an outage, then upkeep, then the rest (jobSeverity)
 const SEVERITY_RANK = { high: 0, medium: 1 }
-const severityRank = run => SEVERITY_RANK[jobSeverity(run)] ?? 2
+export const severityRank = run => SEVERITY_RANK[jobSeverity(run)] ?? 2
+
+/** The jobs that want a look, worst first (severityRank): an outage, upkeep, or a state that is not fine. Retired and
+ *  seen ones are not among them */
+export function jobsToLookAt(runs) {
+  return (runs ?? []).filter(r => !r.retired && !r.acked && (severityRank(r) < 2 || !['ok', 'dim'].includes(workerTone(r))))
+    .sort((a, b) => severityRank(a) - severityRank(b))
+}
 
 /** When a run ran last and starts next, in ms or null: the last of its recorded runs, and its next start today, read
  *  off its schedule: an `at HH:MM` still to come on a day its marks say it is due, or `every Ns` after the last run */
@@ -3185,10 +3192,16 @@ export const DESK_PARTS = ['waiting', 'guide', 'tabs', 'day']
 // tiles, list and focus are a choice, the pinned shelf too (Work filters by the star)
 const OFF_BY_DEFAULT = new Set(['o:classic', 'o:list', 'o:focusview', 'k:brief', 's:pinned'])
 
+const PROJECTS_STATION = 'c:projects'   // the page Projects, offered only while it has something to show
+
+/** A page that stands in place of the work tab where that is off (cockpit.work_tab): it holds a check-off block */
+export const isCheckoffPage = p => p.group === 'main' && (p.sections ?? []).some(x => x.view === 'checkoff')
+
 /** Everything the start page can show, in the order it offers it: each gauge in percent of a page (a quota),
  *  the counts of the day, every page of the profile, the shelves, and the options that change how things
- *  show. Ids are stable across loads */
-export function homeCatalog(model, { workers = true } = {}) {
+ *  show. `projects`: whether the page Projects has something to show (views/nav.js delegationsOn). Ids are stable
+ *  across loads */
+export function homeCatalog(model, { workers = true, projects = false } = {}) {
   const out = []
   for (const p of model?.pages ?? []) {
     for (const sec of p.sections ?? []) {
@@ -3199,8 +3212,8 @@ export function homeCatalog(model, { workers = true } = {}) {
       }
     }
   }
-  for (const id of ['c:waiting', 'c:returns', 'c:tabs', 'c:agents', 'c:workers', 'c:next', 'c:done']) {
-    if (id !== 'c:workers' || workers) out.push({ id, kind: 'count' })
+  for (const id of ['c:waiting', PROJECTS_STATION, 'c:returns', 'c:tabs', 'c:agents', 'c:workers', 'c:next', 'c:done']) {
+    if ((id !== 'c:workers' || workers) && (id !== PROJECTS_STATION || projects)) out.push({ id, kind: 'count' })
   }
   // a page of the settings group (the Setup page) is no page of its own: it stands in Settings, Setup
   for (const p of model?.pages ?? []) if (p.group !== 'settings' && p.group !== 'rooms') out.push({ id: `p:${p.id}`, kind: 'page', label: p.title, page: p })
@@ -3212,10 +3225,11 @@ export function homeCatalog(model, { workers = true } = {}) {
 }
 
 /** What a page shows before anyone chose: the first quota of a window of a day or more, what waits on you,
- *  the next date, the page with the tasks, every shelf and every option */
-function homeDefaults(model, all) {
+ *  the next date, the page with the tasks, every shelf and every option. Without the work tab (`workTab` false) the
+ *  page with the check-off block stands in place of the page with the tasks, which no tab names then */
+function homeDefaults(model, all, workTab = true) {
   const quota = firstQuota(all)
-  const work = (model?.pages ?? []).find(p => (p.sections ?? []).some(sec => sec.kind === 'tasks'))
+  const work = (model?.pages ?? []).find(workTab ? p => (p.sections ?? []).some(sec => sec.kind === 'tasks') : isCheckoffPage)
   return new Set([quota?.id, 'c:waiting', 'c:returns', 'c:agents', 'c:workers', 'c:next', work ? `p:${work.id}` : null,
     ...HOME_SHELVES.map(x => `s:${x}`), ...HOME_OPTIONS.map(x => `o:${x}`), ...HOME_CORE.map(x => `k:${x}`)]
     .filter(x => x && !OFF_BY_DEFAULT.has(x)))
@@ -3232,11 +3246,12 @@ export function homeQuota(model) {
 
 /** What the start page shows, in its order: the choice made ({tiles, seen} from the server), else the
  *  defaults. A choice keeps its order; an entry the chooser had not offered yet when it was made comes with
- *  its default, at the end; an id that no longer exists drops out */
-export function homeChosen(model, saved) {
+ *  its default, at the end; an id that no longer exists drops out. The station of the page Projects is kept while
+ *  there are no projects (nothing draws it then, homeCatalog does not offer it) */
+export function homeChosen(model, saved, { workTab = true } = {}) {
   const all = homeCatalog(model)
-  const known = new Set(all.map(x => x.id))
-  const defaults = homeDefaults(model, all)
+  const known = new Set([...all.map(x => x.id), PROJECTS_STATION])
+  const defaults = homeDefaults(model, all, workTab)
   if (!Array.isArray(saved?.tiles)) return all.map(x => x.id).filter(id => defaults.has(id))
   const seen = new Set(saved.seen ?? [])
   const kept = saved.tiles.filter(id => known.has(id))
