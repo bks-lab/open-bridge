@@ -36,7 +36,7 @@ from .agents import CONV_RE as AGENT_CONV_RE, MODES as AGENT_MODES, PEER_RE as A
 from .quick import CONV_RE
 from .runner import acting, acting_as
 from .relay import RELAY_ID_RE
-from .history import REOPEN_AS
+from .history import REOPEN_AS, STATUS_WORD_RE
 from .store import CLICK_NAME_RE, CLICK_PAGE_RE, append_log
 # every shared name stays importable from here (ActionError, SPEC, the patterns): callers never changed
 from .actions_base import *  # noqa: F401,F403
@@ -87,7 +87,8 @@ PATTERN_KINDS: dict[str, tuple[re.Pattern, str]] = {
     "worker_ref": (WORKER_REF_RE, "not a job or machine name"),
     "relay_id": (RELAY_ID_RE, "not a relay id"),
     "ask_hash": (ASK_HASH_RE, "not a question hash"),
-    "command_mark": (ASK_HASH_RE, "not the mark of a command"),
+    "status_word": (STATUS_WORD_RE, "not a status"),
+    "command_mark": (ASK_HASH_RE, "not a mark the page was given"),
     "organize_id": (og.ID_RE, "not a proposal id"),
     "describe_id": (dsc.PROPOSAL_RE, "not a proposal id"),
     "theme_id": (thm.THEME_ID_RE, "not a theme id"),
@@ -306,6 +307,12 @@ def _round_ids(actions: "Actions", value: Any, name: str, today: dt.date) -> lis
     return list(dict.fromkeys(value))
 
 
+def _next_seen(actions: "Actions", value: Any, name: str, today: dt.date) -> str:
+    if not isinstance(value, str) or len(value) > STEP_MAX or CONTROL_RE.search(value):
+        raise bad_arg(name, "must be the note the page showed")
+    return value
+
+
 SPECIAL_KINDS: dict[str, Callable[["Actions", Any, str, dt.date], Any]] = {
     "notes": _notes,
     "keys": _keys,
@@ -319,6 +326,8 @@ SPECIAL_KINDS: dict[str, Callable[["Actions", Any, str, dt.date], Any]] = {
     "day": lambda actions, value, name, today: check_day(value, name),
     "text": lambda actions, value, name, today: check_text(value, name, 2000),
     "typed": lambda actions, value, name, today: check_typed(value, name),
+    # the note on what comes next as the page showed it, empty where it showed none
+    "next_seen": _next_seen,
     "term_steps": lambda actions, value, name, today: check_term_steps(value, name),
     # what the chat box takes (ASK_MAX on the page): a chat handed to a tab is not cut
     "round_keys": _round_keys,

@@ -59,14 +59,14 @@ PERSON_THEMES = ("auto", "light", "dark")
 OWNER_VERBS = frozenset("""
     a2a_ask a2a_follow_up a2a_forget a2a_poll account_status adopt advise approve_all area ask_via_tab chat_remind chat_tab checkin_stuck
     task_next task_owner work_on
-    collect_context coordinator_start project_new describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
+    collect_context coordinator_start project_close project_new work_hide work_unhide describe_apply describe_discard describe_run do_it explain_note files_ask finding_ack
     features_preset features_reset features_restart features_save
     finding_unack flow_activity_summary flow_attach flow_instruct flow_merge flow_theme_move flow_theme_new
     flow_theme_rename flow_themes_run github_board github_board_default guide_read guide_settings
     guide_settings_reset hide home_tiles inbox_reopen inbox_unmute issue_check issue_done issue_review
     launch_settings launch_settings_reset organize_apply organize_propose pin quick_forget quick_handoff
     seen_focus seen_read seen_unread
-    return_analyse return_forget return_read return_task return_task_undo return_unread row_action row_undo run_seen runs_on session_link session_resume session_unlink shelve snapshot
+    return_analyse return_forget return_read return_task return_task_undo return_unread row_action row_undo run_seen runs_on session_link session_resume session_unlink session_unrefuse shelve snapshot
     snapshot_list start_agent start_control tab_accept tab_close tab_done tab_go_on tab_jump tab_keys tab_move tab_new tab_no
     tab_option tab_rename tab_send tab_yes task_keep task_park task_reopen task_review task_running task_unmerge task_unpark
     round_ask round_close round_poll round_read

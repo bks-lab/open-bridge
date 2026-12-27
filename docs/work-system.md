@@ -169,7 +169,7 @@ never close), an unknown slug and a task already under `work/done/`. The
 briefing dashboard's Done button runs it; `task.py review` recommends which
 tasks are finished ([`bridge-cockpit.md`](bridge-cockpit.md) § 3).
 
-`python3 scripts/task.py reopen <slug> [--as doing|backlog|review] [--note TEXT] [--json]`
+`python3 scripts/task.py reopen <slug> [--as doing|backlog|review | --status-was WORD] [--note TEXT] [--json]`
 takes a close back: the newest `work/done/*/<slug>/` moves to `work/tasks/<slug>/`,
 `status` becomes `doing` (or `backlog`, for a task that only should still be done,
 or `review`, for a task closed while in review),

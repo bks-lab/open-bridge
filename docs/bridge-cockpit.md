@@ -115,6 +115,8 @@ their defaults:
 | `work_tab` | `true` | `enable` writes `false` for a first cockpit (no `cockpit:` block yet, or an empty one); a block that is there keeps the tab until you say so. `false`: the work tab leaves the bar and a page with a check-off block (`view: checkoff`) stands in its place; the start page still leads into it, Files keeps its tab, sessions, the task check and Jev get theirs back |
 | `focus_to_files` | `false` | `true`: when the focus on the start page runs out, its calm card and its last step lead on into the Files view of the work tab rather than to the tasks |
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
+| `projects.routine` | `[briefing, debrief, doc-system, archive, checkup, inbox, calendar]` | the slash commands whose session the page Projects never lists as work without a project, however long it runs, see [Projects](#projects). Your list replaces this one; `[]` means no command is a routine |
+| `projects.recognise` | `true` | the page Projects reads the transcripts of this Bridge's sessions to recognise work without a project; `false`: it reads none and lists only its cards and who is at work, see [Projects](#work-recognised-without-a-project) |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
 | `files_search.budget_per_day` | `20` | how many questions a day may go to the model; `0` none |
 | `files_search.model` | none | the model, `haiku`, `sonnet` or `opus`; none: the service `cockpit-files` of `workflow/ai-services/` (default Haiku) |
@@ -3880,10 +3882,11 @@ The settings page switches `enabled` and `auto` on top of the config, kept in
 The tab Projects (`@delegations`, right after the briefing) shows every open task and stream that several agents
 build, so one page answers what runs, what waits for you and what does not add up. It reads the `parts:` of each
 STATUS.md ([work-system.md](work-system.md#parts-one-task-several-agents), skill `delegate`). Without such a task the
-page stands behind **More** where the terminal can start agents, for its button **New project**, and else nowhere. Its number counts only what waits for you: the open decisions and questions of these tasks.
+page stands behind **More** where the terminal can start agents, for its button **New project**, and else nowhere. Its number counts only what waits for you: the open decisions and questions of these tasks, and the tabs that ask.
 `?page=delegations` opens it.
 
-From top to bottom:
+The line under the heading counts what runs, rests and is finished and what waits for you, and links to what else waits in
+the inbox, among it the questions of a coordinator whose project is closed by now (`beyond.closed`). From top to bottom:
 
 - **Waits for you**: one question at a time with its recommendation. One click answers exactly one question: the card
   stays on it, says what was answered, offers **Undo**, and the next one comes only with **Next question** at the far
@@ -3920,10 +3923,151 @@ From top to bottom:
   | being built or checked | it is certain that no session works on it: its own sessions rest, or, where it has none, none without a task is at work or in a state nobody could read (the control tab does not count), and nothing of the task moved for 15 minutes. A part whose open pull request waits for its CI is left out |
 
   A source that did not answer contradicts nothing. What could not be read is said in a line at the end of the page.
-- **One card per task**: "2 of 8 done", a bar with one piece per part, the parts, and the agents at work. First stand
-  the cards with a question, then those with a contradiction, then those at work, then the rest. A list that does not
-  hold shows the sentence that says why instead of its parts.
-- **Runs without a project**: sessions with sub-agents at work that belong to no task, each with **Make it a project**.
+- **Now**, **Resting** and **Finished**, the projects in three bands, see [below](#now-resting-finished). A band with
+  nothing in it does not show, except Now, which then says so in one sentence.
+- **What the page does not cover** (`beyond`): the open tasks and streams without parts, those in `doing` named apart,
+  the names of the other Bridges this one knows (`infra/instances/`, those with a clone here; nothing in them is read),
+  and what runs on a schedule. `beyond.inbox`, the open decisions, questions and drafts that are no question here, stands
+  under the heading; `null` means that the inbox did not answer.
+
+#### Now, resting, finished
+
+The server gives every card a `band`:
+
+| `band` | When |
+|---|---|
+| `finished` | at least one part is done and every other one done or dropped, no question about it is open or put off, nothing contradicts itself and it is certain that nobody is there. Never a stream, a list that does not hold, a list without parts or one where all were dropped |
+| `now` | a question waits for you, its tab asks you something, somebody is at work, may be, or is on the way, or it moved in the last 30 minutes |
+| `resting` | all the rest, a stream whose parts are all done too |
+
+**Certainly nobody** means: every session on the card rests at its prompt, with no agent, no command and no
+state that could not be read; every live tab of the task or of an inbox item of it, also one of another agent whose
+session nobody knows, stands at its prompt and asks nothing; no coordinator listens or is on its way; and the sessions
+were read. An inbox that did not answer counts as unknown too, nothing is called finished then. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
+where that is earlier, since a git pull writes that time anew; a session of the task that moved later counts instead.
+
+Within a band the cards with a question or a tab that asks come first, then those with a contradiction, then those at
+work, then the rest.
+
+- **A card** in Now says "2 of 8 done" and shows a bar with one piece per part, the parts and the agents at work. The
+  finished parts are folded into one line. A list that does not hold shows the sentence that says why instead of its parts.
+- **A row** in Resting and Finished says when it last moved, and a resting one what comes next: the note the task
+  holds itself (`next:` in its STATUS.md, `next_said`) and the first part that can start (`next`). A click opens its parts.
+
+**Tiles** and **Flow** show the same parts. Flow draws all of them, the finished ones too, and puts them in columns by what they need, with a line for each need (one
+that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
+parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
+built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
+request has a failing check. **Answered** is a part the list still says waits for you, whose question you approved, or
+whose question you closed or dropped in the last 24 hours: your answer is given, the coordinator has not taken it up
+yet. It is no contradiction and does not count as waiting for you. Only the newest question of the part counts, and only
+an answer whose event proves a person: a click in the cockpit (`by: web`) or a button on the phone (`via`). A command
+line names only its machine or its `--by`: an item closed that way is no answer, and about a yes given that way the page
+says nothing for 24 hours. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
+answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
+needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
+
+**An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
+notice`), upper or lower case. Every other agent stands on the card. A question belongs to a part when its key says so
+(`delegate:<task>:<part>:...`).
+
+**Which session stands on a card.** One linked by hand or by its tab does. Any other stands on the task it worked on
+last by its own transcript, also with Work through off: it wrote to it (a verb of `task.py` that changes something, an
+edit of its files) or named it at least three times. It stays there however long ago that was, until it works on another
+one. A session that only named a task last, within its last 400 events, such as one that read a STATUS.md once, stays among the work without a project, with the task as a note. Until its transcript
+was read to the end, or with `projects.recognise: false`, it stands on the card. This holds for this page only. Such a
+session, and one that worked on this task before it went to another or was linked to another by hand, may still be the
+coordinator somebody started by hand: nothing is started beside it, and the card names it, with
+the way to its tab (`there`). **Not here** beside it (`session_unlink {session, slug}`) says that it does not work on this
+project, for good and with an Undo (`session_unrefuse {session, slug}`). It moves no card to another band and takes no Close away: many sessions read a finished
+project once at their start. Where something in the project is still open, the question before a close names it, and
+one that came since the page was drawn refuses the click.
+
+#### Steering from a card
+
+- **Message ...** opens a field for the tab the card names (`tab_send`), never the control tab. A dialog takes no words,
+  the page then says so. The page says that it was sent, not what came of
+  it. When the tab is another one by now, nothing is sent and your words stay in the field.
+- **A tab that asks** (`tab_asks`) shows a dialog, or its last words ask you something; an idle prompt asks nothing. Its
+  question and its answers stand on the card. It counts in the number of the tab Projects, unless an open question of
+  that card is counted already.
+- **Look in** shows the screen of the tab here, **To the tab** goes there.
+- **Continue** (`go_on`) starts the coordinator where nobody is there and the terminal can start one
+  (`{how: "start"}`), or opens the message field where its tab is open, idle and asks nothing (`{how: "tab"}`). Where the
+  task holds a note on what comes next, the page asks once before it starts a coordinator and names the note and the part. A finished project has
+  no Continue.
+
+**Start the coordinator** (`start`, `workplace.py launch --mode delegate`) stands where a coordinator's question is open
+or its answer unheard, where a project is not split yet, and on a resting card with a part that can start, as long as
+nobody listens, has any tie to the task, has a tab of it open or is on its way (`starting`). Where the task holds a note
+on what comes next it asks first, and `coordinator_start {slug, saw}` refuses the start when that note is another one by
+now. Only a click starts one, and a double click starts one.
+What a Yes does is the same with the button there as without it.
+
+**Close** (`project_close`) closes the task as done, for every project that is no stream, where certainly nobody is
+there, and whose status can be read; where it cannot, the page says so (`no_close`). Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
+(`close`): `steps`, the open lines under `## Next Steps` (an untouched line of the template does not count), `items`, the
+inbox items `{id, summary}` that are open, put off or waiting (`null`: the inbox did not answer), `parts`, the ids of
+those neither done nor dropped, `pulls`, the open pull requests, `next`, the note on what comes next, `there`, the
+sessions that may be at it while a part is open, and `unread`, a list of parts that does not hold. Steps and items are at most ten, each text at most
+200 characters; `steps_more` and `items_more` count the rest. The click carries the mark of all of it, listed or not
+(`saw`). The server looks again: where anything of it changed, or somebody is at work by now, it closes nothing and
+answers `409 point_moved`, also to a second click on the same button, and the row shows the new state. "Closed. Undo"
+stays until you leave the page; Undo brings the task back with the status it had,
+whatever word that was. A task that shares its name with a stream is refused with that reason, since its undo could not
+put it back. **Close all** closes the finished ones
+one after the other, and leaves out and names those with something open.
+
+#### Work recognised without a project
+
+`seen` lists the live sessions of this Bridge that are at something bigger and have no card, marked **Recognised by
+itself**. A session counts once it
+
+- started at least 2 sub-agents and was active for 20 minutes, or was active for 60 minutes,
+- did not begin with a routine: a slash command of `projects.routine`, or the start text of an inbox tab, and
+- is a person's: a transcript whose every `entrypoint` begins with `sdk-` (`claude -p`, the SDKs) is a run of a program and is listed nowhere
+  here. One that names no entrypoint counts as a person's.
+
+Active is the time between two events of its transcript up to ten minutes apart; what its sub-agents wrote counts as
+activity, and what overlaps counts once. It is worked out from the files, so it does not matter whether a page was open.
+Once a session counts, it stays. After its task was closed it starts over: only what came later counts. It stands under
+`now` while it works, its tab asks, or it was quiet for less than 30 minutes, then under `resting`, and leaves after 12
+quiet hours or when it ends, never while its tab asks. The control tab and the sessions of another Bridge never stand
+there. `task` names an open task it is known to work on or to have looked at; that can be a guess, so it is a note.
+
+`goal`, which fills in the form, is the first of your first ten prompts that has at least 20 characters and is not only
+something pasted, at most 600 characters, empty without one. After a slash command that is no routine it is the words
+behind the command. What a program put into the session, such as the report of a sub-agent (`origin` in the transcript),
+is no prompt of yours. It goes to the owner's page
+only and into no log.
+
+`also` names what else is at work right now: below that rule, a routine, or hidden.
+
+`ended` holds the same kind of work whose session ended, or is quiet for more than 12 hours, for three days after it
+last moved, the newest 20: also after a restart of the computer. It stands folded under Resting as "Ended without a
+project"; a click on a row shows how it began. Until they were read once after a start of the cockpit, the page says that
+they are still being read (`sources.ended`). Left out is what belongs to a project or to a task closed since. The name is the title of its transcript.
+
+**Keep as a project** opens the form of a new project with the name and the goal filled in (`project_new` with
+`session`). It creates the task and links the session to it by hand, starts no coordinator and writes nothing into the
+tab: the card says that the session does not know of the project yet and holds one sentence to copy into its tab. For a
+session that ended the card offers to go on instead. A session that is linked by hand or by its tab to an open task, or
+stands on a card, cannot be kept.
+
+**No project** (`work_hide`) takes a session off both lists for good, on this machine, for the newest 300 of them, with
+an Undo (`work_unhide`). While it works it stands in `also`.
+
+**What is read.** A transcript is read from where the last look stopped, at most 64 MB of all live sessions per scan,
+the sessions' own transcripts before those of their sub-agents. Until each own one was read once after a start of the
+cockpit, nothing can be started or closed here, and the page says so (`sources.reading`). One that nobody may read holds
+nothing up, the page names how many there are (`sources.unread`); `sources.read` is true only when all were read. The
+file of a session whose process number belongs to another program by now is no session.
+Ended ones are looked for only while the page asks, a minute apart at least, beside the answer, and only in the folders
+of this Bridge and its worktrees. With `projects.recognise: false` no transcript is read for this page: `seen` and
+`ended` are empty, `also` names every session at work without a card, and a session seen on a task stands on its card
+without further proof. `flow.infer_sessions` is a switch of its own, for Work through.
+
+#### A new project
 
 **New project** opens a form beside the page: the goal, what the coordinator may do without asking (optional), a name
 (optional, else the first line of the goal) and the area, the one the page is narrowed to filled in. The form says what
@@ -3942,27 +4086,9 @@ only the task.
   the page forgets it.
 
 The card of a project not split yet says that the coordinator is splitting it, or that nobody works on it, with the
-button to start one. **Make it a project** opens the same form with the name of the session. It creates the task and links the
-session to it by hand, starts no coordinator and writes nothing into the tab: the card says that the session does not
-know of the project yet and holds one sentence to copy into its tab.
+button to start one.
 
-**Tiles** and **Flow** show the same parts. Flow puts them in columns by what they need, with a line for each need (one
-that another need brings along already has none); a line that skips a column runs through a free slot in it. A task whose
-parts need nothing keeps its tiles. The choice is kept in this browser. A state is always a mark and a word: open, being
-built, being checked, waits for you, done, dropped, and **hangs on CI** for a part being built or checked whose open pull
-request has a failing check. **Answered** is a part the list still says waits for you, whose question you approved, or
-whose question you closed or dropped in the last 24 hours: your answer is given, the coordinator has not taken it up
-yet. It is no contradiction and does not count as waiting for you. Only the newest question of the part counts, and only
-an answer whose event proves a person: a click in the cockpit (`by: web`) or a button on the phone (`via`). A command
-line names only its machine or its `--by`: an item closed that way is no answer, and about a yes given that way the page
-says nothing for 24 hours. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
-answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
-needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
-
-**An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
-notice`), upper or lower case. Every other agent stands on the card. Which session works on which task is what the
-Sessions view knows: a link by hand, the task's own tab, or what the session was seen working on. A question belongs to
-a part when its key says so (`delegate:<task>:<part>:...`).
+#### Where the answers come from
 
 `GET /api/delegations` answers from memory and never waits for GitHub. Opening the page asks GitHub beside it for at most
 12 pull requests, through `briefing.py detail`, which keeps each answer for ten minutes; a part the list calls done
@@ -3977,11 +4103,9 @@ after an answer the page says "Your answer waits for the coordinator" until the 
 "The coordinator has been told". It reports ten seconds after the answer, so **Undo** within them stays unheard. After a later one the question
 says whether the coordinator has heard that the answer was taken back, or will.
 
-Where a coordinator's question is open or its answer unheard, and nobody listens, works on the task or is on its way,
-the page offers **Start the coordinator** (`workplace.py launch --mode delegate`). Only a click starts one, and a
-double click starts one. What a Yes does is the same with the button there as without it.
-
-The people of a served cockpit (`served.access`) get neither the page nor its data.
+The verbs of the page are `project_new`, `coordinator_start`, `project_close {slug, saw}`, `work_hide {session}` and
+`work_unhide {session}`, beside those every inbox item and tab has. All are the owner's only: the people of a served
+cockpit (`served.access`) get neither the page nor its data.
 
 ### Data Rooms
 

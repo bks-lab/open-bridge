@@ -151,7 +151,7 @@ class TabVerbs:
         # a dialog takes its options (tab_option), never typed words, whatever the page named: the driver types the
         # words and presses Enter, which picks the highlighted option (round 2: "bitte warte" approved a deploy)
         if tab["state"] == "needs-you":
-            raise self.not_applicable("a dialog takes its options, not text", "tab_ref")
+            raise ActionError(409, "tab_dialog", self.tx["tab_dialog"], None)
         tab, _ = self.guard_fresh(ctx, tab_ref, expect, seen, name, True)
         if not m.is_live(tab):
             # the tab died since the page saw it: a named question moved on, an unnamed one has no agent to type to
@@ -160,7 +160,7 @@ class TabVerbs:
                 raise ActionError(409, "tab_moved", self.tx["tab_moved"], None)
             raise self.not_applicable("the tab holds no agent", "tab_ref")
         if tab["state"] == "needs-you":
-            raise self.not_applicable("a dialog takes its options, not text", "tab_ref")
+            raise ActionError(409, "tab_dialog", self.tx["tab_dialog"], None)
         self.send_to(ctx, tab, text)
 
     def v_tab_go_on(self, ctx: Ctx, tab_ref: str, seen: str | None = None, name: str | None = None) -> None:

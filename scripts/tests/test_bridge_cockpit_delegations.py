@@ -75,6 +75,7 @@ class Bridge:
             if thread.name == "bridge-cockpit-delegations":
                 thread.join(30)
         self.page.start_thread = lambda run: run()
+        self.page.looked_back = True            # the first look for ended sessions tells every page, a test of its own
         self.pulls: dict = {}
         self.items: list | None = []
         self.asked: list[str] = []
@@ -185,13 +186,11 @@ def test_more_agents_than_the_scan_lists_are_counted(b):
     assert (card["running"], card["more_agents"]) == (15, 14)
 
 
-def test_sessions_with_agents_and_no_task_run_without_a_project(b):
+def test_every_agent_on_the_page_is_counted(b):
     write_task(b.root, "export", [part("jobs", "building")])
     write_task(b.root, "plain", None)
-    b.sessions(session(1, "export", [agent("jobs: a")]), session(2, None, [agent("tidy up")]), session(3, None), session(4, "plain", [agent("x")]))
-    view = b.view()
-    assert [x["name"] for x in view["loose"]] == ["session 2"]
-    assert view["loose"][0]["agents"][0]["description"] == "tidy up" and view["running"] == 2
+    b.sessions(session(1, "export", [agent("jobs: a")]), session(2, None, [agent("tidy up")]), session(3, None, status="idle"), session(4, "plain", [agent("x")]))
+    assert b.view()["running"] == 3 and "loose" not in b.view()
 
 
 # ------------------------------------------------------------ what contradicts itself
@@ -483,7 +482,7 @@ def test_the_end_of_a_round_is_told_without_news(b):
 def test_a_failing_inbox_is_left_alone_and_never_read_on_the_poll(b):
     write_task(b.root, "export", [part("a", "building")])
     b.items, later = None, []
-    b.page.start_thread = later.append
+    b.page.start_thread, b.page.look_back = later.append, lambda: None
     count = lambda: len(b.world.runner.of("inbox.list"))  # noqa: E731
     before = count()
     b.page.on_sessions()
@@ -523,7 +522,7 @@ def test_what_the_yes_does_is_worked_out_for_every_question(b):
     b.sessions(session(6, None))
     b.app.infer_on, b.app.sessions.seen_state = (lambda: True), (lambda: {SID.format(6): {"task": "export", "since_ms": 1}})
     b.app.open_slugs = lambda: {"export"}
-    assert yes() == {"do": "approve", "why": "works"}     # seen working on it
+    assert yes() == {"do": "approve", "why": "works"}     # seen on it, also where it may only have read there
     b.items = [question(action={"argv": ["python3", "scripts/merge.py", "--pr", "7"]})]
     assert {k: yes()[k] for k in ("do", "command")} == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}
     for other in ({"kind": "question"}, {"gate": "only-you"}):

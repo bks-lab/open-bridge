@@ -27,6 +27,7 @@ from .settled import SettledStore
 LOG_MAX_BYTES = 1024 * 1024
 RUNS_SEEN_MAX = 300         # the newest workflow runs marked as checked; an older run has long left the files view
 PROJECT_FORMS_MAX = 100
+WORK_HIDDEN_MAX = 300        # the sessions said to be no project, the newest kept
 SESSION_LINKS_MAX = 300      # the newest links of sessions to tasks; an older one has long been resumed or forgotten
 REFUSED_PER_SESSION = 8      # the tasks a session was said not to work on ("Not this task"), the newest kept
 # the click origin log: at this size usage.jsonl becomes usage.jsonl.1, so both together stay under half a megabyte;
@@ -233,6 +234,9 @@ class WebStore:
         # the forms "New project" that were sent: {form id: {slug, mark, made, at_ms}}, so one form makes one project
         forms = data.get("project_forms") if isinstance(data.get("project_forms"), dict) else {}
         self._forms = {k: v for k, v in forms.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("slug"), str)}
+        # "not a project": {session id: at_ms}, work the page Projects shall not list as recognised (delegations.py)
+        away = data.get("work_hidden") if isinstance(data.get("work_hidden"), dict) else {}
+        self._work_hidden = {k: v for k, v in away.items() if isinstance(k, str) and isinstance(v, (int, float))}
         # findings marked seen ("Seen", or the close of their inbox item): {finding key: {fp, day, note, inbox}},
         # shared like a hide (settled.py); and the inbox items whose close was already read for one
         acks = data.get("acks") if isinstance(data.get("acks"), dict) else {}
@@ -256,6 +260,7 @@ class WebStore:
                                       "pins": self._pins, "session_links": self._links, "tour": self._tour,
                                       "runs_seen": self._runs_seen, "session_refused": self._refused,
                                       **({"project_forms": self._forms} if self._forms else {}),
+                                      **({"work_hidden": self._work_hidden} if self._work_hidden else {}),
                                       # only once there is one: a store without findings marked seen reads as before
                                       **({"acks": self._acks, "acks_read": self._acks_read}
                                          if self._acks or self._acks_read else {})})
@@ -399,6 +404,26 @@ class WebStore:
             for drop in sorted(self._forms, key=lambda k: self._forms[k].get("at_ms", 0))[:-PROJECT_FORMS_MAX]:
                 del self._forms[drop]
             self._save()
+
+    def work_hidden(self) -> dict:
+        with self.lock:
+            return dict(self._work_hidden)
+
+    def hide_work(self, sid: str) -> None:
+        """What this session does is no project; the newest WORK_HIDDEN_MAX stay"""
+        with self.lock:
+            self._work_hidden[sid] = int(self.clock())
+            for drop in sorted(self._work_hidden, key=lambda k: self._work_hidden[k])[:-WORK_HIDDEN_MAX]:
+                del self._work_hidden[drop]
+            self._save()
+
+    def unhide_work(self, sid: str) -> bool:
+        """True when it was hidden"""
+        with self.lock:
+            if self._work_hidden.pop(sid, None) is None:
+                return False
+            self._save()
+            return True
 
     def session_links(self) -> dict:
         with self.lock:

@@ -208,6 +208,9 @@ class WorkVerbs:
         if not found or any(i.get("gate") == "only-you" for i in found):
             raise self.not_applicable("a yes with `said` goes to inbox items a yes can approve", "keys")
         plans = [self.app.delegations.yes_plan(i) for i in found]
+        if said == "start" and any(p["do"] == "start" for p in plans):
+            self.app.tabs.poll(asks=False)      # whoever came since the last look counts
+            plans = [self.app.delegations.yes_plan(i) for i in found]
         if any(p["do"] == "run" and (said != "run" or p["saw"] != saw) for p in plans):
             raise ActionError(409, "command_moved", self.tx["command_moved"], None)
         did = []
@@ -240,12 +243,15 @@ class WorkVerbs:
         ctx.delta()
         self.app.collector.request("both")
 
-    def v_coordinator_start(self, ctx: Ctx, slug: str) -> None:
-        """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens"""
+    def v_coordinator_start(self, ctx: Ctx, slug: str, saw: str | None = None) -> None:
+        """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens.
+        `saw`: the note on what comes next that the page showed; it may say by now not to go on"""
         self.app.tabs.poll(asks=False)
         task = next((t for t in self.app.delegations.tasks() if t["slug"] == slug), None)
         if task is None:
             raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
+        if saw is not None and saw != (task["next_said"] or ""):
+            raise ActionError(409, "point_moved", self.tx["next_moved"], None)
         if not self.app.delegations.nobody(slug):
             raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
         self.start_coordinator(ctx, slug, task["title"])
@@ -284,7 +290,7 @@ class WorkVerbs:
             raise bad_arg("area", "not an area")
         if session is None and "launch" not in app.driver_caps():
             raise ActionError(503, "driver_cannot", "the terminal driver cannot launch a tab")
-        if session is not None and (session in app.session_tasks() or not any(x.get("sid") == session for x in app.sessions.state())):
+        if session is not None and (app.delegations.session_of(session) is None or app.delegations.taken(session)):
             raise ActionError(409, "stale_row", self.tx["project_session"], "session")
         tasks = _module("_cockpit_task", "task.py")
         title = tasks.project_headline(goal, name)
@@ -307,6 +313,40 @@ class WorkVerbs:
             app.delegations.on_answer()
             return
         self.start_coordinator(ctx, slug, title)
+
+    def v_project_close(self, ctx: Ctx, slug: str, saw: str) -> None:
+        """A project closed from its card, as task_close closes a task that is done. What stays behind is worked out again:
+        a question, a step or somebody at work since the page showed it refuses the click, and so does a second one"""
+        self.app.tabs.poll(asks=False)
+        if all((self.app.root / "work" / kind / slug / "STATUS.md").is_file() for kind in ("tasks", "streams")):
+            raise ActionError(409, "same_name", self.tx["project_twin"], None)     # its undo would find the name taken
+        found = self.app.delegations.closing(slug)
+        if found is None or found[1]["saw"] != saw:
+            raise ActionError(409, "point_moved", self.tx["project_moved"], "saw")
+        self.close_rows(ctx, [(m.task_row(slug, found[0]), {})], "done")
+        self.app.delegations.on_answer()
+
+    def session_name(self, session: str) -> str | None:
+        found = self.app.delegations.session_of(session)
+        return m.short(found.get("name") or session[:8], 40) if found else None
+
+    def v_work_hide(self, ctx: Ctx, session: str) -> None:
+        """"Not a project": the work of this session is not listed as recognised any more"""
+        name = self.session_name(session)
+        if name is None:
+            raise ActionError(409, "stale_row", "no such session here", "session")
+        self.app.store.hide_work(session)
+        ctx.subject = session
+        ctx.extra["undo"] = [{"title": name, "kind": "other", "undo": {"verb": "work_unhide", "args": {"session": session}}}]
+        ctx.note(self.tx["work_hidden"].format(name=name))
+        self.app.delegations.update()
+
+    def v_work_unhide(self, ctx: Ctx, session: str) -> None:
+        if not self.app.store.unhide_work(session):
+            raise ActionError(409, "stale_row", "the session is not hidden", "session")
+        ctx.subject = session
+        ctx.note(self.tx["work_unhidden"].format(name=self.session_name(session) or session[:8]))
+        self.app.delegations.update()
 
     def v_advise(self, ctx: Ctx, keys: list[str], note: str | None = None) -> None:
         if note:
@@ -1181,7 +1221,10 @@ class WorkVerbs:
         return run.ok, run.err or ""
 
     def v_task_close(self, ctx: Ctx, keys: list[str], reason: str, text: str | None = None, stream: bool = False) -> None:
-        rows = self.task_rows(keys, closing=True, stream=stream)
+        self.close_rows(ctx, self.task_rows(keys, closing=True, stream=stream), reason, text)
+
+    def close_rows(self, ctx: Ctx, rows: list[tuple[dict, dict]], reason: str, text: str | None = None) -> None:
+        """Close the tasks of these (row, out), each with the undo that gives it back its status"""
         done = failed = 0
         for row, out in rows:
             slug = self.slug(row)
@@ -1299,12 +1342,12 @@ class WorkVerbs:
         self.app.collector.request("both")   # the quick pass brings the row back in seconds, the full one follows
 
     def v_task_reopen(self, ctx: Ctx, slug: str, note: str | None = None, last_updated: str | None = None,
-                      drop: list | None = None, **kw) -> None:
+                      drop: list | None = None, status: str | None = None, **kw) -> None:
         """A closed task back to work/tasks/: doing, backlog when it only should still be done, or review
         when an undo restores a task closed while in review. With `last_updated` (an undo) it leaves no trace: the
-        day as it was, the close's note (`drop`) and its own gone"""
-        status = kw.get("as") or "doing"
-        argv = self.task_cmd("reopen", slug, "--as", status, *(["--note", note] if note else []),
+        day as it was, the close's note (`drop`) and its own gone; `status` is the word it had where `as` knows none"""
+        was, status = status, kw.get("as") or "doing"
+        argv = self.task_cmd("reopen", slug, *(["--status-was", was] if was else ["--as", status]), *(["--note", note] if note else []),
                              *self.trace_argv(last_updated, drop), "--json")
         run = ctx.call("task.reopen", slug, argv, SHORT_TIMEOUT)
         if not run.ok:

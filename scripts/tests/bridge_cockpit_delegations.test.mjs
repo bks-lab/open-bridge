@@ -24,11 +24,11 @@ const en = text.TABLES.en.delegations
 
 const agent = (description, id = description) => ({ id, type: 'general-purpose', description, since_ms: NOW - 180000, background: false })
 const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, held: null, agents: [], answer: null, ...over })
-const card = over => ({ key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [],
+const card = over => ({ there: [], next_said: null, key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [], band: 'now', quiet_since_ms: null, next: [], status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false,
   parts: [part('plan', 'done'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 })], ...over })
 const flowing = over => card({ edges: [['plan', 'api'], ['api', 'page']], ...over })
 const ask = over => ({ key: 'inbox:20261201-0900-merge-aaaa', id: '20261201-0900-merge-aaaa', kind: 'decision', gate: 'your-yes', urgency: 'today', summary: 'Merge the export?', detail: 'Recommendation: yes.', task: 'export', title: 'Export for app', part: 'api', yes: { do: 'start' }, ...over })
-const data = over => ({ cards: [card()], questions: [], loose: [], running: 0, rev: 1, sources: { sessions: true, inbox: true, asking: false }, ...over })
+const data = over => ({ cards: [card()], questions: [], seen: [], also: [], ended: [], beyond: null, running: 0, rev: 1, sources: { sessions: true, inbox: true, asking: false }, ...over })
 const state = (over = {}, ui = {}) => cockpitState(NOW, { delegations: { on: true, waiting: 0, rev: 1 }, projects: { status: 'ok', data: data(over), error: null }, ui: { page: PAGE, projectView: 'tiles', projectPart: null, ...ui } })
 // an open part is drawn, read and put away before its drawer reaches for the focus, which this DOM has none of
 const page = (s, c = recorder()) => {
@@ -46,16 +46,16 @@ test('the tab stands after the briefing, only where a task has parts, and counts
   assert.ok(!nav.pageOrder({ ...on, delegations: undefined }).includes(PAGE))
   assert.equal(nav.delegationsTabCount({ ...on, delegations: { on: true, waiting: 2, rev: 1 } }), 2)
   assert.equal(views.home.pageTitleOf(on, PAGE), 'Projects')
-  assert.equal(text.TABLES.de.delegations.tab, 'Vorhaben')
+  assert.equal(text.TABLES.de.delegations.tab, 'Projects')
 })
 
 test('a project shows its parts as tiles, each a button with its state in words', () => {
-  const el = page(state({ cards: [card({ parts: [part('plan', 'done'), part('api', 'building', { agents: [agent('api: build it')] }), part('page', 'open', { waits_for: ['api'] }), part('x', 'decision', { shown: 'stuck' })] })] }))
+  const el = page(state({ cards: [card({ parts: [part('plan', 'answered'), part('api', 'building', { agents: [agent('api: build it')] }), part('page', 'open', { waits_for: ['api'] }), part('x', 'decision', { shown: 'stuck' })] })] }))
   const tiles = el.$$('button.dlg-tile')
   assert.equal(tiles.length, 4)
-  assert.ok(tiles[0].text().includes(en.state.done) && tiles[0].text().includes('Deliver plan'))
+  assert.ok(tiles[0].text().includes(en.state.answered) && tiles[0].text().includes('Deliver plan'))
   assert.ok(tiles[1].text().includes(en.state.building) && tiles[1].text().includes('1 agent'))
-  assert.ok(tiles[2].text().includes('waiting for api'))
+  assert.ok(tiles[2].text().includes('waiting for 1 part'))
   assert.ok(tiles[3].text().includes(en.state.stuck))
   assert.ok(el.$('.dlg-card').text().includes('1 of 3 done'))
 })
@@ -68,8 +68,9 @@ test('a list that does not hold shows the sentence that says why', () => {
 
 test('tiles and flow show the same parts and states, the flow in columns with one line per need', () => {
   const said = el => el.$$('button.dlg-tile').map(x => x.text()).sort()
-  const tiles = page(state({ cards: [flowing()] }))
-  const flow = page(state({ cards: [flowing()] }, { projectView: 'flow' }))
+  const list = { parts: [part('plan', 'answered'), ...card().parts.slice(1)] }
+  const tiles = page(state({ cards: [flowing(list)] }))
+  const flow = page(state({ cards: [flowing(list)] }, { projectView: 'flow' }))
   assert.deepEqual(said(tiles), said(flow))
   assert.equal(tiles.$$('.dlg-col').length, 0)
   assert.equal(flow.$$('.dlg-col').length, 3)
@@ -443,19 +444,12 @@ test('a line that skips a column gets a free slot in it', () => {
   assert.equal(el.$$('[data-slot]').length, 2)
 })
 
-test('foreign text is isolated, a task and a stream of one name are told apart, the header counts who works', () => {
+test('foreign text is isolated, a task and a stream of one name are told apart', () => {
   const title = '\u05D0\u05D1\u05D2 (1)'
   const el = page(state({ questions: [ask({ title, summary: title })], cards: [card({ title, at_work: true }), card({ key: 'streams/export', stream: true })] }, { projectPart: 'streams/export/api' }))
   assert.ok(el.$$('bdi').filter(x => x.text() === title).length >= 3)
   assert.equal(el.$$('button.dlg-tile').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
-  assert.equal(new Set(el.$$('.dlg-card h3').map(x => x.getAttribute('id'))).size, 2)
-  assert.ok(el.$('.dlg-top').text().includes('2 projects, 1 at work'))
-})
-
-test('sessions with agents and no task stand under their own heading', () => {
-  const el = page(state({ loose: [{ id: 's2', name: 'tidy', project: 'app', tab: { ref: 'surface:2', name: 'tidy tab', workspace: 'Docs', state: 'working' }, running: 1, more_agents: 0, agents: [agent('sort the notes')] }] }))
-  const box = el.$('.dlg-loose')
-  assert.ok(box.text().includes(en.loose) && box.text().includes('tidy tab') && box.text().includes('Docs') && box.text().includes('sort the notes'))
+  assert.equal(new Set(el.$$('.dlg-card h4').map(x => x.getAttribute('id'))).size, 2)
 })
 
 test('nothing on the page belongs to what is built later', () => {
@@ -505,12 +499,81 @@ test('where nobody is there a click starts the coordinator, once', async () => {
   assert.equal(page(state({ cards: [card({ start: true })], questions: [ask({ card: 'tasks/export', mine: false })] })).$('.dlg-ask').button(en.startCoordinator), null)
 })
 
+test('the start beside a question asks too where the project has a note, and says why it was refused', async () => {
+  const cards = [card({ start: true, next_said: 'Not before Friday', next: ['page'] })]
+  const x = living({ cards, questions: [ask({ card: 'tasks/export', mine: true })] }, (verb, args, change) => {
+    change({ cards: [{ ...cards[0], next_said: 'Never' }] })
+    return { refused: true, error: { code: 'point_moved', message: 'x' } }
+  })
+  const box = () => x.el.$('.dlg-ask')
+  await x.click(box().button(en.startCoordinator))
+  assert.ok(!x.sent.length && ['“Not before Friday”', '“Deliver page”', en.go.sure].every(w => box().text().includes(w)))
+  await x.live({ cards: [{ ...cards[0], next_said: 'On Friday' }] })
+  assert.ok(!box().$('.dlg-sure'), 'other words ask anew')
+  await x.click(box().button(en.startCoordinator))
+  await x.click(box().button(en.go.start))
+  assert.deepEqual(x.sent, [['coordinator_start', { slug: 'export', saw: 'On Friday' }]])
+  await x.live({})
+  assert.ok(box().text().includes(en.go.moved))
+  // a row says it as well: the note came after the page was drawn
+  const row = living({ cards: [RESTING('r')] }, () => ({ refused: true, error: { code: 'point_moved', message: 'x' } }))
+  await row.click(row.row('tasks/r').button(en.goOn))
+  assert.ok(row.row('tasks/r').text().includes(en.go.moved))
+})
+
+test('who is perhaps at it already is named, with the way to the tab', () => {
+  const there = [{ id: 's1', name: 'session 1', tab: { ref: 'surface:4', name: 'by hand', workspace: 'W', state: 'working' } }, { id: 's2', name: 'no tab', tab: null }]
+  const jumps = recorder()
+  for (const one of [card({ there }), RESTING('r', { there }), card({ there, unsplit: 'maybe', parts: [], total: 0 })]) {
+    const el = page(state({ cards: [one] }), jumps)
+    assert.ok([en.there, 'by hand', 'no tab'].every(w => el.$('.dlg-there').text().includes(w)))
+    assert.equal(el.$('.dlg-there').$$('[data-u="project-there-tab"]').length, 1)
+  }
+  assert.ok(page(state({ cards: [card({ there, unsplit: 'maybe', parts: [], total: 0 })] })).text().includes(en.unsplit.maybe))
+  assert.equal(page(state()).$('.dlg-there'), null)
+})
+
+test('"Not here" takes a session off a project, says so in its place, and is taken back', async () => {
+  const one = { id: 's1', sid: '00000000-0000-4000-8000-000000000001', name: 'session 1', tab: null }
+  for (const make of [more => card({ key: 'tasks/r', slug: 'r', ...more }), more => RESTING('r', more)]) {
+    const x = living({ cards: [make({ there: [one], start: false, go_on: null })] }, (verb, args, change) => {
+      if (verb === 'session_unlink') { change({ cards: [make({ there: [], start: false, go_on: null })] }); return { ok: true, note: '', undo: [{ undo: { verb: 'session_unrefuse', args } }] } }
+      change({ cards: [make({ there: [one], start: false, go_on: null })] })
+      return { ok: true }
+    })
+    const line = () => x.row('tasks/r').$('.dlg-there')
+    const button = line().button(en.notHere.button)
+    assert.equal(button.getAttribute('aria-label'), 'Not here: session 1')
+    later()
+    button.click()
+    button.click()
+    await settle()
+    await x.live({})
+    assert.deepEqual(x.sent, [['session_unlink', { session: one.sid, slug: 'r' }]])
+    assert.ok(line().text().includes(en.notHere.done('session 1')) && !line().text().includes(en.there))
+    await x.click(line().button(en.undo))
+    await x.live({})
+    assert.deepEqual(x.sent.at(-1), ['session_unrefuse', { session: one.sid, slug: 'r' }])
+    assert.ok(line().text().includes(en.there) && line().button(en.notHere.button))
+  }
+  const no = living({ cards: [RESTING('r', { there: [one] })] }, () => ({ refused: true, error: { code: 'stale_row', message: 'x' } }))
+  await no.click(no.row('tasks/r').button(en.notHere.button))
+  assert.ok(no.row('tasks/r').$('.dlg-there').text().includes(en.notHere.failed))
+})
+
+test('a row without Close says that its status is the reason', () => {
+  for (const one of [FINISHED('a', {}, { close: null, no_close: 'status' }), card({ key: 'tasks/a', close: null, no_close: 'status' })]) {
+    assert.ok(living({ cards: [one] }).row('tasks/a').text().includes(en.noClose.status))
+  }
+  assert.ok(!living({ cards: [FINISHED('a')] }).el.text().includes(en.noClose.status))
+})
+
 test('the start goes to the server and the page is read again', async () => {
   const sent = []
   const acts = delegationsActions({ set: () => {}, setUi: () => {}, save: () => {}, undo: () => {}, problem: String,
     act: async (verb, args) => { sent.push([verb, args]); return { ok: true } }, read: async q => { sent.push(['read', q]); return { ok: true, data: data() } } })
-  assert.equal(await acts.projectCoordinator('export'), true)
-  assert.deepEqual(sent, [['coordinator_start', { slug: 'export' }], ['read', { fresh: true }]])
+  assert.deepEqual(await acts.projectCoordinator('export', 'Print it'), { ok: true, why: null })
+  assert.deepEqual(sent, [['coordinator_start', { slug: 'export', saw: 'Print it' }], ['read', { fresh: true }]])
 })
 
 test('both languages have the same words', () => {
@@ -521,7 +584,7 @@ test('both languages have the same words', () => {
 test('the demo shows the page with invented data: every state, a question, a contradiction', async () => {
   const m = mock.createMockTransport({ lang: 'en', latency: 0 })
   const d = (await m.get('/api/delegations')).data
-  assert.ok(d.ok && d.cards.length >= 2 && d.questions.length >= 1 && d.loose.length >= 1)
+  assert.ok(d.ok && d.cards.length >= 2 && d.questions.length >= 1 && d.seen.length >= 1)
   const states = new Set(d.cards.flatMap(x => x.parts.map(p => p.shown)))
   for (const st of ['open', 'building', 'checking', 'decision', 'done', 'stuck']) assert.ok(states.has(st), st)
   assert.ok(d.cards.some(x => x.contradictions.length) && d.cards.some(x => x.edges.length))
@@ -692,8 +755,8 @@ test('the page is offered behind More where a project can be started, and to nob
 })
 
 test('a signed-in person sees neither button', () => {
-  const x = forming(async () => null, { loose: [LOOSE] }, { boot: { ...launching.boot, config: { person: { pages: [], verbs: [] } } }, ui: { projectForm: 'new' } })
-  assert.ok(!x.el.text().includes(en.form.open) && !x.el.text().includes(en.form.fromSession) && !x.form())
+  const x = forming(async () => null, { seen: [SEEN] }, { boot: { ...launching.boot, config: { person: { pages: [], verbs: [] } } }, ui: { projectForm: 'new' } })
+  assert.ok(!x.el.text().includes(en.form.open) && !x.el.text().includes(en.found.keep) && !x.form())
 })
 
 const UNSPLIT = { parts: [], total: 0, done: 0, edges: [] }
@@ -703,24 +766,25 @@ test('a project not split yet says who is on it, and offers the start with what 
   assert.ok(nobody.text().includes(en.unsplit.nobody) && nobody.text().includes(`${en.startFailed} no window to open it in`))
   assert.ok(!nobody.text().includes('0 of 0'))
   nobody.button(en.startCoordinator).click()
-  assert.deepEqual(c.calls.at(-1), ['projectCoordinator', 'export'])
+  assert.deepEqual(c.calls.at(-1), ['projectCoordinator', 'export', ''])
   const cannot = page(state({ cards: [card({ ...UNSPLIT, unsplit: 'nobody', start: false })] })).$('.dlg-card')
   assert.ok(cannot.text().includes(en.unsplit.nobody) && !cannot.button(en.startCoordinator))
   const busy = page(state({ cards: [card({ ...UNSPLIT, unsplit: 'splitting' })] })).$('.dlg-card')
   assert.ok(busy.text().includes(en.unsplit.splitting) && !busy.button(en.startCoordinator))
 })
 
-const LOOSE = { id: 's2', sid: '00000000-0000-4000-8000-000000000002', name: 'tidy', project: 'app', tab: { ref: 'surface:2', name: 'tidy the notes', workspace: 'demo', state: 'working' }, running: 1, more_agents: 0, agents: [agent('sort')] }
+const SEEN = { band: 'now', workspace: 'demo', started_ms: NOW - 3600000, quiet_since_ms: null, active_min: 70, task: null, goal: 'Tidy the notes\nof the last month', id: 's2', sid: '00000000-0000-4000-8000-000000000002', name: 'tidy', project: 'app', tab: { ref: 'surface:2', name: 'tidy the notes', workspace: 'demo', state: 'working' }, running: 1, more_agents: 0, agents: [agent('sort')] }
 test('a session becomes a project with the same form, its name and its area filled in, also without a driver', async () => {
-  const x = forming(async () => ({ ok: true, project: { slug: 'tidy-the-notes' } }), { loose: [LOOSE] }, { driver: { caps: ['tabs'] } })
-  x.el.$('.dlg-loose').button(en.form.fromSession).click()
+  const x = forming(async () => ({ ok: true, project: { slug: 'tidy-the-notes' } }), { seen: [SEEN] }, { driver: { caps: ['tabs'] } })
+  x.el.$('.dlg-found').button(en.found.keep).click()
+  assert.equal(valueOf(x.form().$('textarea')), SEEN.goal, 'the goal is what the person asked first')
   assert.equal(valueOf(x.form().$('input')), 'tidy the notes')
   assert.equal(picked(x.form()), 'Demo')
   assert.ok(x.form().text().includes(en.form.sessionSub))
   x.type('textarea', 'Tidy them')
   x.submit()
   await waitFor(() => !x.form())
-  assert.deepEqual({ ...x.sent[0][1], form: null }, { form: null, goal: 'Tidy them', name: 'tidy the notes', area: 'Demo', session: LOOSE.sid })
+  assert.deepEqual({ ...x.sent[0][1], form: null }, { form: null, goal: 'Tidy them', name: 'tidy the notes', area: 'Demo', session: SEEN.sid })
   assert.equal(x.sent.length, 1, 'nothing else is sent, no word into the tab')
 })
 
@@ -751,4 +815,595 @@ test('the demo makes a project from the form', async () => {
   assert.equal(again.data.project.slug, made.data.project.slug)
   const cards = (await m.get('/api/delegations')).data.cards.filter(x => x.unsplit)
   assert.deepEqual(cards.map(x => [x.title, x.unsplit]), [['Ship the export', 'splitting']])
+})
+
+// ---------------------------------------------------------------- now, resting, finished
+
+const over = (id, more = {}) => part(id, 'done', more)
+const shut = (stays = {}) => ({ saw: '00000000000000aa', steps: [], steps_more: 0, items: [], items_more: 0, parts: [], pulls: [], unread: false, next: null, there: [], ...stays })
+const DAY = 86400000
+const FINISHED = (slug, stays, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'finished', quiet_since_ms: NOW - 2 * DAY, done: 2, total: 2, parts: [over('a'), over('b')], close: shut(stays), ...more })
+const RESTING = (slug, more = {}) => card({ key: `tasks/${slug}`, slug, title: `Title ${slug}`, band: 'resting', quiet_since_ms: NOW - 3 * DAY, next: ['page'], start: true, go_on: { how: 'start' }, close: shut({ parts: ['api', 'page'] }), ...more })
+const QUIET = { ...SEEN, id: 's3', sid: '00000000-0000-4000-8000-000000000003', name: 'compare', tab: { ref: 'surface:3', name: 'compare formats', workspace: 'demo', state: 'waiting' }, band: 'resting', running: 0, agents: [], quiet_since_ms: NOW - 2 * 3600000, task: { slug: 'x', title: 'Another thing', stream: false } }
+
+/** The page with the real actions over a server that holds its own data: `answer(verb, args, change)` is what it says to a
+ *  verb or an undo, `change` writes what the next reading shows; `live` is an update that comes on its own */
+function living(first, answer = () => null) {
+  let world = data(first)
+  let s = { ...state(first), ...launching }
+  s.ui = { ...s.ui, projectForm: null, projectDrafts: {}, projectMade: null }
+  const sent = []
+  const change = x => { world = { ...world, ...x } }
+  const set = f => { s = f(s); redraw(el, draw()) }
+  const setUi = x => set(v => ({ ...v, ui: { ...v.ui, ...(typeof x === 'function' ? x(v.ui) : x) } }))
+  const say = async (verb, args) => { sent.push([verb, args]); return answer(verb, args, change) }
+  const acts = delegationsActions({ get: () => s, set, setUi, save: () => {}, act: say, undo: u => say(u.verb, u.args), problem: e => logic.errorText(e, text.T()), read: async () => ({ ok: true, data: world }) })
+  let reply = async () => null
+  const c = new Proxy(acts, { get: (o, name) => (name === 'loadDelegations' ? () => {} : name === 'reply' ? reply : o[name] ?? (() => {})) })
+  const draw = () => html`<${DelegationsPage} s=${s} c=${c} />`
+  const el = mount(draw())
+  const row = key => el.$$('[data-row]').find(x => x.getAttribute('data-row') === key) ?? null
+  return { el, sent, row, band: id => el.$$('.dlg-sec').find(x => x.getAttribute('data-band') === id) ?? null, get s() { return s }, ui: x => setUi(x), reach(more, answers) { reply = answers; set(v => ({ ...v, ...more })) },
+    async live(x) { change(x); set(v => ({ ...v, projects: { status: 'ok', data: world, error: null } })); await settle() },
+    async click(b, wait = true) { if (wait) later(); assert.ok(b, 'the button is there'); b.click(); await settle() } }
+}
+/** A server that closes, reopens, hides and shows again, as the contract says */
+const serving = (cards, seen = []) => {
+  const out = new Set()
+  return (verb, args, change) => {
+    const id = args.slug ?? args.session
+    if (verb === 'project_close' || verb === 'work_hide') out.add(id)
+    else out.delete(id)
+    change({ cards: cards.filter(x => !out.has(x.slug)), seen: seen.filter(x => !out.has(x.sid)), also: seen.filter(x => out.has(x.sid)).map(({ id, sid, name, workspace, tab }) => ({ id, sid, name, workspace, tab })) })
+    const undo = verb === 'project_close' ? { verb: 'task_reopen', args: { slug: id, as: 'doing' } } : verb === 'work_hide' ? { verb: 'work_unhide', args: { session: id } } : null
+    return { ok: true, note: '', ...(undo ? { undo: [{ title: 'x', undo }] } : {}) }
+  }
+}
+/** Runs `fn` with a DOM that knows the focus: `focus.on` is what has it, null where nothing does */
+async function focusing(el, fn) {
+  const proto = Object.getPrototypeOf(document.createElement('div'))
+  const names = ['focus', 'querySelector', 'querySelectorAll']
+  const was = names.map(n => Object.getOwnPropertyDescriptor(proto, n))
+  const focus = { on: null }
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (focus.on && el.contains(focus.on) ? focus.on : document.body) })
+  Object.assign(proto, { focus() { focus.on = this }, querySelector(q) { return this.$(q) }, querySelectorAll(q) { return this.$$(q) } })
+  try { await fn(focus) } finally {
+    delete document.activeElement
+    names.forEach((n, i) => { delete proto[n]; if (was[i]) Object.defineProperty(proto, n, was[i]) })
+  }
+}
+
+test('the bands stand in their order under what waits and what does not add up, and an empty one does not show', () => {
+  const x = living({ questions: [ask()], cards: [card({ contradictions: [{ kind: 'nobody', parts: ['api'] }] }), RESTING('r'), FINISHED('f')], seen: [SEEN, QUIET] })
+  const heads = x.el.$$('h3').map(h => h.text())
+  assert.deepEqual(heads, [en.asks, en.oddTitle, en.band.now, en.band.resting, en.band.finished])
+  assert.deepEqual(x.el.$$('.dlg-sec').map(b => b.$$('[data-row]').map(r => r.getAttribute('data-row'))), [['tasks/export', 'seen/s2'], ['tasks/r', 'seen/s3'], ['tasks/f']])
+  assert.ok(x.el.$('.dlg-top').text().includes('1 running, 2 resting, 1 finished, one waits for you'))
+  const bare = living({ cards: [RESTING('r')] })
+  assert.deepEqual(bare.el.$$('h3').map(h => h.text()), [en.band.now, en.band.resting])
+  assert.ok(bare.band('now').text().includes(en.idle) && bare.el.$('.dlg-top').text().includes('Nothing running, 1 resting, no project waits for you'))
+  assert.ok(living({ cards: [] }).band('now').text().includes(en.empty))
+})
+
+test('what could not be read is not said to be nothing', () => {
+  const el = living({ cards: [RESTING('r')], sources: { sessions: false, inbox: false, asking: false } }).el
+  assert.ok(!el.text().includes(en.idle) && !el.text().includes('othing running') && !el.text().includes('no project waits for you'))
+  assert.ok(el.text().includes(en.noSessions) && el.$('.dlg-top').text().includes(en.head.unknown))
+})
+
+test('the finished parts of a project at work are one line that opens, and stay open over an update', async () => {
+  const x = living({ cards: [flowing({ parts: [over('plan'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 }), part('old', 'dropped')] })] })
+  const names = () => x.el.$$('.dlg-tile .dlg-what').map(t => t.text())
+  assert.deepEqual(names(), ['Deliver api', 'Deliver page'])
+  const fold = () => x.el.$('.dlg-fold')
+  assert.ok(fold().text().includes('1 finished part, 1 dropped') && fold().getAttribute('aria-expanded') === 'false')
+  await x.click(fold())
+  assert.deepEqual(names(), ['Deliver plan', 'Deliver old', 'Deliver api', 'Deliver page'])
+  await x.live({ rev: 5 })
+  assert.equal(names().length, 4)
+  await x.click(fold())
+  x.ui({ projectView: 'flow' })
+  assert.deepEqual([x.el.$$('.dlg-col').length, names().length, fold()], [3, 4, null], 'the flow draws the finished ones too')
+  assert.equal(x.el.$$('[data-edge]').length, 2)
+  x.ui({ projectView: 'tiles' })
+  assert.deepEqual([names().length, !!fold()], [2, true])
+})
+
+test('a finished project shows no tile until its row is opened, and it stays open over an update', async () => {
+  const x = living({ cards: [FINISHED('f')] })
+  const row = () => x.row('tasks/f')
+  assert.ok(row().text().includes('2 of 2 done, last moved on') && !x.el.$('.dlg-tile'))
+  await x.click(row().$('.dlg-row-open'))
+  assert.equal(x.el.$$('.dlg-tile').length, 2)
+  await x.live({ rev: 7 })
+  assert.equal(x.el.$$('.dlg-tile').length, 2)
+  assert.ok(living({ cards: [FINISHED('f', {}, { quiet_since_ms: NOW })] }).el.text().includes(en.movedToday))
+})
+
+test('a resting project says since when and what could come next, and goes on with one click', async () => {
+  const cards = [RESTING('r'), RESTING('q')]
+  const x = living({ cards }, (verb, args, change) => { change({ cards: [{ ...cards[0], band: 'now', start: false, close: null, quiet_since_ms: null }, cards[1]] }); return { ok: true } })
+  assert.ok(x.row('tasks/r').text().includes('1 of 3 done, quiet since') && x.row('tasks/r').text().includes('Could come next: “Deliver page”'))
+  const button = x.row('tasks/r').button(en.goOn)
+  later()
+  button.click()
+  button.click()
+  x.row('tasks/q').button(en.goOn).click()                 // what the first click put under the pointer
+  await settle()
+  assert.deepEqual(x.sent, [['coordinator_start', { slug: 'r', saw: '' }]])
+  assert.ok(x.band('now').$('.dlg-card').text().includes('Title r'))
+  assert.ok(x.band('resting').$('[data-left]').text().includes(en.went), 'its place says where it went')
+  assert.equal(x.band('resting').$$('.dlg-row').length, 2)
+})
+
+test('a finished project closes with one click, once, and can be taken back in its place', async () => {
+  const cards = [FINISHED('a'), FINISHED('b')]
+  const x = living({ cards }, serving(cards))
+  later()
+  const button = x.row('tasks/a').button(en.close.close)
+  button.click()
+  button.click()
+  await settle()
+  x.el.button(en.undo)?.click()                            // the second click of a slow double click
+  await settle()
+  assert.deepEqual(x.sent, [['project_close', { slug: 'a', saw: '00000000000000aa' }]])
+  const rows = () => x.band('finished').$$('.dlg-row').map(r => r.text())
+  assert.ok(rows()[0].includes(en.close.closed) && rows()[0].includes('Title a') && rows()[1].includes('Title b'))
+  assert.ok(x.el.$('.dlg-top').text().includes('1 finished'))
+  await x.live({ rev: 8 })
+  assert.ok(rows()[0].includes(en.close.closed), 'it stays until the page is left')
+  await x.click(x.el.button(en.undo))
+  assert.deepEqual(x.sent.at(-1), ['task_reopen', { slug: 'a', as: 'doing' }])
+  assert.ok(!x.el.text().includes(en.close.closed) && x.row('tasks/a').button(en.close.close))
+})
+
+test('a project with something open is asked about once, in its place, with all of it', async () => {
+  const cards = [FINISHED('a', { steps: ['Tell the office'], items: [{ id: 'i1', summary: 'Ask Kim' }], pulls: ['acme/app#7'] }, { parts: [over('a'), over('b', { github: 'open', pr: 'acme/app#7' })] })]
+  const x = living({ cards, questions: [ask({ card: 'tasks/a', summary: 'Keep the old one?' })] }, serving(cards))
+  const row = () => x.row('tasks/a')
+  for (const w of [en.stays.steps(1), en.stays.items(1), en.stays.pulls(1)]) assert.ok(row().text().includes(w), w)
+  await x.click(row().button(en.close.ask))
+  assert.deepEqual(x.sent, [])
+  const asked = row().$('.dlg-sure')
+  for (const w of ['“Tell the office”', '“Ask Kim”', '“acme/app#7”', en.close.sure]) assert.ok(asked.text().includes(w), w)
+  asked.button(en.close.anyway).click()                    // too soon: it belongs to the first click
+  await settle()
+  assert.deepEqual(x.sent, [])
+  await x.click(asked.button(en.cancel))
+  assert.ok(!row().$('.dlg-sure'))
+  await x.click(row().button(en.close.ask))
+  await x.click(row().$('.dlg-sure').button(en.close.anyway))
+  assert.equal(x.sent.length, 1)
+  assert.ok(x.band('finished').text().includes(en.close.closed))
+})
+
+test('what the list leaves out is counted, open parts are named, a silent inbox asks too', async () => {
+  const x = living({ cards: [RESTING('r', { close: shut({ steps: ['One', 'Two'], steps_more: 1, items: null, parts: ['api', 'page'] }) })] })
+  assert.ok(x.row('tasks/r').text().includes(en.stays.unknown()))
+  await x.click(x.row('tasks/r').button(en.close.ask))
+  const words = x.el.$('.dlg-sure').text()
+  for (const w of [en.stays.steps(3), en.stays.unknown(), `${en.stays.parts(2)}: “Deliver api”, “Deliver page”`]) assert.ok(words.includes(w), w)
+  const silent = living({ cards: [FINISHED('f', { items: null })] })
+  await silent.click(silent.row('tasks/f').button(en.close.ask))
+  assert.ok(silent.el.$('.dlg-sure') && !silent.sent.length)
+})
+
+test('a note on what comes next and a list that cannot be read are asked about before a close', async () => {
+  for (const [stays, words] of [[{ next: 'Tell Kim' }, [en.stays.next(1), '“Tell Kim”']], [{ unread: true }, [en.stays.unread()]], [{ parts: ['b'], there: [{ id: 's1', name: 'by hand' }] }, [en.stays.there(1), '“by hand”']]]) {
+    const x = living({ cards: [FINISHED('a', stays)] })
+    await x.click(x.row('tasks/a').button(en.close.ask))
+    assert.ok(!x.sent.length && words.every(w => x.el.$('.dlg-sure').text().includes(w)), words[0])
+  }
+})
+
+test('without `close` there is no button to close', () => {
+  const x = living({ cards: [card(), RESTING('r', { close: null, stream: true }), FINISHED('f', {}, { close: null })] })
+  assert.ok(!x.el.$$('button').some(b => b.getAttribute('data-u').startsWith('project-close')))
+  assert.ok(living({ cards: [card({ close: shut(), quiet_since_ms: NOW })] }).row('tasks/export').button(en.close.close), 'a project of today with nobody at it has one')
+})
+
+test('a refused close says that something changed and shows it as it is', async () => {
+  const cards = [FINISHED('a')]
+  const x = living({ cards }, (verb, args, change) => {
+    change({ cards: [FINISHED('a', { steps: ['Tell the office'], saw: '00000000000000bb' })] })
+    return { refused: true, error: { code: 'point_moved', message: 'x', field: 'saw' } }
+  })
+  await x.click(x.row('tasks/a').button(en.close.close))
+  assert.ok(x.row('tasks/a').text().includes(en.close.moved) && x.row('tasks/a').text().includes(en.stays.steps(1)))
+  assert.ok(!x.el.text().includes(en.close.closed))
+  await x.click(x.row('tasks/a').button(en.close.ask))
+  assert.ok(x.el.$('.dlg-sure').text().includes('“Tell the office”') && x.sent.length === 1)
+})
+
+test('no answer to a close: listed still it says so, gone it says that, and neither claims a close', async () => {
+  const lost = { refused: true, error: { code: 'timeout', message: 'x', field: null } }
+  const still = living({ cards: [FINISHED('a')] }, () => lost)
+  await still.click(still.row('tasks/a').button(en.close.close))
+  assert.ok(still.row('tasks/a').text().includes(en.close.unsure))
+  const gone = living({ cards: [FINISHED('a')] }, (v, a, change) => { change({ cards: [] }); return lost })
+  await gone.click(gone.row('tasks/a').button(en.close.close))
+  assert.ok(gone.el.text().includes(en.close.away) && !gone.el.button(en.undo))
+})
+
+test('a project taken back elsewhere is a project again', async () => {
+  const cards = [FINISHED('a')]
+  const x = living({ cards }, serving(cards))
+  await x.click(x.row('tasks/a').button(en.close.close))
+  await x.live({ cards })
+  assert.ok(!x.el.text().includes(en.close.closed) && x.row('tasks/a').button(en.close.close))
+})
+
+test('an undo that is refused keeps the line and says so', async () => {
+  const cards = [FINISHED('a')]
+  const serve = serving(cards)
+  const x = living({ cards }, (verb, ...a) => (verb === 'task_reopen' ? null : serve(verb, ...a)))
+  await x.click(x.row('tasks/a').button(en.close.close))
+  await x.click(x.el.button(en.undo))
+  assert.ok(x.el.text().includes(en.close.notBack) && x.el.button(en.undo))
+})
+
+test('"Close all" closes one after the other, leaves out and names what has something open, and is one undo', async () => {
+  const cards = [FINISHED('a'), FINISHED('b', { steps: ['One'] }), FINISHED('c')]
+  const serve = serving(cards)
+  let running = 0
+  const x = living({ cards }, async (...a) => {
+    assert.equal(++running, 1, 'never two at once')
+    await new Promise(r => setTimeout(r, 1))
+    running -= 1
+    return serve(...a)
+  })
+  later()
+  const all = x.el.button(en.close.all)
+  all.click()
+  all.click()
+  await waitFor(() => x.el.text().includes(en.close.closedAll(2)))
+  assert.deepEqual(x.sent.map(y => [y[0], y[1].slug]), [['project_close', 'a'], ['project_close', 'c']])
+  assert.ok(x.el.$('.dlg-out').text().includes('“Title b”') && x.row('tasks/b') && !x.el.button(en.close.all))
+  await x.click(x.el.button(en.undo))
+  await waitFor(() => x.row('tasks/c'))
+  assert.deepEqual(x.sent.slice(2).map(y => [y[0], y[1].slug]), [['task_reopen', 'a'], ['task_reopen', 'c']])
+  assert.ok(x.row('tasks/a') && x.row('tasks/c') && !x.el.$('.dlg-out'))
+  const none = living({ cards: [FINISHED('a', { steps: ['One'] }), FINISHED('b', { steps: ['One'] })] })
+  assert.equal(none.el.button(en.close.all), null, 'nothing it could close, so no button')
+})
+
+test('"No project" says so in its place, the session moves to the line, and Undo brings it back', async () => {
+  const x = living({ cards: [], seen: [SEEN] }, serving([], [SEEN]))
+  assert.ok(x.row('seen/s2').text().includes(en.found.chip) && x.band('now').text().includes(en.nowSub))
+  await x.click(x.row('seen/s2').button(en.found.not))
+  assert.deepEqual(x.sent, [['work_hide', { session: SEEN.sid }]])
+  assert.ok(x.row('seen/s2').text().includes(en.found.gone) && x.el.$('.dlg-else').button('tidy the notes'))
+  await x.click(x.el.button(en.undo))
+  assert.deepEqual(x.sent.at(-1), ['work_unhide', { session: SEEN.sid }])
+  assert.ok(x.row('seen/s2').button(en.found.not) && !x.el.$('.dlg-else'))
+})
+
+test('a recognised session that rests is a row, and its task is a note, never the title', () => {
+  const x = living({ cards: [], seen: [QUIET] })
+  const row = x.band('resting').$('.dlg-row')
+  assert.equal(row.$('h4').text(), 'compare formats')
+  for (const w of [en.found.chip, 'quiet for 2:00 h', `${en.found.task} Another thing`]) assert.ok(row.text().includes(w), w)
+  assert.ok(row.button(text.T().btnToTab) && row.button(en.found.keep))
+})
+
+test('an update while a question stands: other words are named, a click right then counts for nothing, and it can vanish', async () => {
+  const cards = [FINISHED('a', { steps: ['One'] })]
+  const x = living({ cards }, serving(cards))
+  await x.click(x.row('tasks/a').button(en.close.ask))
+  await x.live({ rev: 3 })
+  assert.ok(x.el.$('.dlg-sure') && !x.el.$('.dlg-sure').text().includes(en.close.changed))
+  later()
+  await x.live({ cards: [FINISHED('a', { steps: ['One', 'Two'], saw: '00000000000000cc' })] })
+  assert.ok(x.el.$('.dlg-sure').text().includes(en.close.changed) && x.el.$('.dlg-sure').text().includes('“Two”'))
+  await x.click(x.el.$('.dlg-sure').button(en.close.anyway), false)
+  assert.deepEqual(x.sent, [])
+  await x.live({ cards: [{ ...FINISHED('a'), close: null }] })
+  assert.ok(x.el.$('.dlg-sure').text().includes(en.close.busy) && !x.el.$('.dlg-sure').button(en.close.anyway))
+  await x.live({ cards: [] })
+  assert.ok(!x.el.$('.dlg-sure') && x.band('finished').text().includes(en.close.away))
+})
+
+test('a button that an update put under the pointer takes no click', async () => {
+  const cards = [FINISHED('a'), FINISHED('b')]
+  const x = living({ cards }, serving(cards))
+  await focusing(x.el, async () => {
+    // a row stands as far down as there are rows above it
+    const proto = Object.getPrototypeOf(document.createElement('div'))
+    Object.defineProperty(proto, 'offsetTop', { configurable: true, get() { return x.el.$$('[data-spot]').indexOf(this) } })
+    try {
+      await x.live({ rev: 2 })
+      later()
+      await x.live({ cards: [cards[1]] })
+      const hit = { detail: 1, clientX: 5, clientY: 5 }
+      x.row('tasks/b').button(en.close.close).dispatch('click', hit)
+      await settle()
+      assert.deepEqual(x.sent, [])
+      later()
+      x.row('tasks/b').button(en.close.close).dispatch('click', hit)
+      await settle()
+      assert.equal(x.sent.length, 1)
+    } finally { delete proto.offsetTop }
+  })
+})
+
+test('two projects closed fast, one after the other, are both closed', async () => {
+  const cards = [FINISHED('a'), FINISHED('b')]
+  const x = living({ cards }, serving(cards))
+  later()
+  x.row('tasks/a').button(en.close.close).dispatch('click', { detail: 1, clientX: 5, clientY: 5 })
+  x.row('tasks/b').button(en.close.close).dispatch('click', { detail: 1, clientX: 5, clientY: 65 })
+  await settle()
+  assert.deepEqual(x.sent.map(y => y[1].slug), ['a', 'b'])
+})
+
+test('the focus follows what was clicked, and an update never drops it', async () => {
+  const cards = [FINISHED('a'), RESTING('r')]
+  const x = living({ cards }, serving(cards))
+  await focusing(x.el, async focus => {
+    const press = async b => { focus.on = b; await x.click(b) }
+    await x.click(x.row('tasks/a').button(en.close.close))      // Safari gives a clicked button no focus
+    assert.equal(focus.on.getAttribute('data-left'), 'tasks/a')
+    await press(x.el.button(en.undo))
+    assert.equal(focus.on.getAttribute('data-head'), 'tasks/a')
+    // the row with the focus moves to another band
+    focus.on = x.row('tasks/r').button(en.goOn)
+    await x.live({ cards: [cards[0], { ...cards[1], band: 'now', start: false }] })
+    assert.equal(focus.on.getAttribute('data-head'), 'tasks/r')
+    await press(x.row('tasks/r').button(en.close.ask))
+    await press(x.el.$('.dlg-sure').button(en.cancel))
+    assert.equal(focus.on.getAttribute('data-head'), 'tasks/r')
+    await x.live({ cards: [cards[0]] })
+    assert.equal(focus.on.getAttribute('data-head'), 'page', 'gone for good: the heading of the page')
+    // a button that goes busy drops the focus: the field has it while the words are on their way, then what is said of them
+    let sent
+    const y = steered({ cards: [card({ tab: TAB })] }, () => new Promise(r => { sent = r }))
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (focus.on && y.el.contains(focus.on) ? focus.on : document.body) })
+    await y.click(y.el.button(en.msg.open))
+    assert.equal(focus.on, y.field())
+    await y.write('Go')
+    focus.on = null
+    await y.click(y.el.$('.dlg-msg').button(en.send))
+    assert.equal(focus.on, y.field())
+    sent({ ok: true })
+    await settle()
+    assert.equal(focus.on.getAttribute('data-said'), 'tasks/export')
+  })
+})
+
+test('an update from the server keeps the opened form and what was typed over a session', async () => {
+  const x = living({ cards: [], seen: [SEEN] })
+  focusable(x.el)
+  await x.click(x.row('seen/s2').button(en.found.keep))
+  const field = x.el.$('.dlg-form textarea')
+  assert.equal(valueOf(field), SEEN.goal)
+  field.value = 'Something else'
+  field.dispatch('input')
+  await x.live({ seen: [{ ...SEEN, goal: 'Tidy more' }] })
+  assert.equal(x.el.$('.dlg-form textarea'), field)
+  assert.equal(valueOf(field), 'Something else')
+  await x.live({ seen: [] })
+  assert.equal(valueOf(x.el.$('.dlg-form textarea')), 'Something else')
+})
+
+test('a refusal is said on the page and in no note beside it, through the real act and api', async () => {
+  const x = await throughApp(() => [409, { ok: false, error: { code: 'point_moved', message: 'moved', field: 'saw' } }])
+  try {
+    const res = await x.ctl.projectClose({ ...card(), close: shut() })
+    assert.deepEqual([res.ok, res.gone, res.why], [false, false, en.close.moved])
+    assert.deepEqual(x.posts[0], { ...x.posts[0], verb: 'project_close', args: { slug: 'export', saw: '00000000000000aa' } })
+    assert.deepEqual(x.notes, [])
+  } finally { x.done() }
+})
+
+test('the German texts say Projects, and no other word for it is left', () => {
+  for (const f of ['web/text-delegations.js', 'web/text.js', 'web/mock.js', 'web/views/delegations.js', 'web/views/delegations-bands.js', 'lib/bridge_cockpit/text.py']) {
+    assert.ok(!/vorhaben/i.test(fs.readFileSync(path.join(WEB, '..', f), 'utf8')), f)
+  }
+  const de = text.TABLES.de.delegations
+  assert.deepEqual([de.tab, de.form.open, de.found.keep, de.head.now(2)], ['Projects', 'Neues Project', 'Als Project behalten', '2 laufen'])
+})
+
+test('the demo has every band, and closes, refuses, hides and takes back as the server does', async () => {
+  const m = mock.createMockTransport({ lang: 'en', latency: 0 })
+  const read = async () => (await m.get('/api/delegations')).data
+  const act = (verb, args) => m.post('/api/action', { verb, args })
+  const d = await read()
+  const of = band => d.cards.filter(x => x.band === band)
+  assert.ok(of('now').length && of('resting').length && of('finished').length >= 3)
+  assert.ok(d.ended.length && d.beyond.inbox && d.cards.some(x => x.tab_asks) && of('resting').some(x => x.go_on?.how === 'tab') && of('resting').some(x => x.next_said))
+  assert.deepEqual(d.seen.map(x => x.band), ['now', 'resting'])
+  assert.ok(of('now').some(x => !x.at_work && x.quiet_since_ms), 'one moved today without an agent')
+  const [clear] = of('finished').filter(x => !views.delegations.staysOpen(x).length)
+  const closed = await act('project_close', { slug: clear.slug, saw: clear.close.saw })
+  assert.ok(!(await read()).cards.some(x => x.slug === clear.slug))
+  await act(closed.data.undo[0].undo.verb, closed.data.undo[0].undo.args)
+  assert.ok((await read()).cards.some(x => x.slug === clear.slug))
+  assert.equal((await act('project_close', { slug: clear.slug, saw: '0000000000000000' })).error.code, 'point_moved')
+  const late = of('finished').find(x => x.slug === 'old-forms')
+  assert.equal((await act('project_close', { slug: late.slug, saw: late.close.saw })).error.code, 'point_moved')
+  const again = (await read()).cards.find(x => x.slug === late.slug)
+  assert.equal(again.close.items.length, 1)
+  assert.ok((await act('project_close', { slug: late.slug, saw: again.close.saw })).ok)
+  const hidden = await act('work_hide', { session: d.seen[0].sid })
+  assert.ok((await read()).also.some(x => x.sid === d.seen[0].sid))
+  await act(hidden.data.undo[0].undo.verb, hidden.data.undo[0].undo.args)
+  assert.equal((await read()).seen.length, 2)
+})
+
+// ---------------------------------------------------------------- steering: a word to a tab, going on, what ended
+
+const TAB = { ref: 'surface:4', name: 'export work', workspace: 'demo', state: 'waiting' }
+const steering = { driver: { caps: ['tabs', 'launch', 'send', 'key', 'focus', 'screen'] } }
+/** living() with a terminal that takes words; `reply` is what it says to one */
+function steered(first, reply = async () => ({ ok: true }), tabs = []) {
+  const x = living(first)
+  const words = []
+  x.reach({ ...steering, tabs: { tabs } }, async (verb, args) => { words.push([verb, args]); return reply(verb, args) })
+  return { ...x, get s() { return x.s }, words, field: () => x.el.$('.dlg-msg textarea'), async write(v) { const f = x.el.$('.dlg-msg textarea'); f.value = v; f.dispatch('input'); await settle() } }
+}
+
+test('a message goes to exactly the tab the card named, once, and the page says sent and no more', async () => {
+  const x = steered({ cards: [card({ tab: TAB })] })
+  assert.ok(!x.field(), 'closed at first')
+  await x.click(x.el.button(en.msg.open))
+  assert.ok(x.el.$('.dlg-msg').text().includes(en.msg.label('export work')))
+  await x.write('  Take the second one ')
+  // the coordinator got another tab while the person typed: the words are for the one that was named
+  await x.live({ cards: [card({ tab: { ...TAB, ref: 'surface:9', name: 'other' } })] })
+  later()
+  const send = x.el.$('.dlg-msg').button(en.send)
+  send.click()
+  send.click()
+  x.el.$('.dlg-msg').dispatch('submit')
+  await settle()
+  assert.deepEqual(x.words, [['tab_send', { tab_ref: 'surface:4', text: 'Take the second one', name: 'export work' }]])
+  assert.ok(x.el.text().includes(en.msg.sent('export work')) && !x.field() && !x.el.$('.dlg-card').text().toLowerCase().includes('done.'))
+})
+
+test('a refused message keeps its words and says why, no answer is no claim', async () => {
+  const x = steered({ cards: [card({ tab: TAB })] }, async () => ({ refused: true, error: { code: 'tab_moved', message: 'x', field: null } }))
+  await x.click(x.el.button(en.msg.open))
+  await x.write('Go left')
+  await x.click(x.el.$('.dlg-msg').button(en.send))
+  assert.equal(valueOf(x.field()), 'Go left')
+  assert.ok(x.el.$('.dlg-msg').text().includes(text.TABLES.en.errors.tab_moved) && !x.el.text().includes(en.msg.sent('export work')))
+  const dialog = steered({ cards: [card({ tab: TAB })] }, async () => ({ refused: true, error: { code: 'tab_dialog', message: 'x' } }))
+  await dialog.click(dialog.el.button(en.msg.open))
+  await dialog.write('Go left')
+  await dialog.click(dialog.el.$('.dlg-msg').button(en.send))
+  assert.ok(dialog.el.$('.dlg-msg').text().includes('shows a dialog') && valueOf(dialog.field()) === 'Go left')
+  const lost = steered({ cards: [card({ tab: TAB })] }, async () => null)
+  await lost.click(lost.el.button(en.msg.open))
+  await lost.write('Go left')
+  await lost.click(lost.el.$('.dlg-msg').button(en.send))
+  assert.ok(lost.el.text().includes(en.msg.unsure) && valueOf(lost.field()) === 'Go left')
+})
+
+test('an update while a message is typed loses nothing: the field stays, moves with its card, and survives its end', async () => {
+  const x = steered({ cards: [card({ tab: TAB })], seen: [] })
+  await x.click(x.el.button(en.msg.open))
+  await x.write('Half a thought')
+  const field = x.field()
+  await x.live({ rev: 4 })
+  assert.equal(x.field(), field)
+  await focusing(x.el, async focus => {
+    focus.on = field
+    await x.live({ cards: [RESTING('r'), card({ tab: null, band: 'resting' })] })
+    assert.equal(valueOf(x.field()), 'Half a thought')
+    assert.equal(focus.on, x.field(), 'and the focus goes with it')
+  })
+  await x.live({ cards: [RESTING('r')] })
+  assert.ok(x.el.text().includes(`${en.kept} Half a thought`))
+})
+
+test('Escape closes the field and keeps the words, Cancel forgets them', async () => {
+  const x = steered({ cards: [card({ tab: TAB })] })
+  await x.click(x.el.button(en.msg.open))
+  await x.write('Later')
+  x.field().dispatch('keydown', { key: 'Escape' })
+  await settle()
+  assert.ok(!x.field())
+  await x.click(x.el.button(en.msg.open))
+  assert.equal(valueOf(x.field()), 'Later')
+  x.el.$('.dlg-msg').button(en.cancel).click()
+  await settle()
+  await x.click(x.el.button(en.msg.open))
+  assert.ok(!valueOf(x.field()))
+})
+
+test('a tab that asks shows on its card with its answers, and is no second question where one is open', async () => {
+  const asking = { ...TAB, state: 'needs-you' }
+  const live = { ...asking, ask: { text: 'Allow the edit?', hash: 'aaaa', options: [{ n: 1, label: 'Allow once' }, { n: 2, label: 'Never' }] } }
+  const x = steered({ cards: [card({ tab: asking, tab_asks: true })], seen: [{ ...SEEN, tab_asks: true }] }, undefined, [live])
+  const box = x.el.$('.dlg-card')
+  assert.ok(box.text().includes(en.asksInTab) && box.text().includes('Allow the edit?') && !box.button(en.msg.open))
+  assert.ok(x.el.$('.dlg-top').text().includes('2 wait for you'))
+  await x.click(box.button('Allow once'))
+  assert.deepEqual(x.words[0], ['tab_option', { tab_ref: 'surface:4', n: 1, seen: 'aaaa', name: 'export work' }])
+  await x.live({ questions: [ask({ card: 'tasks/export' })], seen: [] })
+  assert.ok(x.el.$('.dlg-top').text().includes('one waits for you'))
+})
+
+test('"Look in" stands beside "To the tab", and only where the terminal can show a screen', () => {
+  const x = steered({ cards: [card({ tab: TAB })] })
+  assert.deepEqual(x.el.$('.dlg-card-head').$$('button').map(b => b.text()), [en.look, text.T().btnToTab])
+  assert.equal(living({ cards: [card({ tab: TAB })] }).el.button(en.look), null)
+  assert.equal(living({ cards: [card({ tab: TAB })] }).el.button(en.msg.open), null, 'no word where nothing can be sent')
+})
+
+test('Continue: a start, a field for a tab that is open, a question first where the project says what comes next', async () => {
+  const start = steered({ cards: [RESTING('r')] })
+  await start.click(start.row('tasks/r').button(en.goOn))
+  assert.deepEqual(start.sent, [['coordinator_start', { slug: 'r', saw: '' }]])
+  const tab = steered({ cards: [RESTING('r', { go_on: { how: 'tab' }, start: false, tab: TAB })] })
+  await tab.click(tab.row('tasks/r').button(en.goOn))
+  assert.ok(tab.field() && !tab.sent.length && !tab.words.length)
+  assert.equal(living({ cards: [RESTING('r', { go_on: null, start: false })] }).el.button(en.goOn), null)
+  const said = steered({ cards: [RESTING('r', { next_said: 'Wait for the printer' })] })
+  const row = () => said.row('tasks/r')
+  assert.ok(row().text().includes('Note: “Wait for the printer”') && row().text().includes('Could come next: “Deliver page”'))
+  await said.click(row().button(en.goOn))
+  assert.ok(!said.sent.length && ['“Wait for the printer”', '“Deliver page”'].every(w => row().$('.dlg-sure').text().includes(w)))
+  later()
+  await said.live({ cards: [RESTING('r', { next_said: 'Print it' })] })
+  await said.click(row().button(en.go.start), false)
+  assert.equal(said.sent.length, 0, 'the words changed under the click')
+  await said.click(row().button(en.go.start))
+  assert.deepEqual(said.sent, [['coordinator_start', { slug: 'r', saw: 'Print it' }]])
+  const now = steered({ cards: [card({ start: true, next_said: 'Print it' })] })
+  await now.click(now.el.$('.dlg-card').button(en.startCoordinator))
+  assert.ok(!now.sent.length && now.el.$('.dlg-sure'), 'a card of now asks as well')
+})
+
+const ENDED = { id: 's7', sid: '00000000-0000-4000-8000-000000000007', name: 'Old photos', ended_ms: NOW - 3 * 3600000, task: null, goal: 'Find the photos that exist twice' }
+test('what ended without a project is one folded line; it can be kept and hidden', async () => {
+  const x = living({ cards: [], ended: [ENDED, { ...ENDED, id: 's8', sid: '00000000-0000-4000-8000-000000000008', name: 'Formats' }] }, (verb, args, change) => {
+    if (verb === 'project_new') { change({ ended: [], cards: [card({ slug: 'p', key: 'tasks/p', ...UNSPLIT, unsplit: 'nobody', start: true })] }); return { ok: true, project: { slug: 'p' } } }
+    return { ok: true, undo: [{ undo: { verb: 'work_unhide', args } }] }
+  })
+  focusable(x.el)
+  assert.ok(x.band('resting').text().includes(en.ended.title(2)) && !x.el.text().includes('Old photos'))
+  assert.ok(x.el.$('.dlg-top').text().includes('Nothing running, no project waits for you'), 'it is not counted as resting')
+  await x.click(x.el.$('.dlg-ended-open'))
+  assert.ok(x.row('seen/s7').text().includes('ended 3:00 h ago') && !x.el.text().includes(ENDED.goal))
+  await x.click(x.row('seen/s7').$('.dlg-row-open'))
+  assert.ok(x.row('seen/s7').text().includes(`${en.ended.first} ${ENDED.goal}`))
+  await x.click(x.row('seen/s8').button(en.found.not))
+  assert.deepEqual(x.sent[0], ['work_hide', { session: '00000000-0000-4000-8000-000000000008' }])
+  assert.ok(x.row('seen/s8').text().includes(en.found.gone) && x.el.text().includes(en.ended.title(1)))
+  await x.click(x.row('seen/s7').button(en.found.keep))
+  assert.equal(valueOf(x.el.$('.dlg-form textarea')), ENDED.goal)
+  assert.ok(x.el.$('.dlg-form').text().includes(en.form.endedSub))
+  x.el.$('.dlg-form').dispatch('submit')
+  await waitFor(() => !x.el.$('.dlg-form'))
+  assert.equal(x.sent.at(-1)[1].session, ENDED.sid)
+  assert.ok(x.el.button(en.startCoordinator))
+})
+
+test('while sessions are still being read the page says why nothing can be started or closed', () => {
+  const x = more => living({ sources: { sessions: true, read: false, reading: false, unread: 0, ended: true, inbox: true, asking: false, ...more } }).el.text()
+  assert.ok(x({ reading: true }).includes(en.reading) && !x({ reading: true }).includes(en.unread(1)))
+  assert.ok(x({ unread: 1 }).includes('One session could not be read') && !x({ unread: 1 }).includes(en.reading))
+})
+
+test('ended work that is still being read is said to be, and no more once it was read', () => {
+  const x = over => living({ cards: [], sources: { sessions: true, ended: false, inbox: true, asking: false }, ...over })
+  assert.ok(x().band('resting').text().includes(en.ended.reading))
+  assert.ok(!x({ ended: [ENDED] }).el.text().includes(en.ended.reading) && !living({ cards: [] }).el.text().includes(en.ended.reading))
+  assert.deepEqual([en.ended.reading, text.TABLES.de.delegations.ended.reading], ['Ended work is still being read ...', 'Beendete Arbeit wird noch gelesen ...'])
+})
+
+test('the head and the foot say what this page does not cover, and nothing where it is not known', () => {
+  const beyond = { tasks: 4, tasks_doing: 1, inbox: 3, closed: 0, bridges: ['team'] }
+  const x = living({ cards: [card({ at_work: true })], beyond })
+  const top = over => living({ cards: [card({ at_work: true })], beyond, ...over }).el.$('.dlg-top').text()
+  assert.ok(top().includes('1 running, no project waits for you, 3 entries wait in the inbox') && !top().includes('closed'))
+  assert.ok(top({ questions: [ask()] }).includes('one waits for you, 3 more in the inbox'))
+  assert.ok(top({ beyond: { ...beyond, inbox: 1, closed: 1 } }).includes('1 entry waits in the inbox, including 1 question from a closed project'))
+  const foot = x.el.$('.dlg-beyond')
+  assert.ok(foot.text().includes('4 open tasks have no parts') && foot.text().includes('1 of them in work') && foot.text().includes('team'))
+  const dark = living({ cards: [card()], beyond: { ...beyond, inbox: null } })
+  assert.ok(!dark.el.$('.dlg-top').text().includes('in the inbox') && !dark.el.text().includes('null'))
+  assert.ok(!living({ cards: [card()], beyond: null }).el.text().includes('open tasks have no parts'))
+  assert.ok(!living({ cards: [card()] }).el.$('.dlg-top').text().includes('1 running'), 'a card of now with nobody at it is not called running')
 })

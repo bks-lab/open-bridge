@@ -86,7 +86,7 @@ inbox item of its own (a GitHub issue, a deadline): the cockpit keeps the person
 
 ``reopen`` is the inverse of close, for a close by mistake or a task that still has to
 be done: the newest work/done/*/<slug>/ moves back to work/tasks/<slug>/, ``status``
-becomes doing (or ``--as backlog``), ``closed:`` and ``outcome:`` go, a dated
+becomes doing (or ``--as backlog``; ``--status-was`` is an undo's: the word it had), ``closed:`` and ``outcome:`` go, a dated
 "Reopened" note joins the notes (the close note stays, so the history reads), the
 board is regenerated and one log row is written. A slug that is open is refused.
 ``merged_into`` goes as well.
@@ -1041,19 +1041,25 @@ def new_task(root: Path, slug: str | None = None, *, headline: str | None = None
             "inbox": item.id if item else None, "warnings": warnings}
 
 
+STATUS_WORD_RE = re.compile(r"[A-Za-z][A-Za-z_-]{0,39}")
 REOPEN_STATUSES = ("doing", "backlog", "review")   # review too: an undo restores the status before the close
 
 
 def reopen_task(root: Path, slug: str, *, status: str = "doing", note: str | None = None,
-                now: dt.datetime | None = None, noted: bool = True) -> dict:
+                now: dt.datetime | None = None, noted: bool = True, was: str | None = None) -> dict:
     """The inverse of close_task: back to work/tasks/ (an ended stream back to work/streams/), status set, close
     fields gone, note, board, log row. noted False writes no note into STATUS.md (the undo of a merge: an undo
-    leaves no trace in the task, the log row still says it)"""
+    leaves no trace in the task, the log row still says it). `was` is the undo of a close: the task gets back exactly
+    the status it had, also a word the schema does not know"""
     now = now or dt.datetime.now()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", slug):
         raise ValueError(f"not a task slug: {slug!r}")
     if status not in REOPEN_STATUSES:
         raise ValueError(f"reopen as one of {', '.join(REOPEN_STATUSES)}")
+    if was is not None:
+        if not STATUS_WORD_RE.fullmatch(was) or was == "done":
+            raise ValueError(f"not a status to go back to: {was!r}")
+        status = was
     work = root / "work"
     for kind in ("tasks", "streams"):
         if (work / kind / slug / "STATUS.md").is_file():
@@ -2237,6 +2243,7 @@ def main(argv=None) -> int:
     ro = sub.add_parser("reopen", help="the inverse of close: back to work/tasks/, status, note, board, log row")
     ro.add_argument("slug")
     ro.add_argument("--as", dest="as_status", choices=REOPEN_STATUSES, default="doing")
+    ro.add_argument("--status-was", default=None, help="the undo of a close: exactly the status it had, whatever word that was")
     ro.add_argument("--note", default="")
     ro.add_argument("--json", action="store_true")
 
@@ -2356,7 +2363,7 @@ def main(argv=None) -> int:
             raise ValueError("--drop-note goes with --last-updated")
         before = _status_text(root, args.slug) if args.cmd in ("reopen", "wait", "next") and args.undo_date else None
         if args.cmd == "reopen":
-            out = reopen_task(root, args.slug, status=args.as_status, note=args.note)
+            out = reopen_task(root, args.slug, status=args.as_status, note=args.note, was=args.status_was)
             if before is not None:
                 undo_trace(root, args.slug, before, args.undo_date, args.undo_drop)
             print(json.dumps(out, ensure_ascii=False) if args.json else f"reopened {out['slug']} <- {out['moved_from']}")

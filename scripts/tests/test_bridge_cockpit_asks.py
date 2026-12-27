@@ -669,7 +669,7 @@ def test_a_typed_answer_never_goes_into_a_dialog(world):
     for extra in ({"seen": seen}, {"expect": "needs-you"}, {"name": "demo-task"}):
         with pytest.raises(ActionError) as err:
             world.act("tab_send", tab_ref="surface:7", text="2", **extra)
-        assert (err.value.status, err.value.code) == (409, "not_applicable")
+        assert (err.value.status, err.value.code) == (409, "tab_dialog")
     assert writes(world) == []
 
 
