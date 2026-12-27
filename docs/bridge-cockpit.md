@@ -3950,20 +3950,35 @@ The server gives every card a `band`:
 | `band` | When |
 |---|---|
 | `finished` | at least one part is done and every other one done or dropped, no question about it is open or put off, nothing contradicts itself and nobody is at work. Never a stream, a list that does not hold, a list without parts or one where all were dropped |
-| `now` | a question waits for you, somebody is at work or a coordinator is on its way, or it moved in the last 24 hours |
+| `now` | a question waits for you, its tab asks you something, somebody is at work or a coordinator is on its way, or it moved in the last 30 minutes |
 | `resting` | all the rest, a stream whose parts are all done too |
 
 An inbox that did not answer, or sessions not read yet, count as unknown: nothing is called finished until both have
 answered. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
-where that is earlier, since a git pull writes that time anew; a session of the task that moved later counts instead. A resting card with
-a part that can start (`next`) offers **Start the coordinator** too, by the rules below.
+where that is earlier, since a git pull writes that time anew; a session of the task that moved later counts instead.
 
-**Closing a project** (`project_close`) is a click on its card, for every project that is no stream and has nobody at
-work. `close` says what would stay behind, as numbers: open lines under `## Next Steps` (an untouched line of the
-template does not count), inbox items that are open, put off or waiting (`null`: the inbox did not answer), parts neither
-done nor dropped, and open pull requests. The click carries the mark of exactly that (`saw`). The server looks again, and where anything of it
-changed, or somebody is at work by now, it closes nothing and answers `409 point_moved`, a second click on the same button
-included. Otherwise the task closes as done, as everywhere else, and **Undo** brings it back with the status it had.
+**A tab that asks** (`tab_asks`) shows a dialog, or its last words ask you something; an idle prompt asks nothing. It
+counts in the number of the tab Projects, unless an open question of that card is counted already.
+
+**Which session stands on a card.** One linked by hand or by its tab does. One that was only seen on the task does when
+it wrote to it (a verb of `task.py` that changes something, an edit of its files) or named it at least three times. A
+session that read a STATUS.md once stays among the work without a project, with the task as a note. This holds for this
+page only.
+
+**Going on** (`go_on`): `{how: "start"}` where nobody is there and the terminal can start a coordinator,
+`{how: "tab"}` where its tab is open, idle and asks nothing, so a message goes there, else `null`. A finished project has
+none. `next` names the parts that can start now, `next_said` the step the task names itself (`next:`). `start` is as
+before, and also true for a resting card with a part in `next`. `starting` is true while a coordinator is on its way.
+
+**Closing a project** (`project_close`) is a click on its card, for every project that is no stream, has nobody at
+work and no tab that asks. `close` says what would stay behind: `steps`, the open lines under `## Next Steps` (an untouched
+line of the template does not count), `items`, the inbox items `{id, summary}` that are open, put off or waiting (`null`:
+the inbox did not answer), `parts`, the ids of those neither done nor dropped, and `pulls`, the open pull requests. Steps
+and items are at most ten, each text at most 200 characters; `steps_more` and `items_more` count the rest. The click
+carries the mark of all of it, listed or not (`saw`). The server
+looks again, and where anything of it changed, or somebody is at work by now, it closes nothing and answers
+`409 point_moved`, a second click on the same button included. Otherwise the task closes as done, as everywhere else, and
+**Undo** brings it back with the status it had.
 
 #### Work recognised without a project
 
@@ -3974,18 +3989,36 @@ included. Otherwise the task closes as done, as everywhere else, and **Undo** br
 
 Active is the time between two events of its transcript up to ten minutes apart; what its sub-agents wrote counts as
 activity, and what overlaps counts once. It is worked out from the files, so it does not matter whether a page was open.
-Once a session counts, it stays. It stands under `now` while it works or was quiet for less than 30 minutes, then under
-`resting`, and leaves after 12 quiet hours or when it ends. The control tab and the sessions of another Bridge never
-stand there. `task` names the task without parts it is known to work on; that can be a guess, so it is a note.
-`goal` is your first prompt, at most 600 characters, to fill in the form **New project**. It goes to the owner's page
+Once a session counts, it stays. After its task was closed it starts over: only what came later counts. It stands under
+`now` while it works, its tab asks, or it was quiet for less than 30 minutes, then under `resting`, and leaves after 12
+quiet hours or when it ends, never while its tab asks. The control tab and the sessions of another Bridge never stand
+there. `task` names an open task it is known to work on or to have looked at; that can be a guess, so it is a note.
+
+`goal` fills in the form **New project**: the first of your first ten prompts that has at least 20 characters and is
+neither a slash command nor only something pasted, at most 600 characters, empty without one. It goes to the owner's page
 only and into no log. `flow.infer_sessions` does not switch this reading off.
 
 `also` names what else is at work right now: below that rule, a routine, or hidden.
 
-**Not a project** (`work_hide`) takes a session off the list for good, on this machine, for the newest 300 of them.
+`ended` holds the same kind of work whose session ended, or is quiet for more than 12 hours, for three days after it
+last moved, the newest 20: also after a restart of the computer. Left out is what belongs to a project or to a task
+closed since. The name is the title of its transcript. The page looks for them only while it asks, a minute apart at
+least, beside the answer and in the folders of this Bridge and its worktrees only.
+
+**A session becomes a project** (`project_new` with `session`) unless it is linked by hand or by its tab to an open task,
+or stands on a card. One that ended is linked the same way, nothing is started, and the card offers to go on.
+
+**Not a project** (`work_hide`) takes a session off both lists for good, on this machine, for the newest 300 of them.
 Its Undo is `work_unhide`.
 
-A transcript is read from where the last scan stopped, at most 32 MB of all of them per scan.
+A transcript is read from where the last look stopped; the scan of the live sessions reads at most 32 MB of all of them
+at a time.
+
+#### What the page does not cover
+
+`beyond` counts it: `tasks`, the open tasks and streams without parts, `tasks_doing` of them, `inbox`, the open
+decisions, questions and drafts that are no question here (`null`: the inbox did not answer), and `bridges`, the names of
+the other Bridges this one knows (`infra/instances/`, those with a clone here). Nothing of another Bridge is read.
 
 The verbs of the page: `project_new`, `coordinator_start`, `project_close {slug, saw}`, `work_hide {session}`,
 `work_unhide {session}`. All are the owner's only.

@@ -91,7 +91,7 @@ def test_what_still_speaks_against_it_keeps_a_project_from_being_finished(b):
         b.items = [question(state=state)]
         assert b.card()["band"] == band, state
     b.items = [question(kind="fyi")]                                    # it asks nothing
-    assert b.card()["band"] == "finished" and b.card()["close"]["items"] == 1
+    assert b.card()["band"] == "finished" and [x["id"] for x in b.card()["close"]["items"]] == [b.items[0]["id"]]
     b.items = []
     b.sessions(session(1, "export"))
     assert b.card()["band"] == "now"
@@ -100,7 +100,7 @@ def test_what_still_speaks_against_it_keeps_a_project_from_being_finished(b):
     put(b, parts=[part("plan", "done", pr="acme/app#1")], updated=72 * HOUR)
     b.pulls = {"acme/app#1": {"state": "open"}}
     b.view()
-    assert b.kinds() == ["still_open"] and b.card()["band"] == "resting" and b.card()["close"]["pulls"] == 1
+    assert b.kinds() == ["still_open"] and b.card()["band"] == "resting" and b.card()["close"]["pulls"] == ["acme/app#1"]
 
 
 def test_a_silent_inbox_and_sessions_not_read_yet_are_unknown_and_not_none(b):
@@ -117,12 +117,12 @@ def test_a_silent_inbox_and_sessions_not_read_yet_are_unknown_and_not_none(b):
     assert b.card()["band"] == "now"                                    # its question may stand in there
 
 
-def test_a_project_rests_after_a_day_without_a_move(b):
+def test_a_project_rests_after_half_an_hour_without_a_move(b):
     path = put(b, parts=[part("a")])
-    at(path, NOW - dg.REST_MS + 1)
-    assert dg.REST_MS == 24 * HOUR and b.card()["band"] == "now"
-    at(path, NOW - dg.REST_MS)
-    assert b.card()["band"] == "resting" and b.card()["quiet_since_ms"] == int(NOW - dg.REST_MS)
+    at(path, NOW - 30 * MIN + 1)
+    assert dg.NOW_MS == 30 * MIN and b.card()["band"] == "now"
+    at(path, NOW - 30 * MIN)
+    assert b.card()["band"] == "resting" and b.card()["quiet_since_ms"] == int(NOW - 30 * MIN)
 
 
 def test_a_pull_that_writes_the_files_time_anew_wakes_nothing(b):
@@ -139,8 +139,8 @@ def test_a_pull_that_writes_the_files_time_anew_wakes_nothing(b):
 def test_the_time_of_its_session_counts_and_none_while_it_works(b):
     put(b, parts=[part("a")], updated=72 * HOUR)
     b.sessions(session(1, "export", status="idle"))
-    b.app.sessions.moved = {SID.format(1): NOW - 5 * HOUR}
-    assert (b.card()["band"], b.card()["quiet_since_ms"]) == ("now", int(NOW - 5 * HOUR))
+    b.app.sessions.moved = {SID.format(1): NOW - 5 * MIN}
+    assert (b.card()["band"], b.card()["quiet_since_ms"]) == ("now", int(NOW - 5 * MIN))
     b.sessions(session(1, "export"))
     assert (b.card()["band"], b.card()["quiet_since_ms"], b.card()["close"]) == ("now", None, None)
     b.sessions()                                                        # it ended: seen at work a moment ago
@@ -150,10 +150,11 @@ def test_the_time_of_its_session_counts_and_none_while_it_works(b):
 def test_a_coordinator_on_its_way_is_work(b):
     put(b, updated=72 * HOUR)
     b.page.start_begins("export")
-    assert (b.card()["band"], b.card()["close"], b.card()["quiet_since_ms"]) == ("now", None, None)
+    assert (b.card()["band"], b.card()["close"], b.card()["quiet_since_ms"], b.card()["starting"]) == ("now", None, None, True)
     b.page.start_came("export", None)
+    assert b.card()["starting"] is False
     b.app.collector.hold(["export"])
-    assert b.card()["band"] == "now"
+    assert (b.card()["band"], b.card()["starting"]) == ("now", True)
 
 
 def test_the_card_names_its_status_and_what_can_start(b):
@@ -169,7 +170,7 @@ def test_a_resting_project_that_could_go_on_offers_its_coordinator(b):
     put(b, parts=[part("a", "building")], updated=72 * HOUR)
     assert b.card()["start"] is False                                   # nothing in it can start
     put(b, parts=[part("a")], updated=0)
-    assert b.card()["start"] is False                                   # it moved today
+    assert b.card()["start"] is False                                   # it moved just now
     put(b, parts=[part("a")], updated=72 * HOUR)
     b.sessions(session(1, "export", status="idle"))
     assert b.card()["band"] == "resting" and b.card()["start"] is False
@@ -188,7 +189,23 @@ def test_the_open_steps_are_counted_and_the_untouched_template_line_is_not(b):
                "## Notes", "- [ ] somewhere else"])
     b.items = [question(1, kind="fyi"), question(2, state="deferred"), question(3, state="waiting"), question(4, state="done"), question(5, task="other")]
     close = b.card()["close"]
-    assert {k: v for k, v in close.items() if k != "saw"} == {"steps": 3, "items": 3, "parts": 1, "pulls": 0}
+    assert {k: v for k, v in close.items() if k != "saw"} == {
+        "steps": ["Ask Kim", "nested", "last"], "steps_more": 0, "items": [{"id": b.items[n]["id"], "summary": "Merge the export?"} for n in range(3)],
+        "items_more": 0, "parts": ["b"], "pulls": []}
+
+
+def test_a_long_list_is_cut_and_its_mark_covers_all_of_it(b):
+    steps = [f"- [ ] {n} " + "x" * 300 for n in range(12)]
+    put(b, updated=0, steps=steps)
+    b.items = [question(n, kind="fyi", id=f"20261009-09{n}-item-aaaa", summary="y" * 300) for n in range(10, 21)]
+    close = b.card()["close"]
+    assert ([len(close[k]) for k in ("steps", "items")], close["steps_more"], close["items_more"]) == ([10, 10], 2, 1)
+    assert {len(x) for x in close["steps"]} | {len(x["summary"]) for x in close["items"]} == {200}
+    b.items[-1] = {**b.items[-1], "id": "20261009-0999-item-aaaa"}
+    other = b.card()["close"]["saw"]
+    assert other != close["saw"]
+    put(b, updated=0, steps=[*steps[:-1], "- [ ] another"])
+    assert b.card()["close"]["saw"] not in (other, close["saw"])
 
 
 @pytest.fixture
@@ -286,7 +303,7 @@ class Claude:
             fh.write("".join(json.dumps(r) + "\n" for r in rows))
         return at(path, NOW - quiet * MIN)
 
-    def session(self, n=1, minutes=(), prompt="Build the export", subs=(), status="idle", quiet=0, cwd=None):
+    def session(self, n=1, minutes=(), prompt="Build the yearly export", subs=(), status="idle", quiet=0, cwd=None):
         (self.base / "sessions" / f"{n}.json").write_text(json.dumps(
             {"pid": n, "sessionId": SID.format(n), "cwd": str(cwd or self.b.root), "startedAt": int(NOW - 300 * MIN), "status": status, "name": f"work {n}"}), encoding="utf-8")
         path = self.write(self.file(n, cwd=cwd), minutes, prompt, quiet)
@@ -323,9 +340,9 @@ def test_an_hour_alone_or_twenty_minutes_with_two_agents_is_work(c):
     c.session(5, every(55, 0), subs=[[10]])
     assert c.scan()[0] == ["work 1", "work 3"]
     [one, three] = c.b.view()["seen"]
-    assert (one["active_min"], three["active_min"], one["goal"], one["task"], one["tab"], one["workspace"]) == (60, 20, "Build the export", None, None, None)
+    assert (one["active_min"], three["active_min"], one["goal"], one["task"], one["tab"], one["workspace"]) == (60, 20, "Build the yearly export", None, None, None)
     assert set(one) == {"id", "sid", "name", "workspace", "project", "tab", "agents", "running", "more_agents", "active_min", "started_ms",
-                        "quiet_since_ms", "band", "task", "goal"}
+                        "quiet_since_ms", "band", "task", "goal", "tab_asks"}
     assert one["started_ms"] == int(NOW - 300 * MIN) and c.b.page.state()["on"] is True
 
 
@@ -333,7 +350,7 @@ def test_only_gaps_up_to_ten_minutes_count_and_what_overlaps_counts_once(c):
     c.session(1, [100, 90, 79, 70], subs=[[95, 85], [79, 69]])
     c.scan()
     known = c.b.page.recognised.of(SID.format(1))
-    assert known == {"agents": 2, "active_ms": 31 * MIN, "goal": "Build the export", "big": True}    # 100 to 69, the eleven bridged by an agent
+    assert known == {"agents": 2, "active_ms": 31 * MIN, "goal": "Build the yearly export", "big": True, "title": None}    # 100 to 69, the eleven bridged by an agent
     c.session(2, [100, 90, 79, 70])
     c.scan()
     assert c.b.page.recognised.of(SID.format(2))["active_ms"] == 19 * MIN
@@ -359,7 +376,7 @@ def test_the_list_of_routines_is_the_configs(tmp_path):
     assert routine({"routine": ["/standup", "standup", "x y"]}).projects_routine == ("standup",)
     assert routine({"routine": []}).projects_routine == ()
     assert [len(routine(v).config_warnings) for v in ({"routine": ["ok"]}, {"routine": ["x y"]}, {"routine": "a"}, {"other": 1}, 7)] == [0, 1, 1, 1, 1]
-    first = rec.prompt_of({"type": "user", "message": {"content": "/standup"}})
+    first = [(None, rec.prompt_of({"type": "user", "message": {"content": "/standup"}}))]
     assert rec.Recogniser(("standup",)).is_routine(first) and not rec.Recogniser().is_routine(first)
 
 
@@ -370,17 +387,18 @@ def test_the_config_reaches_the_page(tmp_path):
 
 
 def test_every_start_of_an_inbox_tab_is_a_routine_and_a_task_tab_is_none():
-    first = lambda kind, mode, note: rec.prompt_of({"type": "user", "message": {"content": workplace.launch_prompt(      # noqa: E731
-        kind, mode, "20261009-0911-merge-the-export-aaa1" if kind == "inbox" else "export", "work/tasks/export/STATUS.md", start_note=note)}})
+    first = lambda kind, mode, note: [(None, rec.prompt_of({"type": "user", "message": {"content": workplace.launch_prompt(      # noqa: E731
+        kind, mode, "20261009-0911-merge-the-export-aaa1" if kind == "inbox" else "export", "work/tasks/export/STATUS.md", start_note=note)}}))]
     for note in (False, True):
         for mode in ("go", "report", "context"):
             assert rec.Recogniser().is_routine(first("inbox", mode, note)), (mode, note)
             assert not rec.Recogniser().is_routine(first("task", mode, note)), (mode, note)
+            assert mode == "context" or rec.goal_of(first("task", mode, note)) == "", (mode, note)       # a program wrote it
+    assert rec.goal_of(first("task", "delegate", False)) == ""
 
 
-def test_the_goal_is_what_the_person_wrote_first(c):
+def test_a_prompt_is_what_the_person_wrote(c):
     prompt = lambda content, **more: rec.prompt_of({"type": "user", "message": {"content": content}, **more})     # noqa: E731
-    assert prompt("<command-message>delegate</command-message><command-name>/delegate</command-name><command-args>build the export</command-args>")[0] == "/delegate build the export"
     assert prompt([{"type": "text", "text": "Hi <system-reminder>not hers</system-reminder>"}, {"type": "image"}])[0] == "Hi"
     assert len(prompt("word " * 400)[0]) <= 600
     for content, more in (("<command-name>/clear</command-name>", {}), ("x", {"isMeta": True}), ("x", {"isSidechain": True}), ([{"type": "tool_result"}], {}), (7, {})):
@@ -390,7 +408,7 @@ def test_the_goal_is_what_the_person_wrote_first(c):
 def test_work_leaves_when_it_is_quiet_for_long_or_its_session_ends(c):
     path = c.session(1, every(90, 0))
     band = lambda quiet: (at(path, NOW - quiet), c.scan(), [(x["band"], x["quiet_since_ms"]) for x in c.b.view()["seen"]])[2]      # noqa: E731
-    assert (dg.SEEN_NOW_MS, dg.SEEN_GONE_MS) == (30 * MIN, 12 * HOUR)
+    assert (dg.NOW_MS, dg.GONE_MS) == (30 * MIN, 12 * HOUR)
     assert band(30 * MIN - 1000) == [("now", int(NOW - 30 * MIN + 1000))]
     assert band(30 * MIN) == [("resting", int(NOW - 30 * MIN))]
     assert band(12 * HOUR) == [("resting", int(NOW - 12 * HOUR))]
@@ -400,7 +418,7 @@ def test_work_leaves_when_it_is_quiet_for_long_or_its_session_ends(c):
     c.scan()
     assert [(x["band"], x["quiet_since_ms"]) for x in c.b.view()["seen"]] == [("now", None)]
     (c.base / "sessions" / "1.json").unlink()
-    assert c.scan() == ([], []) and c.b.page.recognised.found == {}
+    assert c.scan() == ([], []) and c.b.page.recognised.files == {}
 
 
 def test_what_was_work_once_stays_work(c):
@@ -433,6 +451,9 @@ def test_a_card_the_control_tab_and_a_task_without_parts(c):
     view = b.view()
     assert [(x["name"], x["task"]) for x in view["seen"]] == [("work 2", {"slug": "demo-task", "title": "Demo task", "stream": False})]
     assert view["also"] == [] and [x["at_work"] for x in view["cards"]] == [True]
+    b.page.recognised.files = {}
+    b.page.on_sessions()
+    assert set(b.page.recognised.files) == {SID.format(2)}              # neither the control tab's nor a linked one's is read
 
 
 def test_what_is_small_stands_in_also_only_while_it_works(c):
@@ -491,6 +512,327 @@ def test_a_growing_transcript_does_not_tell_every_page_every_time(c):
     assert c.b.events == []
 
 
+@pytest.mark.parametrize("prompts, goal", [
+    (["test"], ""), (["test", "go on", "Build the yearly export"], "Build the yearly export"), (["/delegate build the yearly export of all"], ""),
+    (["[Pasted text #1 +20 lines]", "https://example.org/a/long/address", "~/a/long/path/to/some/file.md", "```\nTraceback, line 4\n```"], ""),
+    (["see https://example.org/a and build it"], "see https://example.org/a and build it"),
+    (["ok"] * 10 + ["Build the yearly export"], "")])
+def test_the_goal_is_the_first_prompt_that_says_something(c, prompts, goal):
+    path = c.session(1, prompt=None)
+    path.write_text("".join(json.dumps({"type": "user", "message": {"content": p}}) + "\n" for p in prompts), encoding="utf-8")
+    c.write(path, every(90, 0))
+    c.scan()
+    assert c.b.view()["seen"][0]["goal"] == goal
+
+
+# ------------------------------------------------------------ a tab that asks
+
+def with_tab(b, n=1, task=None, state="waiting", status="idle", ask=None, idle=False):
+    x = session(n, task, status=status)
+    x["tab"]["state"] = state
+    b.app.tabs.asks_now = lambda: {f"surface:{n}": ask} if ask else {}
+    b.app.tabs.find = lambda ref: {"ref": ref, "state": state, "idle": idle}
+    return x
+
+
+def test_a_coordinator_at_a_dialog_for_a_day_still_stands_with_what_runs(b):
+    put(b, updated=72 * HOUR)
+    b.app.sessions.moved = {SID.format(1): NOW - 24 * HOUR}
+    b.sessions(with_tab(b, task="export", state="needs-you"))
+    card = b.card()
+    assert (card["tab_asks"], card["band"], card["close"], card["at_work"], card["go_on"]) == (True, "now", None, False, None)
+    assert b.page.state()["waiting"] == 1 and b.view()["questions"] == []
+    b.items = [question()]
+    b.view()
+    assert b.page.state()["waiting"] == 1                               # its question is counted already
+    b.items = [question(2, task="other")]
+    b.view()
+    assert b.page.state()["waiting"] == 1
+
+
+def test_a_typed_question_asks_and_an_idle_prompt_does_not(b):
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    for ask, idle, want in (({"asks": True}, False, True), ({"yes_no": True}, False, True), ({"options": [1]}, False, True), ({"draft": True}, False, False),
+                            ({"text": "Done."}, False, False), (None, False, False), ({"asks": True}, True, False)):
+        b.sessions(with_tab(b, task="export", ask=ask, idle=idle))
+        assert (b.card()["tab_asks"], b.card()["band"]) == (want, "now" if want else "resting"), (ask, idle)
+    b.sessions(with_tab(b, task="export", state="working", ask={"asks": True}))
+    assert b.card()["tab_asks"] is False
+
+
+def test_recognised_work_that_asks_never_leaves_while_its_session_lives(c):
+    path = c.session(1, every(90, 0))
+    at(path, NOW - 40 * HOUR)
+    c.scan()
+    c.b.app.sessions.last[0]["tab"] = with_tab(c.b, state="needs-you")["tab"]
+    view = c.b.view()
+    assert [(x["tab_asks"], x["band"]) for x in view["seen"]] == [(True, "now")] and view["ended"] == [] and c.b.page.state()["waiting"] == 1
+
+
+# ------------------------------------------------------------ going on
+
+def test_how_a_project_goes_on(b):
+    drives(b, "launch")
+    b.sessions()
+    put(b, parts=[part("a", "building")], updated=72 * HOUR)
+    assert (b.card()["go_on"], b.card()["start"]) == ({"how": "start"}, False)      # nobody is on what is being built
+    put(b, updated=72 * HOUR)
+    assert b.card()["go_on"] is None                                    # it is finished
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    drives(b)
+    assert b.card()["go_on"] is None
+    drives(b, "launch")
+    one, two = session(1, "export", status="idle"), with_tab(b, 2, "export")
+    b.sessions(one, two)
+    assert b.card()["go_on"] == {"how": "tab"} and b.card()["tab"]["ref"] == "surface:2"
+    b.sessions(one)                                                     # its tab does not wait
+    assert b.card()["go_on"] is None
+    b.sessions(session(1, "export"), two)
+    assert b.card()["go_on"] is None                                    # somebody is at work
+    b.sessions(with_tab(b, 2, "export", ask={"asks": True}))
+    assert b.card()["go_on"] is None
+
+
+def test_the_step_a_task_names_itself(b):
+    path = put(b, parts=[part("a")], updated=0)
+    assert b.card()["next_said"] is None
+    text = path.read_text(encoding="utf-8")
+    for line in ("next: {what: Ask   Kim}", "next: Ask Kim"):
+        path.write_text(text.replace("status:", f"{line}\nstatus:", 1), encoding="utf-8")
+        assert b.card()["next_said"] == "Ask Kim"
+        at(path, NOW - 40 * HOUR)
+        assert (b.card()["band"], b.card()["next_said"]) == ("resting", "Ask Kim")
+
+
+# ------------------------------------------------------------ which session stands on a card
+
+def uses(tool, minute=5, **given):
+    return {"type": "assistant", "timestamp": stamp(NOW - minute * MIN), "message": {"content": [{"type": "tool_use", "name": tool, "input": given}]}}
+
+
+def add(path, *rows):
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def seen_on(b, slug, *ns):
+    b.app.infer_on = lambda: True
+    b.app.sessions.seen_state = lambda: {SID.format(n): {"task": slug, "since_ms": 1} for n in ns}
+
+
+def test_five_sessions_that_only_read_a_status_are_not_on_its_card(c):
+    b = c.b
+    put(b, updated=72 * HOUR)
+    for n in range(1, 6):
+        add(c.session(n, every(90, 0) if n == 1 else [5], status="busy"), uses("Read", file_path=f"{b.root}/work/tasks/export/STATUS.md"),
+            uses("Bash", command="python3 scripts/task.py parts export"))
+    seen_on(b, "export", *range(1, 6))
+    assert c.scan() == (["work 1"], ["work 2", "work 3", "work 4", "work 5"])
+    assert (b.card()["at_work"], b.card()["band"]) == (False, "finished")
+    assert b.view()["seen"][0]["task"] == {"slug": "export", "title": "Export for app", "stream": False}
+    assert b.app.session_tasks()[SID.format(2)]["task"] == "export"     # the other pages see it as before
+
+
+@pytest.mark.parametrize("rows, on", [
+    ([uses("Bash", command="python3 scripts/task.py note export -- done")], True),
+    ([uses("Bash", command="python3 scripts/task.py note other -- see task:export")], False),
+    ([uses("Edit", file_path="work/tasks/export/STATUS.md", old_string="a")], True),
+    ([uses("Edit", file_path="/elsewhere/bridge/work/tasks/export/STATUS.md")] * 3, False),
+    ([uses("Bash", command="cat x >> work/tasks/export/notes.md")], True), ([uses("Bash", command="sed -i '' s/a/b/ work/tasks/export/STATUS.md")], True),
+    ([uses("Bash", command="cat work/tasks/export/STATUS.md > /dev/null")] * 2, False), ([uses("Bash", command="cat work/tasks/export/STATUS.md")] * 3, True),
+    ([{"type": "user", "message": {"content": [{"type": "tool_result", "content": "task:export"}]}}] * 4, False)])
+def test_who_wrote_to_a_task_or_named_it_three_times_works_on_it(c, rows, on):
+    put(c.b, parts=[part("a")], updated=72 * HOUR)
+    add(c.session(1, [5], status="busy"), *rows)
+    seen_on(c.b, "export", 1)
+    c.scan()
+    assert c.b.card()["at_work"] is on and [x["name"] for x in c.b.view()["also"]] == ([] if on else ["work 1"])
+
+
+# ------------------------------------------------------------ after the close, after the end
+
+def close_task(b, slug, ago, closed=None):
+    """The project as task.py close leaves it, that many ms ago"""
+    folder = b.root / "work" / "done" / "2026-10" / slug
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    (b.root / "work" / "tasks" / slug).rename(folder)
+    (folder / "STATUS.md").write_text(f"---\nstatus: done\nclosed: {closed or day(NOW)}\n---\n\n# X\n", encoding="utf-8")
+    at(folder / "STATUS.md", NOW - ago)
+
+
+@pytest.mark.parametrize("how", ["hand", "seen"])
+def test_the_session_of_a_project_closed_ten_minutes_ago_is_no_new_work(c, how):
+    b = c.b
+    put(b, updated=0)
+    path = c.session(1, every(180, 0), subs=[every(100, 90), every(100, 90)], status="busy")
+    if how == "hand":
+        b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
+    else:
+        add(path, uses("Edit", file_path="work/tasks/export/STATUS.md"))
+        seen_on(b, "export", 1)
+    assert c.scan() == ([], [])
+    close_task(b, "export", 10 * MIN)
+    b.app.sessions.seen_state = dict
+    assert c.scan() == ([], ["work 1"])
+    at(b.root / "work" / "done" / "2026-10" / "export" / "STATUS.md", NOW - 70 * MIN)
+    b.page.closed.clear()
+    assert c.scan() == (["work 1"], [])                                 # an hour of it came after the close
+    [x] = b.view()["seen"]
+    assert (x["active_min"], x["goal"]) == (70, "")                     # the old goal was the old project's
+
+
+def test_a_pull_does_not_move_the_day_of_a_close(c):
+    put(c.b, updated=0)
+    c.b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
+    close_task(c.b, "export", 0, closed=day(NOW - 48 * HOUR))
+    assert c.b.page.since(SID.format(1)) == dg.end_of_day(day(NOW - 48 * HOUR))
+
+
+def gone(c, n, *args, **kw):
+    path = c.session(n, *args, **kw)
+    (c.base / "sessions" / f"{n}.json").unlink()
+    first = path.read_text(encoding="utf-8")
+    path.write_text(json.dumps({"type": "system", "cwd": str(kw.get("cwd") or c.b.root)}) + "\n" + first, encoding="utf-8")
+    return at(path, NOW - kw.get("quiet", 0) * MIN)
+
+
+def ended(c):
+    c.b.page.look_ms = None         # as if a minute had passed since the last look
+    return [x["name"] for x in c.b.view()["ended"]]
+
+
+def test_a_session_that_ended_on_a_question_an_hour_ago_is_kept_in_sight(c):
+    path = gone(c, 1, every(200, 60), quiet=60)
+    add(path, {"type": "ai-title", "aiTitle": "Export, yearly"}, {"type": "assistant", "timestamp": stamp(NOW - 60 * MIN), "message": {"content": [{"type": "text", "text": "Shall I go on?"}]}})
+    at(path, NOW - 60 * MIN)
+    c.scan()
+    c.b.page.look_ms = None
+    assert c.b.view()["ended"] == [{"id": SID.format(1)[:8], "sid": SID.format(1), "name": "Export, yearly", "ended_ms": int(NOW - 60 * MIN), "task": None,
+                                    "goal": "Build the yearly export"}]
+    assert c.b.view()["seen"] == [] and c.b.view()["also"] == []
+    add(path, {"type": "custom-title", "customTitle": "Mine"}, {"type": "ai-title", "aiTitle": "Not this"})
+    assert ended(c) == ["Mine"]
+
+
+def test_after_a_reboot_the_bigger_work_of_three_days_is_there_and_nothing_else(c, tmp_path):
+    other = tmp_path / "other"
+    (other / "work" / "tasks").mkdir(parents=True)
+    gone(c, 1, every(200, 60), quiet=60)
+    gone(c, 2, every(80, 60), quiet=60)                                 # small
+    gone(c, 3, every(200, 60), "/briefing", quiet=60)
+    gone(c, 4, every(200, 60), quiet=3 * 24 * 60 + 1)
+    gone(c, 5, every(200, 60), quiet=3 * 24 * 60)
+    gone(c, 6, every(200, 60), quiet=60, cwd=other)
+    clash = gone(c, 7, every(200, 60), quiet=60)                        # a folder of the same name in there, another Bridge's
+    clash.write_text(clash.read_text(encoding="utf-8").replace(json.dumps(str(c.b.root)), json.dumps(str(other))), encoding="utf-8")
+    c.scan()
+    ended(c)
+    assert [x["sid"] for x in c.b.view()["ended"]] == [SID.format(1), SID.format(5)]
+    assert c.b.page.state()["on"] is False
+
+
+def test_what_a_project_holds_or_held_is_not_offered_again(c):
+    b = c.b
+    put(b, "open-one", parts=[part("a")], updated=0)
+    put(b, "over-one", updated=0)
+    close_task(b, "over-one", 30 * MIN)
+    for n, slug in ((1, "open-one"), (2, "over-one"), (3, "demo-task")):
+        gone(c, n, every(200, 60), quiet=60)
+        b.app.store.link_session(SID.format(n), slug, f"work {n}", "/x", "hand")
+    for n, slug in ((4, "open-one"), (5, "over-one"), (6, "demo-task")):
+        add(gone(c, n, every(200, 60), quiet=60), uses("Edit", 60, file_path=f"work/tasks/{slug}/STATUS.md"))
+    c.scan()
+    ended(c)
+    assert {x["sid"]: x["task"]["slug"] for x in b.view()["ended"]} == {SID.format(3): "demo-task", SID.format(6): "demo-task"}
+
+
+def test_a_live_session_quiet_for_long_has_ended_too_and_twenty_are_shown(c):
+    at(c.session(1, every(90, 0)), NOW - 13 * HOUR)
+    c.scan()
+    assert [(x["name"], x["ended_ms"]) for x in c.b.view()["ended"]] == [("work 1", int(NOW - 13 * HOUR))]
+    c.b.world.act("work_hide", session=SID.format(1))
+    assert c.b.view()["ended"] == []
+    c.b.page.past = {f"s{n}": {"moved": NOW - n, "cwd": "/x"} for n in range(30)}
+    c.b.page.before.of = lambda sid, since=0: {"big": True, "goal": "", "title": sid}
+    assert [x["name"] for x in c.b.view()["ended"]] == [f"s{n}" for n in range(dg.ENDED_MAX)] and dg.ENDED_MAX == 20
+
+
+def test_ended_sessions_are_looked_for_only_when_a_page_asks_and_a_minute_apart(c):
+    b, looks = c.b, []
+    b.page.find_past = lambda now: looks.append(now) or {}
+    b.page.look_ms = None
+    b.page.on_sessions()
+    assert looks == []
+    b.view(), b.view()
+    assert len(looks) == 1
+    b.world.clock.now += dg.LOOK_GAP_MS
+    b.view()
+    assert len(looks) == 2
+
+
+def test_an_ended_session_can_be_hidden_or_kept_as_a_project(c):
+    b = c.b
+    drives(b, "launch")
+    gone(c, 1, every(200, 60), quiet=60), gone(c, 2, every(200, 60), quiet=60)
+    c.scan()
+    assert len(ended(c)) == 2
+    b.world.act("work_hide", session=SID.format(1))
+    assert [x["sid"] for x in b.view()["ended"]] == [SID.format(2)]
+    b.world.runner.handlers["task.new"] = lambda argv: (put(b, "build-it", parts=[], updated=0), RunResult(True, 0, "{}", "", 1))[1]
+    b.app.delegations.start_thread = lambda run: run()
+    res = b.world.act("project_new", form="form-0000-0001", goal="Build it", session=SID.format(2))
+    assert res["ok"] and b.app.store.session_links()[SID.format(2)]["how"] == "hand" and b.world.runner.of("workplace.launch") == []
+    slug = res["project"]["slug"]
+    assert b.card(slug)["go_on"] == {"how": "start"} and b.view()["ended"] == []
+    assert refused(lambda: b.world.act("project_new", form="form-0000-0002", goal="Another", session=SID.format(2))).status == 409
+
+
+@pytest.mark.parametrize("tie, code", [("seen", None), ("hand", "stale_row"), ("tab", "stale_row"), ("closed", None), ("card", "stale_row"), ("weak", None)])
+def test_which_session_can_become_a_project(c, tie, code):
+    b, sid = c.b, SID.format(1)
+    path = c.session(1, every(90, 0))
+    put(b, parts=[part("a")], updated=0)
+    if tie in ("hand", "tab"):
+        b.app.store.link_session(sid, "demo-task", "s", "/x", tie)
+    elif tie == "closed":
+        b.app.store.link_session(sid, "over-one", "s", "/x", "hand")
+    elif tie == "seen":
+        add(path, uses("Edit", file_path="work/tasks/demo-task/STATUS.md"))
+        seen_on(b, "demo-task", 1)
+    else:
+        add(path, uses("Edit" if tie == "card" else "Read", file_path="work/tasks/export/STATUS.md"))
+        seen_on(b, "export", 1)
+    c.scan()
+    b.world.runner.handlers["task.new"] = lambda argv: (put(b, "build-it", parts=[], updated=0), RunResult(True, 0, "{}", "", 1))[1]
+    make = lambda: b.world.act("project_new", form="form-0000-0001", goal="Build it", session=sid)       # noqa: E731
+    if code:
+        assert refused(make).code == code
+    else:
+        assert make()["ok"] and b.app.store.session_links()[sid]["task"] == "build-it"
+
+
+# ------------------------------------------------------------ what the page does not cover
+
+def test_beyond_counts_what_is_not_on_the_page(b):
+    put(b, updated=0)
+    for slug, kind, status in (("later", "tasks", "backlog"), ("care", "streams", "doing"), ("over", "tasks", "done")):
+        folder = b.root / "work" / kind / slug
+        folder.mkdir(parents=True)
+        (folder / "STATUS.md").write_text(f"---\nstatus: {status}\n---\n\n# X\n", encoding="utf-8")
+    b.items = [question(), question(2, task="other"), question(3, kind="draft", task=None), question(4, kind="fyi"), question(5, state="deferred"), question(6, task="other", state="approved")]
+    b.app.bridges.state = lambda: [{"name": "Kim's Bridge", "path": "/x"}]
+    assert b.view()["beyond"] == {"tasks": 3, "tasks_doing": 2, "inbox": 2, "bridges": ["Kim's Bridge"]}      # demo-task is the third
+    b.items = None
+    assert b.view()["beyond"]["inbox"] is None
+
+
+def test_beyond_is_there_without_any_project(b):
+    b.items = [question()]
+    assert b.view()["beyond"] == {"tasks": 1, "tasks_doing": 1, "inbox": 1, "bridges": []} and b.page.state() == {"on": False, "waiting": 0, "rev": 0}
+    b.items = None
+    assert b.view()["beyond"]["inbox"] is None
+
+
 # ------------------------------------------------------------ reading on
 
 def reads(path, file=None, room=rec.READ_MAX):
@@ -518,10 +860,10 @@ def test_a_truncated_or_rewritten_file_is_read_anew(c):
     path.write_bytes(b"".join(whole.splitlines(True)[:2]))
     reads(path, file)
     assert file.spans == [[NOW - 60 * MIN, NOW - 60 * MIN]]
-    other = whole.replace(b"Build the export", b"Paint the export").replace(stamp(NOW - 60 * MIN).encode(), stamp(NOW - 57 * MIN).encode()) + whole
+    other = whole.replace(b"Build the yearly export", b"Paint the yearly export").replace(stamp(NOW - 60 * MIN).encode(), stamp(NOW - 57 * MIN).encode()) + whole
     path.write_bytes(other)                                             # longer than before, in the same file
     at(path, NOW)
-    assert reads(path, file)[1] == len(other) and file.first[0] == "Paint the export"
+    assert reads(path, file)[1] == len(other) and file.prompts[0][1][0] == "Paint the yearly export"
     path.with_name("new").write_bytes(other)
     os.replace(path.with_name("new"), path)
     assert reads(path, file)[1] == len(other)                           # another file in its place
@@ -544,3 +886,25 @@ def test_a_long_transcript_is_read_once(tmp_path):
         fh.write(row)
     began = time.perf_counter()
     assert reads(path, file)[1] == len(row) and time.perf_counter() - began < 0.5
+
+
+def test_a_long_line_gives_its_time_without_being_parsed(tmp_path, monkeypatch):
+    path, parsed = tmp_path / "long.jsonl", []
+    line = lambda m, **more: json.dumps({"type": "user", "timestamp": stamp(NOW - m * MIN), **more}, separators=(",", ":")) + "\n"      # noqa: E731
+    picture = {"message": {"content": [{"type": "tool_result", "content": 'say "timestamp":"x" ' * 5000}]}}
+    twice = {"message": {"content": [{"type": "tool_result", "content": "x" * rec.LONG}]}, "toolUseResult": {"timestamp": "2001-01-01T00:00:00Z"}}
+    pasted = {"message": {"content": [{"type": "text", "text": "Build the yearly export"}, {"type": "image", "data": "x" * rec.LONG}]}}
+    path.write_text(line(9, **pasted) + line(6, **picture) + line(3, **twice), encoding="utf-8")
+    real = rec.json.loads
+    monkeypatch.setattr(rec.json, "loads", lambda raw: parsed.append(len(raw)) or real(raw))
+    file, _ = reads(path)
+    assert file.spans == [[NOW - 9 * MIN, NOW - 3 * MIN]] and file.prompts[0][1][0] == "Build the yearly export"
+    assert len(parsed) == 2                                             # not the picture
+
+
+def test_a_look_back_leaves_out_the_agents_of_a_session_that_is_big_alone(c):
+    gone(c, 1, every(200, 60), subs=[[100]], quiet=60), gone(c, 2, every(90, 65), subs=[every(90, 60), [70]], quiet=60)
+    c.scan()
+    assert {x["sid"] for x in (ended(c), c.b.view()["ended"])[1]} == {SID.format(1), SID.format(2)}
+    at_ = lambda n: [f.at > 0 for f in c.b.page.before.files[SID.format(n)].values()]     # noqa: E731
+    assert (at_(1), at_(2)) == ([True, False], [True, True, True])

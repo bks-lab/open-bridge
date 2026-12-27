@@ -284,7 +284,7 @@ class WorkVerbs:
             raise bad_arg("area", "not an area")
         if session is None and "launch" not in app.driver_caps():
             raise ActionError(503, "driver_cannot", "the terminal driver cannot launch a tab")
-        if session is not None and (session in app.session_tasks() or not any(x.get("sid") == session for x in app.sessions.state())):
+        if session is not None and (app.delegations.session_of(session) is None or app.delegations.taken(session)):
             raise ActionError(409, "stale_row", self.tx["project_session"], "session")
         tasks = _module("_cockpit_task", "task.py")
         title = tasks.project_headline(goal, name)
@@ -319,7 +319,8 @@ class WorkVerbs:
         self.app.delegations.on_answer()
 
     def session_name(self, session: str) -> str | None:
-        return next((m.short(x.get("name") or session[:8], 40) for x in self.app.sessions.state() if x.get("sid") == session), None)
+        found = self.app.delegations.session_of(session)
+        return m.short(found.get("name") or session[:8], 40) if found else None
 
     def v_work_hide(self, ctx: Ctx, session: str) -> None:
         """"Not a project": the work of this session is not listed as recognised any more"""

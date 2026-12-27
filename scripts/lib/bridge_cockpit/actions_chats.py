@@ -219,7 +219,7 @@ class ChatVerbs:
     def v_session_link(self, ctx: Ctx, session: str, slug: str) -> None:
         """Link a session to the task it works on (by hand, it wins over what a tab suggests)."""
         self.session_task(slug)
-        live = next((x for x in self.app.sessions.state() if x.get("sid") == session), None)
+        live = self.app.delegations.session_of(session)
         old = self.app.store.session_links().get(session) or {}
         if live is None and not old:
             raise ActionError(409, "stale_row", "no such session here", "session")

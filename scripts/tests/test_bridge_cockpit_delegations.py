@@ -481,7 +481,7 @@ def test_the_end_of_a_round_is_told_without_news(b):
 def test_a_failing_inbox_is_left_alone_and_never_read_on_the_poll(b):
     write_task(b.root, "export", [part("a", "building")])
     b.items, later = None, []
-    b.page.start_thread = later.append
+    b.page.start_thread, b.page.look_back = later.append, lambda: None
     count = lambda: len(b.world.runner.of("inbox.list"))  # noqa: E731
     before = count()
     b.page.on_sessions()
@@ -521,6 +521,8 @@ def test_what_the_yes_does_is_worked_out_for_every_question(b):
     b.sessions(session(6, None))
     b.app.infer_on, b.app.sessions.seen_state = (lambda: True), (lambda: {SID.format(6): {"task": "export", "since_ms": 1}})
     b.app.open_slugs = lambda: {"export"}
+    assert yes() == {"do": "start"}                       # seen on it, and it only read there
+    b.page.recognised.strong = lambda sid: ["export"]
     assert yes() == {"do": "approve", "why": "works"}     # seen working on it
     b.items = [question(action={"argv": ["python3", "scripts/merge.py", "--pr", "7"]})]
     assert {k: yes()[k] for k in ("do", "command")} == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}

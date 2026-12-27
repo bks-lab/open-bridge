@@ -793,6 +793,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/web/views/bridges.js",
     "scripts/web/views/data-rooms.js",
     "scripts/web/views/delegations.js",
+    "scripts/web/views/delegations-bands.js",
     "scripts/web/views/chat.js",
     "scripts/web/views/card.js",
     "scripts/web/views/check.js",
