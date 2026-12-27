@@ -830,7 +830,7 @@ async function act(verb, args = {}, opts = {}) {
       if (res.data?.undo?.length) {
         if (!opts.here) pushNote({ text: errorText(res.error, T()), tone: 'bad', action: 'undo', undo: res.data.undo }, { linger: 10000 })
       } else if (res.status === 401) failNote(res)
-      else pushNote(actionFailNote(res, T()))
+      else if (!opts.own) pushNote(actionFailNote(res, T()))      // `own`: the page says why in its place
       if (res.error) refusals.set(args, replyRefusal(res))
       // another browser answered the point meanwhile: the page fetches it as it is now, so it never answers it twice
       if (res.error?.code === 'point_moved') api.state().then(st => (st.ok ? applyState(st.data) : null))
@@ -1951,7 +1951,7 @@ const ctl = {
     }
   },
   // the page "Projects": its reading, the view, the open part, an answer
-  ...delegationsActions({ get: () => store.get(), set: store.set, setUi, save, act: (verb, args) => reply(verb, args, { quiet: true, here: true }), undo: u => ctl.undo(u), read: q => api.delegations(q), problem: e => errorText(e, T()) }),
+  ...delegationsActions({ get: () => store.get(), set: store.set, setUi, save, act: (verb, args, o) => reply(verb, args, { quiet: true, here: true, ...o }), undo: u => ctl.undo(u), read: q => api.delegations(q), problem: e => errorText(e, T()) }),
   // the Bridges page: its reading, the question being written and the one place it is sent from
   ...roundActions({ get: store.get, set: store.set, setUi, load, save, act, rounds: q => api.rounds(q), refusal: args => refusals.get(args)?.error, visible: () => document.visibilityState !== 'hidden', problem: e => errorText(e, T()) }),
   // the A2A traffic tab: the journal's Overview and Health (a2a_journal.py list and health); an answer for a filter
