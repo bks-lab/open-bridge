@@ -38,9 +38,12 @@ import functools
 import json
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable
+
+from ..inbox_listen import look
 
 RUNNING_WINDOW_MS = 120_000       # a subagent transcript that grew this recently is still working
 RECENT_DONE_MS = 3_600_000        # finished subagents of the last hour are counted, not listed
@@ -50,6 +53,7 @@ PANE_RE = re.compile(r"(?:^|\s)TMUX_PANE=(%\d+)(?:\s|$)")    # a tab of the tmux
 # the task a tab was started for (scripts/workplace.py TAB_ENV); an inbox tab carries inbox-<words>
 TAB_SLUG_RE = re.compile(r"(?:^|\s)BRIDGE_TAB_SLUG=([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s|$)")
 PS = "/bin/ps"
+REUSED_MS = 60_000     # a process that began this long after its session is another program with the same number
 WF_ACTIVE = frozenset({"running", "pending", "started", "in_progress", "paused"})
 RUN_KEEP_MS = 7 * 24 * 3600 * 1000   # a workflow run older than a week is no longer the file's
 RUNS_MAX = 40                        # the newest bound runs the page gets
@@ -86,6 +90,20 @@ def pid_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def process_began(pid: int) -> float | None:
+    """When a process started, in epoch ms; None where the system does not say it as a time (inbox_listen.look)"""
+    try:
+        began = (look(pid) or (0, ""))[1]
+        if not began or os.name == "nt":
+            return None
+        if sys.platform == "darwin":
+            return float(began) * 1000
+        boot = next(int(line.split()[1]) for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines() if line.startswith("btime "))
+        return (boot + int(began) / os.sysconf("SC_CLK_TCK")) * 1000
+    except (OSError, ValueError, StopIteration, AttributeError):
+        return None
 
 
 def _json(path: Path) -> Any:
@@ -441,6 +459,7 @@ class Sessions:
         self.app = app
         self.base = base
         self.alive = alive
+        self.began = process_began
         self.lock = threading.Lock()
         self.surfaces: dict[int, tuple[str | None, str | None]] = {}
         self.moved: dict[str, int] = {}     # sid -> when its transcript or one of its agents' last grew (moved_ms)
@@ -469,6 +488,11 @@ class Sessions:
             self.surfaces[pid] = env
         return env
 
+    def left_behind(self, pid: int, started: Any) -> bool:
+        """Whether the file of a session outlived it and its process number belongs to another program by now"""
+        began = self.began(pid) if isinstance(started, (int, float)) and started else None
+        return began is not None and began > started + REUSED_MS
+
     def surface_of(self, pid: int) -> str | None:
         return self.env_of(pid)[0]
 
@@ -492,7 +516,7 @@ class Sessions:
             pid, sid, cwd = data.get("pid"), data.get("sessionId"), data.get("cwd")
             if not isinstance(pid, int) or not isinstance(sid, str) or not re.fullmatch(r"[0-9a-f-]{36}", sid):
                 continue
-            if not isinstance(cwd, str) or not self.alive(pid):
+            if not isinstance(cwd, str) or not self.alive(pid) or self.left_behind(pid, data.get("startedAt")):
                 continue
             alive_pids.add(pid)
             if not place_of(Path(cwd), own)[0]:

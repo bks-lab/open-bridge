@@ -3971,13 +3971,15 @@ needs, what comes after it, its pull request, branch and check, and its agents. 
 notice`), upper or lower case. Every other agent stands on the card. A question belongs to a part when its key says so
 (`delegate:<task>:<part>:...`).
 
-**Which session stands on a card.** One linked by hand or by its tab does. One that was only seen on the task, or whose
-own transcript names it last (within its last 400 events, also with Work through off), does when
-it wrote to it (a verb of `task.py` that changes something, an edit of its files) or named it at least three times. A
-session that read a STATUS.md once stays among the work without a project, with the task as a note. Until its transcript
+**Which session stands on a card.** One linked by hand or by its tab does. Any other stands on the task it worked on
+last by its own transcript, also with Work through off: it wrote to it (a verb of `task.py` that changes something, an
+edit of its files) or named it at least three times. It stays there however long ago that was, until it works on another
+one. A session that only named a task last, within its last 400 events, such as one that read a STATUS.md once, stays among the work without a project, with the task as a note. Until its transcript
 was read to the end, or with `projects.recognise: false`, it stands on the card. This holds for this page only. Such a
-session may still be the coordinator somebody started by hand: nothing is started beside it, and the card names it, with
-the way to its tab (`there`). It moves no card to another band and takes no Close away: many sessions read a finished
+session, and one that worked on this task before it went to another or was linked to another by hand, may still be the
+coordinator somebody started by hand: nothing is started beside it, and the card names it, with
+the way to its tab (`there`). **Not here** beside it (`session_unlink {session, slug}`) says that it does not work on this
+project, for good and with an Undo (`session_unrefuse {session, slug}`). It moves no card to another band and takes no Close away: many sessions read a finished
 project once at their start. Where something in the project is still open, the question before a close names it, and
 one that came since the page was drawn refuses the click.
 
@@ -4003,7 +4005,7 @@ now. Only a click starts one, and a double click starts one.
 What a Yes does is the same with the button there as without it.
 
 **Close** (`project_close`) closes the task as done, for every project that is no stream, where certainly nobody is
-there, and whose status can be read. Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
+there, and whose status can be read; where it cannot, the page says so (`no_close`). Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
 (`close`): `steps`, the open lines under `## Next Steps` (an untouched line of the template does not count), `items`, the
 inbox items `{id, summary}` that are open, put off or waiting (`null`: the inbox did not answer), `parts`, the ids of
 those neither done nor dropped, `pulls`, the open pull requests, `next`, the note on what comes next, `there`, the
@@ -4057,8 +4059,9 @@ an Undo (`work_unhide`). While it works it stands in `also`.
 
 **What is read.** A transcript is read from where the last look stopped, at most 64 MB of all live sessions per scan,
 the sessions' own transcripts before those of their sub-agents. Until each own one was read once after a start of the
-cockpit, nothing can be started or closed here, and the page says so (`sources.read`); one that nobody may read holds
-nothing up.
+cockpit, nothing can be started or closed here, and the page says so (`sources.reading`). One that nobody may read holds
+nothing up, the page names how many there are (`sources.unread`); `sources.read` is true only when all were read. The
+file of a session whose process number belongs to another program by now is no session.
 Ended ones are looked for only while the page asks, a minute apart at least, beside the answer, and only in the folders
 of this Bridge and its worktrees. With `projects.recognise: false` no transcript is read for this page: `seen` and
 `ended` are empty, `also` names every session at work without a card, and a session seen on a task stands on its card

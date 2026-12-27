@@ -148,10 +148,12 @@ def tasks_in(entry: dict, roots: tuple) -> tuple[set, set]:
 
 class Transcript:
     """What is known of one file: how far it was read, when something happened in it, its title, its first prompts and
-    the tasks it names: {slug: [events that name it, whether it wrote to it, the last event that names it alone]}"""
+    the tasks it names: {slug: [events that name it, whether it wrote to it, the last event that names it alone, the last
+    one that ties it strongly: a write, or a mention from the NAMED_MIN-th on]}"""
 
     def __init__(self) -> None:
         self.broken = False                 # it is not there, or nobody may read it
+        self.locked = False                 # it is there, and nobody may read it
         self.stamp: tuple | None = None     # (mtime, size) it was read to the end at; None: there is more to read
         self.start_over(None)
 
@@ -207,9 +209,9 @@ class Transcript:
                         times.append([when, when])
                     if main:
                         self.take(entry, when, line, roots)
-            self.broken = False
-        except OSError:         # gone or locked: what was read counts, the next scan tries again
-            done, self.broken = False, True
+            self.broken = self.locked = False
+        except OSError as exc:         # gone or locked: what was read counts, the next scan tries again
+            done, self.broken, self.locked = False, True, not isinstance(exc, FileNotFoundError)
         if times:
             self.spans = joined([*self.spans, *times])
         self.stamp = (st.st_mtime_ns, st.st_size) if done else None
@@ -234,11 +236,13 @@ class Transcript:
         if any(k in line for k in MAYBE):
             named, wrote = tasks_in(entry, roots)
             for slug in named:
-                known = self.tasks.setdefault(slug, [0, False, 0])
+                known = self.tasks.setdefault(slug, [0, False, 0, 0])
                 known[0] += 1
                 known[1] = known[1] or slug in wrote
                 if len(named) == 1:
                     known[2] = self.events
+                if slug in wrote or known[0] >= NAMED_MIN:
+                    known[3] = self.events
 
 
 class Recogniser:
@@ -301,14 +305,20 @@ class Recogniser:
         file = next(iter((self.files.get(sid) or {}).values()), None)
         return file is None or (file.stamp is None and not file.broken)
 
+    def locked(self, sid: str) -> bool:
+        """Whether a session's own transcript is there and cannot be read"""
+        file = next(iter((self.files.get(sid) or {}).values()), None)
+        return file is not None and file.locked
+
     def at_task(self, sid: str) -> list[str]:
         """The tasks a session named alone in an event not long ago, the last one first"""
         file = next(iter((self.files.get(sid) or {}).values()), None)
-        found = [(last, slug) for slug, (_, _, last) in list(file.tasks.items()) if last and file.events - last < RECENT] if file else []
+        found = [(last, slug) for slug, (_, _, last, _) in list(file.tasks.items()) if last and file.events - last < RECENT] if file else []
         return [slug for _, slug in sorted(found, reverse=True)]
 
     def strong(self, sid: str) -> list[str]:
-        """The tasks a session works on by its own transcript: it wrote to one or named it often; the last one first"""
+        """The tasks a session works or worked on by its own transcript: it wrote to one or named it often. The one it did
+        so for last comes first, however long ago that is: a long run does not name its task again and again"""
         file = next(iter((self.files.get(sid) or {}).values()), None)
         found = list(file.tasks.items()) if file else []
-        return [slug for slug, (n, wrote, _) in sorted(found, key=lambda t: -t[1][2]) if wrote or n >= NAMED_MIN]
+        return [slug for slug, known in sorted(found, key=lambda t: -t[1][3]) if known[3]]

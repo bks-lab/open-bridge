@@ -72,6 +72,7 @@ export function useSteps(data, c, root) {
   const [went, setWent] = useState({})
   const [skipped, setSkipped] = useState([])    // what "Close all" left out, by key
   const [msg, setMsg] = useState({})
+  const [off, setOff] = useState({})            // sessions said not to work on a project, by its key and theirs, with the undo
   const [open, setOpen] = useState({})          // opened rows and unfolded finished parts, by key
   const now = useRef({})                        // as last drawn, for what goes on after an answer
   now.current = { left, data, msg }
@@ -177,7 +178,7 @@ export function useSteps(data, c, root) {
     setWent(x => { const { [card.key]: g, ...rest } = x; return ok ? { ...rest, [card.key]: { ...g, busy: false } } : rest })
   }
   return {
-    left, sure, told, went, skipped, open, stray, msg,
+    left, sure, told, went, skipped, open, stray, msg, off,
     isNow: key => data.cards.some(x => x.key === key && x.band === 'now'),
     flip(key, e) { if (!stray(e)) setOpen(x => ({ ...x, [key]: !x[key] })) },
     /** Closes a project at once, or asks first where something would stay open */
@@ -254,6 +255,25 @@ export function useSteps(data, c, root) {
       sending.current.delete(`msg/${key}`)
       const lost = !res || ['network', 'timeout'].includes(res.error?.code)
       write(key, res?.ok ? { sending: false, open: false, text: '', said: m.tab.name } : { sending: false, note: lost ? T().delegations.msg.unsure : res.error ? errorText(res.error, T()) : res.note })
+    },
+    /** This session has nothing to do with this project: nothing is held up by it any more, and an undo stays */
+    async notHere(card, x, name, e) {
+      const k = `${card.key}/${x.id}`
+      if (stray(e) || sending.current.has(k)) return
+      sending.current.add(k)
+      want.current = ['data-off', k]
+      setOff(all => ({ ...all, [k]: { name, busy: true, undo: [], why: null } }))
+      const res = await c.projectNotHere(x.sid, card.slug)
+      sending.current.delete(k)
+      setOff(all => ({ ...all, [k]: { name, busy: false, undo: res.undo, why: res.why } }))
+    },
+    async hereAgain(k, e) {
+      if (stray(e) || sending.current.has(k)) return
+      sending.current.add(k)
+      setOff(all => ({ ...all, [k]: { ...all[k], busy: true } }))
+      const ok = await c.projectUndo(off[k].undo)
+      sending.current.delete(k)
+      setOff(all => { const { [k]: g, ...rest } = all; return ok ? rest : { ...rest, [k]: { ...g, busy: false, why: T().delegations.close.notBack } } })
     },
     show(key, e) {
       if (stray(e)) return
@@ -472,18 +492,27 @@ function Card({ card, s, c, h, place }) {
     <${Told} words=${h.told[card.key]} /><${Sure} card=${card} h=${h} />
     <${Inside} card=${card} s=${s} c=${c} h=${h} />
     ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : card.unsplit || !s.projects.data.sources.sessions ? null : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
+    ${card.no_close ? html`<p class="muted small">${d.noClose[card.no_close]}</p>` : null}
     ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
-    <${There} card=${card} s=${s} c=${c} />
+    <${There} card=${card} s=${s} c=${c} h=${h} />
     ${card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
     <${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} />
   </section>`
 }
 
-/** Who is perhaps at it already, so that nothing is started beside them and nothing closed under them */
-function There({ card, s, c }) {
+/** Who is perhaps at it already, so that nothing is started beside them: each with the way to the tab, and "Not here",
+ *  whose undo stands in its place until the page is left */
+function There({ card, s, c, h }) {
   const d = T().delegations
-  if (!card.there.length) return null
-  return html`<p class="muted small dlg-there" role="status">${d.there} ${card.there.map((x, i) => html`<${Keep} key=${x.id}>${i ? ', ' : ''}${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-there-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>` : isolated(foundName(x))}<//>`)}</p>`
+  const mine = !personOf(s)
+  const off = Object.entries(h.off).filter(([k]) => k.startsWith(`${card.key}/`))
+  const here = card.there.filter(x => !h.off[`${card.key}/${x.id}`])
+  if (!here.length && !off.length) return null
+  return html`<div class="dlg-there small" data-spot=${`there/${card.key}`}>${here.length ? html`<p class="muted" role="status">${d.there}</p>` : null}
+    <ul>${here.map(x => html`<li key=${x.id}>${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-there-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>` : html`<span>${isolated(foundName(x))}</span>`}
+        ${x.sid && mine ? html`<${Btn} variant="ghost" u="project-there-not" label=${d.notHere.label(foundName(x))} onClick=${e => h.notHere(card, x, foundName(x), e)}>${d.notHere.button}<//>` : null}</li>`)}
+      ${off.map(([k, g]) => html`<li key=${k}><span class="muted" role="status" tabindex="-1" data-off=${k}>${g.busy ? html`<${Spinner} /> ` : null}${g.why ? isolated(g.why) : isolated(d.notHere.done(g.name))}</span>
+        ${!g.busy && g.undo.length ? html`<${Btn} variant="ghost" u="project-there-undo" onClick=${e => h.hereAgain(k, e)}>${d.undo}<//>` : null}</li>`)}</ul></div>`
 }
 
 const titleId = card => `dlg-${card.key.replace('/', '-')}`
@@ -518,7 +547,8 @@ function Row({ card, s, c, h, place }) {
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
-    ${card.there.length ? html`<div class="dlg-row-told"><${There} card=${card} s=${s} c=${c} /></div>` : null}
+    <${There} card=${card} s=${s} c=${c} h=${h} />
+    ${card.no_close ? html`<p class="muted small dlg-row-told">${d.noClose[card.no_close]}</p>` : null}
     <${Sure} card=${card} h=${h} />
     ${open ? html`<div class="dlg-row-body"><${Inside} card=${card} s=${s} c=${c} h=${h} row /></div>` : null}
     <div class="dlg-row-talk"><${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} quiet=${!open || !!byTab} look=${open} /></div></li>`

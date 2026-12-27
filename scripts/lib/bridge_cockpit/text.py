@@ -236,6 +236,7 @@ EN: dict = {
     "session_linked": "Session {name} now belongs to the task {slug}",
     "a2a_follow_up": "Asking {peer} for the state of the task again; the A2A traffic tab updates when the answer is in",
     "session_unlinked": "The session no longer belongs to a task",
+    "session_this_again": "The session may count as work on {slug} again",
     "session_not_this": "The session no longer counts as work on {slug}",
     # Merge of Work through: the heading of the merged section (task.py replaces {slug}), the notes of a merge
     "merge_heading": "Merged from {slug}", "merged": "{names} merged into {title}",
@@ -738,6 +739,7 @@ DE: dict = {
     "session_linked": "Sitzung {name} gehört jetzt zur Aufgabe {slug}",
     "a2a_follow_up": "Frage {peer} noch einmal nach dem Stand des Tasks; der Tab A2A-Verkehr zeigt die Antwort, sobald sie da ist",
     "session_unlinked": "Die Sitzung gehört zu keiner Aufgabe mehr",
+    "session_this_again": "Die Sitzung kann wieder als Arbeit an {slug} zählen",
     "session_not_this": "Die Sitzung zählt nicht mehr als Arbeit an {slug}",
     # Merge of Work through: the heading of the merged section (task.py replaces {slug}), the notes of a merge
     "merge_heading": "Zusammengeführt aus {slug}", "merged": "{names} in {title} zusammengeführt",

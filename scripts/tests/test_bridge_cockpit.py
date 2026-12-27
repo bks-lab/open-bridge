@@ -279,6 +279,8 @@ class World:
         self.server = make_server(self.root, port=0, runner=self.runner, state_dir=self.state, clock=self.clock,
                                   background=False, key_dir=self.keys)
         self.app = self.server.app
+        # the sessions of a test carry the number of a process that began long after them
+        self.app.sessions.began = lambda pid: None
         # the questions of waiting tabs read their screens on every poll: off here, so the tests that count
         # screen reads and driver calls stay as they are; the tests of the questions switch it on
         self.app.asks_enabled = asks
@@ -3404,6 +3406,9 @@ def test_a_tab_screen_the_driver_cannot_read_says_so(world):
     ("project_close", {"slug": "other-task"}),
     ("work_hide", {"session": "--all"}),
     ("work_unhide", {"session": "../../state"}),
+    ("session_unlink", {"session": "00000000-0000-4000-8000-000000000001", "slug": "--all"}),
+    ("session_unrefuse", {"session": "--all", "slug": "other-task"}),
+    ("session_unrefuse", {"session": "00000000-0000-4000-8000-000000000001"}),
     ("tab_new", {"ws_ref": "workspace:2; ls", "kind": "agent"}),
     ("tab_new", {"ws_ref": "workspace:2", "kind": "agent; rm"}),
     ("tab_new", {"ws_ref": "workspace:2", "kind": "agent", "text": "a\x1bb"}),

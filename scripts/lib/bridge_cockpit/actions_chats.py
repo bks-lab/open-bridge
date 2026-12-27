@@ -229,21 +229,37 @@ class ChatVerbs:
         ctx.note(self.tx["session_linked"].format(name=m.short(name, 40), slug=slug), go={"kind": "item", "key": f"task:{slug}"})
         self.app.broadcast("sessions", self.app.sessions_state())
 
-    def v_session_unlink(self, ctx: Ctx, session: str) -> None:
+    def v_session_unlink(self, ctx: Ctx, session: str, slug: str | None = None) -> None:
         """"Not this task": the session's link goes, and its task, linked or seen (server.session_tasks), is refused
-        for that session for good, so neither its transcript nor its tab takes it for that task again. No undo: a
-        link on the Sessions page links it again."""
+        for that session for good, so neither its transcript nor its tab takes it for that task again. The page Projects
+        ties a session to more tasks than one, each from its transcript (delegations.py ties): `slug` names the one meant.
+        Its undo gives back the link by hand, or takes the refusal back"""
         now = self.app.session_tasks().get(session) or {}
         link = self.app.store.session_links().get(session) or {}
-        if not link and now.get("how") != "seen":
-            raise ActionError(409, "stale_row", "the session is not linked", "session")
-        slug = now.get("task") or link.get("task")
-        self.app.store.unlink_session(session)
+        linked = bool(link) and slug in (None, link.get("task"))
+        if not linked and not (slug is None and now.get("how") == "seen"):
+            slug = self.app.delegations.tied_to(session, slug)
+            if slug is None:
+                raise ActionError(409, "stale_row", "the session is not linked", "session")
+        slug = slug or now.get("task") or link.get("task")
+        if linked:
+            self.app.store.unlink_session(session)
         if isinstance(slug, str) and slug:
             self.app.store.refuse_session(session, slug)
+            back = "session_link" if linked and link.get("how") == "hand" else "session_unrefuse"
+            ctx.extra["undo"] = [{"title": session[:8], "kind": "other", "undo": {"verb": back, "args": {"session": session, "slug": slug}}}]
         ctx.extra["session"] = {"sid": session, "refused": slug}
-        ctx.note(self.tx["session_not_this"].format(slug=slug) if now.get("how") == "seen" else self.tx["session_unlinked"])
+        ctx.note(self.tx["session_unlinked"] if linked else self.tx["session_not_this"].format(slug=slug))
         self.app.broadcast("sessions", self.app.sessions_state())
+        self.app.delegations.update()
+
+    def v_session_unrefuse(self, ctx: Ctx, session: str, slug: str) -> None:
+        if not self.app.store.unrefuse_session(session, slug):
+            raise ActionError(409, "stale_row", "the session was not refused for this task", "session")
+        ctx.note(self.tx["session_this_again"].format(slug=slug))
+        self.app.link_tab_sessions()
+        self.app.broadcast("sessions", self.app.sessions_state())
+        self.app.delegations.update()
 
     def v_session_resume(self, ctx: Ctx, session: str) -> None:
         """Go on in an ended session of a task: a new tab with claude --resume in the folder it ran in."""

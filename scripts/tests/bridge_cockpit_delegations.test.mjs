@@ -526,11 +526,46 @@ test('who is perhaps at it already is named, with the way to the tab', () => {
   const jumps = recorder()
   for (const one of [card({ there }), RESTING('r', { there }), card({ there, unsplit: 'maybe', parts: [], total: 0 })]) {
     const el = page(state({ cards: [one] }), jumps)
-    assert.ok(el.$('.dlg-there').text().includes(`${en.there} by hand, no tab`))
-    assert.equal(el.$('.dlg-there').$$('button').length, 1)
+    assert.ok([en.there, 'by hand', 'no tab'].every(w => el.$('.dlg-there').text().includes(w)))
+    assert.equal(el.$('.dlg-there').$$('[data-u="project-there-tab"]').length, 1)
   }
   assert.ok(page(state({ cards: [card({ there, unsplit: 'maybe', parts: [], total: 0 })] })).text().includes(en.unsplit.maybe))
   assert.equal(page(state()).$('.dlg-there'), null)
+})
+
+test('"Not here" takes a session off a project, says so in its place, and is taken back', async () => {
+  const one = { id: 's1', sid: '00000000-0000-4000-8000-000000000001', name: 'session 1', tab: null }
+  for (const make of [more => card({ key: 'tasks/r', slug: 'r', ...more }), more => RESTING('r', more)]) {
+    const x = living({ cards: [make({ there: [one], start: false, go_on: null })] }, (verb, args, change) => {
+      if (verb === 'session_unlink') { change({ cards: [make({ there: [], start: false, go_on: null })] }); return { ok: true, note: '', undo: [{ undo: { verb: 'session_unrefuse', args } }] } }
+      change({ cards: [make({ there: [one], start: false, go_on: null })] })
+      return { ok: true }
+    })
+    const line = () => x.row('tasks/r').$('.dlg-there')
+    const button = line().button(en.notHere.button)
+    assert.equal(button.getAttribute('aria-label'), 'Not here: session 1')
+    later()
+    button.click()
+    button.click()
+    await settle()
+    await x.live({})
+    assert.deepEqual(x.sent, [['session_unlink', { session: one.sid, slug: 'r' }]])
+    assert.ok(line().text().includes(en.notHere.done('session 1')) && !line().text().includes(en.there))
+    await x.click(line().button(en.undo))
+    await x.live({})
+    assert.deepEqual(x.sent.at(-1), ['session_unrefuse', { session: one.sid, slug: 'r' }])
+    assert.ok(line().text().includes(en.there) && line().button(en.notHere.button))
+  }
+  const no = living({ cards: [RESTING('r', { there: [one] })] }, () => ({ refused: true, error: { code: 'stale_row', message: 'x' } }))
+  await no.click(no.row('tasks/r').button(en.notHere.button))
+  assert.ok(no.row('tasks/r').$('.dlg-there').text().includes(en.notHere.failed))
+})
+
+test('a row without Close says that its status is the reason', () => {
+  for (const one of [FINISHED('a', {}, { close: null, no_close: 'status' }), card({ key: 'tasks/a', close: null, no_close: 'status' })]) {
+    assert.ok(living({ cards: [one] }).row('tasks/a').text().includes(en.noClose.status))
+  }
+  assert.ok(!living({ cards: [FINISHED('a')] }).el.text().includes(en.noClose.status))
 })
 
 test('the start goes to the server and the page is read again', async () => {
@@ -1346,8 +1381,9 @@ test('what ended without a project is one folded line; it can be kept and hidden
 })
 
 test('while sessions are still being read the page says why nothing can be started or closed', () => {
-  const x = read => living({ sources: { sessions: true, read, ended: true, inbox: true, asking: false } }).el.text().includes(en.reading)
-  assert.deepEqual([x(false), x(true)], [true, false])
+  const x = more => living({ sources: { sessions: true, read: false, reading: false, unread: 0, ended: true, inbox: true, asking: false, ...more } }).el.text()
+  assert.ok(x({ reading: true }).includes(en.reading) && !x({ reading: true }).includes(en.unread(1)))
+  assert.ok(x({ unread: 1 }).includes('One session could not be read') && !x({ unread: 1 }).includes(en.reading))
 })
 
 test('ended work that is still being read is said to be, and no more once it was read', () => {

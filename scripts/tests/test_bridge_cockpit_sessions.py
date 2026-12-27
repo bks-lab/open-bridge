@@ -426,6 +426,8 @@ def test_with_the_page_off_or_the_switch_off_no_transcript_is_read(tmp_path, mon
         monkeypatch.setattr(sess, "read_tail", lambda path, n: pytest.fail("a transcript was read"))
         x = home.poll()[SID]
         assert x["task"] is None and x["task_how"] is None
+        # the page Projects reads transcripts under a switch of its own (cockpit.projects.recognise)
+        assert w.act("session_unlink", session=SID)["session"]["refused"] == "demo-task"
         refused(w, "stale_row", "session_unlink", session=SID)
     finally:
         w.close()

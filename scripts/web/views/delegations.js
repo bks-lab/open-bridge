@@ -280,7 +280,7 @@ function Projects({ data, status, error, s, c }) {
   const card = data.cards.find(x => String(s.ui.projectPart ?? '').startsWith(`${x.key}/`))
   const launches = canTab(s, 'launch')
   const part = card?.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)
-  const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions || !data.cards.some(x => x.band === 'now') ? null : d.noSessions, data.sources.read === false ? d.reading : null, data.sources.asking ? d.asking : null].filter(Boolean)
+  const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions || !data.cards.some(x => x.band === 'now') ? null : d.noSessions, data.sources.reading ? d.reading : null, data.sources.unread ? d.unread(data.sources.unread) : null, data.sources.asking ? d.asking : null].filter(Boolean)
   return html`<div class="col col-page dlg" ref=${root}>
     <div class="dlg-top"><div><h2 class="dlg-h" tabindex="-1" data-head="page">${d.tab}</h2>
       <${Headline} data=${data} h=${h} c=${c} /></div>
@@ -400,6 +400,12 @@ export function delegationsActions({ get, set, setUi, save, read, act, undo, pro
     async workHide(sid, id) {
       const res = await act('work_hide', { session: sid }, { own: true })
       return came(res, () => ![...(get().projects?.data?.seen ?? []), ...(get().projects?.data?.ended ?? [])].some(x => x.id === id), T().delegations.found)
+    },
+    /** "Not here": this session does not work on this project (actions_chats.py v_session_unlink). {undo, why} */
+    async projectNotHere(sid, slug) {
+      const res = await act('session_unlink', { session: sid, slug }, { own: true })
+      const got = await came(res, () => false, { moved: null, failed: T().delegations.notHere.failed })
+      return { undo: got.undo ?? [], why: got.ok ? null : got.why }
     },
     /** Takes an answer, a close or a hide back, and is done once the page read it again */
     async projectUndo(list) {

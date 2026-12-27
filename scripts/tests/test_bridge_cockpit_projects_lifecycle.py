@@ -184,6 +184,7 @@ def test_a_resting_project_that_could_go_on_offers_its_coordinator(b):
 # ------------------------------------------------------------ certainly nobody
 
 RESTS = {"idle"}
+BESIDE = ("weak", "earlier", "two tasks")        # a tie that only stands in the way of a start
 SESSIONS = {"busy": {"status": "busy"}, "shell": {"status": "shell"}, "unknown": {"status": "unknown"}, "agents": {"status": "idle", "agents": [agent("x")]}, "idle": {"status": "idle"}}
 PROMPT, DIALOG = {"state": "waiting"}, {"state": "needs-you"}
 
@@ -208,7 +209,13 @@ def someone(b, tie, state):
     b.app.tabs.find = lambda ref: x["tab"]
     if state == "asks":
         b.app.tabs.asks_now = lambda: {"surface:1": {"asks": True}}
-    if tie in ("hand", "control"):
+    elsewhere = ["export"] if tie in ("earlier", "two tasks") else []
+    if elsewhere:                       # it stands on another task by now: by its own work, or by hand
+        put(b, "other", parts=[part("a")], updated=72 * HOUR)
+        b.page.recognised.strong = lambda sid: (["other"] if tie == "earlier" else []) + elsewhere
+        if tie == "two tasks":
+            b.app.store.link_session(x["sid"], "other", "s", "/x", "hand")
+    elif tie in ("hand", "control"):
         b.app.store.link_session(x["sid"], "export", "s", "/x", "hand")
     elif tie != "tab":
         b.app.sessions.seen_state = lambda: {x["sid"]: {"task": "export", "since_ms": 1}}
@@ -217,7 +224,7 @@ def someone(b, tie, state):
 
 
 @pytest.mark.parametrize("state", ["busy", "shell", "unknown", "agents", "dialog", "asks", "idle"])
-@pytest.mark.parametrize("tie", ["hand", "tab", "strong", "weak", "unread", "control", "tab only", "item tab"])
+@pytest.mark.parametrize("tie", ["hand", "tab", "strong", "weak", "unread", "control", "earlier", "two tasks", "tab only", "item tab"])
 def test_only_where_certainly_nobody_is_there_is_started_closed_or_called_over(b, tie, state):
     drives(b, "launch")
     b.app.tabs.poll = lambda *a, **k: None
@@ -229,10 +236,10 @@ def test_only_where_certainly_nobody_is_there_is_started_closed_or_called_over(b
     if tie in ("tab only", "item tab") and state in ("busy", "shell", "unknown", "agents"):
         state = {"busy": "working", "shell": "", "unknown": "odd", "agents": "working"}[state]
     someone(b, tie, state)
-    rests = state in RESTS or tie == "weak"         # who only looked at it takes no finished project back
+    rests = state in RESTS or tie in BESIDE         # who only looked at it takes no finished project back
     assert finished() == (("finished", True) if rests else ("now", False))
     saw = "0" * 16
-    if tie == "weak":
+    if tie in BESIDE:
         assert b.card()["there"] == []
     if not rests:
         assert refused(lambda: b.world.act("project_close", slug="export", saw=saw)).code == "point_moved"
@@ -247,11 +254,11 @@ def test_only_where_certainly_nobody_is_there_is_started_closed_or_called_over(b
     card = b.card()
     # whoever stands in the way is on the card: as its tab, or by name
     assert card["there"] or card["tab"], (tie, state)
-    if tie in ("weak", "control"):
+    if tie in (*BESIDE, "control"):
         assert [(x["name"], x["tab"]["ref"]) for x in card["there"]] == [("session 1", "surface:1")] and card["tab"] is None
-    assert card["tab_asks"] is (state in ("dialog", "asks") and tie not in ("weak", "control"))
+    assert card["tab_asks"] is (state in ("dialog", "asks") and tie not in (*BESIDE, "control"))
     b.items = b.items[1:]
-    assert (b.card()["go_on"] == {"how": "tab"}) is (rests and tie not in ("weak", "control"))
+    assert (b.card()["go_on"] == {"how": "tab"}) is (rests and tie not in (*BESIDE, "control"))
 
 
 def test_a_tab_of_the_control_workspace_gets_no_words_where_the_relay_singles_none_out(b):
@@ -273,7 +280,7 @@ def test_a_session_of_its_own_without_a_tab_is_named(b, status):
     put(b, parts=[part("a")], updated=72 * HOUR)
     b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
     b.sessions(session(1, status=status, tab=False))
-    assert (b.card()["tab"], b.card()["there"]) == (None, [{"id": "s1", "name": "session 1", "tab": None}])
+    assert (b.card()["tab"], b.card()["there"]) == (None, [{"id": "s1", "sid": SID.format(1), "name": "session 1", "tab": None}])
 
 
 def test_a_listener_is_somebody(b):
@@ -332,7 +339,91 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     b.app.store.unrefuse_session(SID.format(1), "export")
     add(path, *[uses("Bash", command="ls")] * rec.RECENT)
     c.scan()
-    assert b.card()["go_on"] == {"how": "start"}                                    # long ago
+    # a mention ends with time, work does not: a long run does not name its task again and again
+    assert b.card()["go_on"] == (None if at_it else {"how": "start"}) and b.card()["at_work"] is at_it
+
+
+def test_a_session_is_at_the_task_it_worked_on_last_and_may_go_back_to_any_other(c):
+    b = c.b
+    drives(b, "launch")
+    for slug in ("one", "two"):
+        put(b, slug, parts=[part("a")], updated=72 * HOUR)
+    note = lambda slug: uses("Bash", command=f"python3 scripts/task.py note {slug} -- x")       # noqa: E731
+    path = c.session(1, [5], status="busy")
+    add(path, *[note("two")] * 20, note("one"))
+    names = lambda slug: ([x["name"] for x in b.card(slug)["there"]], b.card(slug)["at_work"], b.card(slug)["go_on"], [x["name"] for x in b.card(slug)["close"]["there"]] if b.card(slug)["close"] else None)      # noqa: E731
+    beside, at_it = (["work 1"], False, None, ["work 1"]), ([], True, None, None)
+    c.scan()
+    assert (names("one"), names("two")) == (at_it, beside)
+    add(path, uses("Read", file_path="work/tasks/two/STATUS.md"))       # named, and often before: it is at it again
+    c.scan()
+    assert (names("one"), names("two")) == (beside, at_it)
+    b.world.act("session_link", session=SID.format(1), slug="one")
+    assert (names("one"), names("two")) == (at_it, beside)              # a link does not undo what it did
+    for slug in ("one", "two"):
+        assert refused(lambda: b.world.act("coordinator_start", slug=slug)).code == "coordinator_there"
+
+
+@pytest.mark.parametrize("how", ["weak", "strong", "earlier", "hand"])
+def test_not_this_task_frees_the_start_and_is_taken_back(c, how):
+    b, sid = c.b, SID.format(1)
+    drives(b, "launch")
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    put(b, "other", parts=[part("a")], updated=72 * HOUR)
+    path = c.session(1, [5])
+    if how == "hand":
+        b.app.store.link_session(sid, "export", "s", "/x", "hand")
+    else:
+        add(path, uses("Read" if how == "weak" else "Edit", file_path="work/tasks/export/STATUS.md"))
+    if how == "earlier":
+        add(path, uses("Edit", file_path="work/tasks/other/STATUS.md"))
+    c.scan()
+    assert b.card()["go_on"] is None and [x["sid"] for x in b.card()["there"]] == [sid]
+    res = b.world.act("session_unlink", session=sid, slug="export")
+    assert res["session"] == {"sid": sid, "refused": "export"} and b.card()["go_on"] == {"how": "start"} and b.card()["there"] == []
+    assert refused(lambda: b.world.act("session_unlink", session=sid, slug="export")).code == "stale_row"
+    [undo] = res["undo"]
+    assert undo["undo"]["verb"] == ("session_link" if how == "hand" else "session_unrefuse")
+    assert b.world.act(undo["undo"]["verb"], **undo["undo"]["args"])["ok"]
+    assert b.card()["go_on"] is None and [x["sid"] for x in b.card()["there"]] == [sid]
+    if how != "hand":
+        assert refused(lambda: b.world.act("session_unrefuse", session=sid, slug="export")).code == "stale_row"
+
+
+def test_not_this_task_for_one_leaves_the_link_to_another(c):
+    b, sid = c.b, SID.format(1)
+    for slug in ("one", "two"):
+        put(b, slug, parts=[part("a")], updated=72 * HOUR)
+    add(c.session(1, [5]), uses("Edit", file_path="work/tasks/two/STATUS.md"))
+    b.app.store.link_session(sid, "one", "s", "/x", "hand")
+    c.scan()
+    b.world.act("session_unlink", session=sid, slug="two")
+    assert b.app.store.session_links()[sid]["task"] == "one" and b.card("two")["there"] == []
+    assert refused(lambda: b.world.act("session_unlink", session=sid, slug="demo-task")).code == "stale_row"
+
+
+def test_a_file_left_behind_whose_number_is_another_programs_is_no_session(c, monkeypatch):
+    from lib.bridge_cockpit import sessions as sess
+    c.session(1, every(90, 0), status="busy")
+    began = {"ms": None}
+    c.b.app.sessions.began = lambda pid: began["ms"]
+    start = NOW - 300 * MIN
+    for ms, there in ((None, True), (start - 5000, True), (start + 60_000, True), (start + 60_001, False)):
+        began["ms"] = ms
+        assert (c.scan()[0] == ["work 1"]) is there, ms
+    mine = sess.process_began(os.getpid())
+    if sys.platform in ("darwin", "linux"):
+        assert mine is not None and 0 <= time.time() * 1000 - mine < 24 * HOUR
+    for said in (None, (1, ""), (1, "odd")):
+        monkeypatch.setattr(sess, "look", lambda pid: said)
+        assert sess.process_began(1) is None
+
+
+def test_a_missing_status_says_that_it_is_why_there_is_no_close(b):
+    path = put(b, updated=72 * HOUR)
+    assert b.card()["no_close"] is None
+    path.write_text(path.read_text(encoding="utf-8").replace("status: doing\n", ""), encoding="utf-8")
+    assert (b.card()["band"], b.card()["close"], b.card()["no_close"]) == ("finished", None, "status")
 
 
 def test_nothing_starts_or_closes_until_every_live_session_was_read(c, monkeypatch):
@@ -366,7 +457,10 @@ def test_a_session_without_a_transcript_or_with_a_locked_one_holds_nothing_up(c)
     path.chmod(0)
     c.scan()
     path.chmod(0o600)
-    assert c.b.view()["sources"]["read"] is True and c.b.card()["close"]
+    sources = c.b.view()["sources"]
+    assert (sources["read"], sources["reading"], sources["unread"]) == (False, False, 1) and c.b.card()["close"]
+    c.scan()
+    assert (c.b.view()["sources"]["read"], c.b.view()["sources"]["unread"]) == (True, 0)
 
 
 def test_a_transcript_is_through_only_at_its_end(c, monkeypatch):
@@ -756,7 +850,7 @@ def test_a_card_the_control_tab_and_a_task_without_parts(c):
     assert view["also"] == [] and [x["at_work"] for x in view["cards"]] == [True]
     b.page.recognised.files = {}
     b.page.on_sessions()
-    assert set(b.page.recognised.files) == {SID.format(2)}              # neither the control tab's nor a linked one's is read
+    assert set(b.page.recognised.files) == {SID.format(1), SID.format(2)}       # not the control tab's
 
 
 def test_what_is_small_stands_in_also_only_while_it_works(c):

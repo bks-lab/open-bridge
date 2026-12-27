@@ -110,6 +110,11 @@
 .dlg-grid > * { min-width: 0; }
 .dlg .dlg-none { padding: 0 4px; }
 .dlg .dlg-else { padding: 0 4px; }
+.dlg-there { margin: 8px 0; }
+.dlg-row > .dlg-there { padding: 0 20px 0 36px; }
+.dlg-there p, .dlg-there ul { margin: 0; padding: 0; list-style: none; }
+.dlg-there li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; overflow-wrap: anywhere; }
+.dlg-there [data-off]:focus { outline: none; }
 .dlg-else .dlg-link, .dlg-line .dlg-link { display: inline; }
 .dlg .dlg-beyond { margin-top: 8px; padding: 0 4px; max-width: 90ch; }
 /* recognised by itself: the page shows through, a dashed line, no bar and no tiles */
@@ -192,6 +197,7 @@
   .dlg-left { padding-left: 14px; }
   .dlg-row-told { padding: 0 14px 14px; }
   .dlg-row-talk { padding: 0 14px; }
+  .dlg-row > .dlg-there { padding: 0 14px; }
   .dlg ul.dlg-ended { padding-left: 0; }
   .dlg p.dlg-row-told { margin-left: 14px; }
 }

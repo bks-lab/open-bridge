@@ -287,7 +287,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "to_task_undo": {"id": ("inbox_id", True), "slug": ("slug", True)},
     "to_task": {"key": ("key", True), "status": ("reopen_as", False)},
     "session_link": {"session": ("session_id", True), "slug": ("slug", True)},
-    "session_unlink": {"session": ("session_id", True)},
+    "session_unlink": {"session": ("session_id", True), "slug": ("slug", False)},     # slug: another one than it stands on
+    "session_unrefuse": {"session": ("session_id", True), "slug": ("slug", True)},     # the undo of "Not this task"
     "session_resume": {"session": ("session_id", True), "model": ("launch_model", False), "effort": ("launch_effort", False)},
     "launch_settings": {"settings": ("launch_settings", True)},
     "launch_settings_reset": {},
@@ -361,7 +362,7 @@ READ_ONLY_VERBS = frozenset({"snapshot_list", "organize_propose", "workspace_pla
 # only stores with their own locks (store.py, launch.py, ticker.py, guide.py, features.py): they never wait for a write
 # that runs
 LOCAL_VERBS = frozenset({"person_settings", "ask_engine", "pin", "hide", "home_tiles", "ticker_settings", "ticker_settings_reset", "launch_settings",
-                         "launch_settings_reset", "session_link", "work_hide", "work_unhide", "run_seen", "finding_ack", "finding_unack",
+                         "launch_settings_reset", "session_link", "session_unrefuse", "work_hide", "work_unhide", "run_seen", "finding_ack", "finding_unack",
                          "seen_read", "seen_unread", "seen_focus", "guide_read", "guide_settings", "guide_settings_reset",
                          "tour_done", "tour_reset", "explain_note", "flow_themes_run", "flow_theme_move", "flow_theme_new",
                          "flow_theme_rename", "flow_activity_summary", "flow_instruct", "files_ask", "timeline_ask", "tab_keys",
