@@ -7,7 +7,7 @@ its sub-agents, for the lists `seen` and `ended` of the page "Projects" (delegat
 - **Activity** is the time between two events up to GAP_MS apart, over the session's transcript and its sub-agents'
   together, so what overlaps counts once. A file keeps the stretches of its events, never an event.
 - **A session whose task was closed** starts over there: only what came after counts (`since`).
-- **A run of a program** (`headless`) is no person's work: every `entrypoint` of its transcript is HEADLESS. A run that a
+- **A run of a program** (`headless`) is no person's work: every `entrypoint` of its transcript begins with HEADLESS. A run that a
   person went on with, and one that names none, is a person's.
 - **Which task it works on** (`strong`): one it wrote to, or named in NAMED_MIN events. Reading one STATUS.md is no work.
 - **Reading is cheap**: a file is read from where the last scan stopped, at most READ_MAX of all files a scan; the rest
@@ -35,8 +35,9 @@ GOAL_MAX = 600
 GOAL_MIN = 20                   # a shorter prompt ("test", "go on") says nothing about a goal
 PROMPTS_MAX = 10
 NAMED_MIN = 3
-HEADLESS = "sdk-cli"            # `claude -p`; `cli` and `claude-desktop` are a person's
-READ_MAX = 32 * 1024 * 1024
+HEADLESS = "sdk-"                # `claude -p` and the SDKs; `cli` and `claude-desktop` are a person's
+READ_MAX = 64 * 1024 * 1024
+RECENT = 400                    # a task named further back than so many events is no longer what a session is at
 LONG = 64 * 1024                # a longer line is mostly a picture or a file: only its time is looked for (time_in)
 MARK = 256                      # so many bytes at the start and before the place reached tell a file written anew
 # what starts with one of these is a run of the house, not work towards a goal (cockpit.projects.routine)
@@ -150,7 +151,8 @@ class Transcript:
     the tasks it names: {slug: [events that name it, whether it wrote to it, the last event that names it alone]}"""
 
     def __init__(self) -> None:
-        self.stamp: tuple | None = None     # (mtime, size) it was read to the end at
+        self.broken = False                 # it is not there, or nobody may read it
+        self.stamp: tuple | None = None     # (mtime, size) it was read to the end at; None: there is more to read
         self.start_over(None)
 
     def start_over(self, ino: int | None) -> None:
@@ -205,8 +207,9 @@ class Transcript:
                         times.append([when, when])
                     if main:
                         self.take(entry, when, line, roots)
+            self.broken = False
         except OSError:         # gone or locked: what was read counts, the next scan tries again
-            done = False
+            done, self.broken = False, True
         if times:
             self.spans = joined([*self.spans, *times])
         self.stamp = (st.st_mtime_ns, st.st_size) if done else None
@@ -220,13 +223,15 @@ class Transcript:
             if title and (kind == "custom-title" or not self.named_by_hand):
                 self.title, self.named_by_hand = title, kind == "custom-title"
         if isinstance(entry.get("entrypoint"), str):
-            self.headless = entry["entrypoint"] == HEADLESS and self.headless is not False
+            self.headless = entry["entrypoint"].startswith(HEADLESS) and self.headless is not False
         if len(self.prompts) < PROMPTS_MAX:
             prompt = prompt_of(entry)
             if prompt:
                 self.prompts.append((when, prompt))
-        if kind in ("user", "assistant") and any(k in line for k in MAYBE):
-            self.events += 1
+        if kind not in ("user", "assistant"):
+            return
+        self.events += 1
+        if any(k in line for k in MAYBE):
             named, wrote = tasks_in(entry, roots)
             for slug in named:
                 known = self.tasks.setdefault(slug, [0, False, 0])
@@ -253,6 +258,7 @@ class Recogniser:
         base, room, under = base or claude_dir(), READ_MAX if room is None else room, tuple(f"{r.rstrip('/')}/" for r in roots if r)
         with self.lock:
             files = {sid: v for sid, v in self.files.items() if sid in live}
+            order = []
             for x in sessions:
                 main = x.get("path") or transcript_path(base, x["cwd"], x["sid"])
                 try:
@@ -261,11 +267,15 @@ class Recogniser:
                     agents = []
                 known = files.get(x["sid"]) or {}
                 files[x["sid"]] = {str(p): known.get(str(p)) or Transcript() for p in (main, *agents)}
-                for path, file in files[x["sid"]].items():
-                    if room <= 0 or (brief and path != str(main) and long_enough):
-                        break
-                    room -= file.read(Path(path), room, path == str(main), under)
-                    long_enough = path == str(main) and sum(b - a for a, b in file.spans) >= ALONE_MS
+                order.append(list(files[x["sid"]].items()))
+            # the sessions' own transcripts first: they say who is at which task
+            for main, *_ in order:
+                room -= main[1].read(Path(main[0]), room, True, under) if room > 0 else 0
+            for main, *agents in order:
+                if brief and sum(b - a for a, b in main[1].spans) >= ALONE_MS:
+                    continue
+                for path, file in agents:
+                    room -= file.read(Path(path), room) if room > 0 else 0
             self.files, self.once = files, {k for k in self.once if k[0] in live}
 
     def of(self, sid: str, since: float = 0) -> dict | None:
@@ -280,6 +290,22 @@ class Recogniser:
             self.once.add((sid, since))
         return {"agents": agents, "active_ms": active, "goal": goal_of(files[0].prompts, since, self.routine), "big": (sid, since) in self.once, "title": files[0].title,
                 "headless": bool(files[0].headless)}
+
+    def through(self, sid: str) -> bool:
+        """Whether a session's own transcript was read to its end; before that nothing it did not do is known"""
+        file = next(iter((self.files.get(sid) or {}).values()), None)
+        return file is not None and file.stamp is not None
+
+    def pending(self, sid: str) -> bool:
+        """Whether there is more to read of a session's own transcript, so what it is at may not be known yet"""
+        file = next(iter((self.files.get(sid) or {}).values()), None)
+        return file is None or (file.stamp is None and not file.broken)
+
+    def at_task(self, sid: str) -> list[str]:
+        """The tasks a session named alone in an event not long ago, the last one first"""
+        file = next(iter((self.files.get(sid) or {}).values()), None)
+        found = [(last, slug) for slug, (_, _, last) in list(file.tasks.items()) if last and file.events - last < RECENT] if file else []
+        return [slug for _, slug in sorted(found, reverse=True)]
 
     def strong(self, sid: str) -> list[str]:
         """The tasks a session works on by its own transcript: it wrote to one or named it often; the last one first"""

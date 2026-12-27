@@ -9,7 +9,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { T } from '../text.js'
 import { areaKey, canTab, personOf, roundId } from '../logic.js'
-import { Agents, Bands, Beyond, Dots, Headline, Said, State, TWICE_MS, bold, heldWord, isolated, useSteps } from './delegations-bands.js'
+import { Agents, Bands, Beyond, Dots, GoWords, Headline, Said, State, TWICE_MS, bold, goSaw, heldWord, isolated, useSteps } from './delegations-bands.js'
 import { Segmented } from './detail.js'
 import { jumpToTab } from './home.js'
 import { Drawer } from './overlays.js'
@@ -17,20 +17,29 @@ import { Btn, Spinner } from './parts.js'
 
 export { lanes, staysOpen } from './delegations-bands.js'
 
-/** Nobody is there who would hear of an answer: a click starts the coordinator again, never anything else does */
-function Starter({ slug, c }) {
+/** Nobody is there who would hear of an answer: a click starts the coordinator again, never anything else does. Where the
+ *  task says itself what comes next it asks once, with the words that stand there; other words by then ask anew */
+function Starter({ card, c }) {
   const d = T().delegations
   const [busy, setBusy] = useState(false)
-  const starting = useRef(false)                // a second click before the button was drawn busy
-  const start = async () => {
-    if (starting.current) return
-    starting.current = true
+  const [sure, setSure] = useState(null)        // what the open question is about (goSaw)
+  const [why, setWhy] = useState(null)
+  const last = useRef(0)                        // a second click before the button was drawn again
+  const saw = goSaw(card)
+  const start = async ask => {
+    if (busy || Date.now() - last.current < TWICE_MS) return
+    last.current = Date.now()
+    if (ask && card.next_said) { setSure(saw); return }
+    setSure(null)
     setBusy(true)
-    await c.projectCoordinator(slug)
-    starting.current = false
+    setWhy(null)
+    const res = await c.projectCoordinator(card.slug, card.next_said ?? '')
+    setWhy(res?.why ?? null)
     setBusy(false)
   }
-  return html`<p class="dlg-start muted small">${d.noCoordinator} <${Btn} size="sm" busy=${busy} u="project-coordinator" onClick=${start}>${d.startCoordinator}<//></p>`
+  return html`<p class="dlg-start muted small">${d.noCoordinator} <${Btn} size="sm" busy=${busy} u="project-coordinator" onClick=${() => start(true)}>${d.startCoordinator}<//></p>
+    ${why ? html`<p class="dlg-broken" role="status">${why}</p>` : null}${sure === saw ? html`<div class="dlg-sure" role="alert"><${GoWords} card=${card} /><div class="btn-row"><${Btn} variant="primary" u="project-go-sure" onClick=${() => start(false)}>${d.go.start}<//>
+      <${Btn} variant="ghost" u="project-close-not" onClick=${() => setSure(null)}>${d.cancel}<//></div></div>` : null}`
 }
 
 /** One question, answered with the verbs of its inbox item. It is held by its key: whatever comes in meanwhile, it stays
@@ -75,7 +84,7 @@ function Asks({ list, answers, cards, known, c }) {
   const mine = given[q.key]
   const gone = !mine && !live && known
   const heard = mine && !mine.sending ? answers.find(x => x.id === q.id) : null          // what became of the answer
-  const alone = q.mine && cards.find(x => x.key === q.card)?.start
+  const alone = q.mine ? cards.find(x => x.key === q.card && x.start) : null
   const how = field[q.key] ?? null
   const text = typed[`${q.key}/${how}`] ?? ''
   const line = '[data-line]'
@@ -155,7 +164,7 @@ function Asks({ list, answers, cards, known, c }) {
       <${Btn} variant="primary" disabled=${how === 'words' && !text.trim()} u="project-send" onClick=${() => send(how, text)}>${how === 'no' ? d.sendNo : d.send}<//>
       <${Btn} variant="ghost" u="project-cancel" onClick=${() => fold(false)}>${d.cancel}<//>
     </form>` : null}`}
-    ${alone && !gone ? html`<${Starter} slug=${q.task} c=${c} />` : null}
+    ${alone && !gone ? html`<${Starter} key=${alone.key} card=${alone} c=${c} />` : null}
   </section>`
 }
 
@@ -271,7 +280,7 @@ function Projects({ data, status, error, s, c }) {
   const card = data.cards.find(x => String(s.ui.projectPart ?? '').startsWith(`${x.key}/`))
   const launches = canTab(s, 'launch')
   const part = card?.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)
-  const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions || !data.cards.some(x => x.band === 'now') ? null : d.noSessions, data.sources.asking ? d.asking : null].filter(Boolean)
+  const notes = [data.sources.inbox ? null : d.noInbox, data.sources.sessions || !data.cards.some(x => x.band === 'now') ? null : d.noSessions, data.sources.read === false ? d.reading : null, data.sources.asking ? d.asking : null].filter(Boolean)
   return html`<div class="col col-page dlg" ref=${root}>
     <div class="dlg-top"><div><h2 class="dlg-h" tabindex="-1" data-head="page">${d.tab}</h2>
       <${Headline} data=${data} h=${h} c=${c} /></div>
@@ -373,11 +382,13 @@ export function delegationsActions({ get, set, setUi, save, read, act, undo, pro
       return !!res?.project
     },
     projectSeen() { setUi({ projectMade: null }) },
-    /** The coordinator of a task again (actions_work.py v_coordinator_start) */
-    async projectCoordinator(slug) {
-      const res = await act('coordinator_start', { slug })
+    /** The coordinator of a task again (actions_work.py v_coordinator_start); `saw`: its note on what comes next as shown.
+     *  {ok, why}: a refusal, to be said in its place; why a start failed stands on the card */
+    async projectCoordinator(slug, saw) {
+      const res = await act('coordinator_start', { slug, saw }, { own: true })
       await acts.loadDelegations({ fresh: true })
-      return !!res?.ok
+      const code = res?.error?.code
+      return { ok: !!res?.ok, why: code === 'point_moved' ? T().delegations.go.moved : code ? problem(res.error) : null }
     },
     /** Closes a project whose card showed `close.saw` (actions_work.py v_project_close). {ok, undo}, or why it did not
      *  close, and `gone` where it is no longer listed, so somebody else closed it or this click did without an answer */

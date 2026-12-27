@@ -522,9 +522,7 @@ def test_what_the_yes_does_is_worked_out_for_every_question(b):
     b.sessions(session(6, None))
     b.app.infer_on, b.app.sessions.seen_state = (lambda: True), (lambda: {SID.format(6): {"task": "export", "since_ms": 1}})
     b.app.open_slugs = lambda: {"export"}
-    assert yes() == {"do": "start"}                       # seen on it, and it only read there
-    b.page.recognised.strong = lambda sid: ["export"]
-    assert yes() == {"do": "approve", "why": "works"}     # seen working on it
+    assert yes() == {"do": "approve", "why": "works"}     # seen on it, also where it may only have read there
     b.items = [question(action={"argv": ["python3", "scripts/merge.py", "--pr", "7"]})]
     assert {k: yes()[k] for k in ("do", "command")} == {"do": "run", "command": "python3 scripts/merge.py --pr 7"}
     for other in ({"kind": "question"}, {"gate": "only-you"}):

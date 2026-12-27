@@ -2688,7 +2688,7 @@ def test_words_never_reach_a_dialog_whatever_the_page_named(world):
     # Round 2: the Nachricht box and the overlay sent words without seen, expect or name, so the needs-you guard was
     # skipped; the driver types them and presses Enter, which picks the highlighted "1. Yes" of the dialog
     world.runner.calls.clear()
-    refused(world, "not_applicable", "tab_send", tab_ref="surface:7", text="bitte warte")
+    refused(world, "tab_dialog", "tab_send", tab_ref="surface:7", text="bitte warte")
     assert world.runner.of("workplace.send") == []
 
 

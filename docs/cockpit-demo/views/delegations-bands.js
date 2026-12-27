@@ -48,17 +48,18 @@ const rowKeyOf = el => { for (let n = el; n; n = n.parentNode) { const k = n.get
 const within = (el, cls) => { for (let n = el; n; n = n.parentNode) if (` ${n.getAttribute?.('class') ?? ''} `.includes(` ${cls} `)) return true; return false }
 
 /** What would stay open if this project were closed: [{kind, n, names}], as the server lists it (delegations.py close_of,
- *  `_more` counts what it left out). A part goes by what it delivers. An inbox that did not answer is `unknown` */
+ *  `_more` counts what it left out). A part goes by what it delivers. An inbox that did not answer is `unknown`, a list
+ *  of parts that does not hold is `unread`, and `next` is the task's own note on what comes next */
 export function staysOpen(card) {
   const x = card.close
   if (!x) return []
   const what = new Map(card.parts.map(p => [p.id, p.what]))
   const some = (kind, name = y => y) => (x[kind].length ? [{ kind, n: x[kind].length + (x[`${kind}_more`] ?? 0), names: x[kind].map(name).filter(Boolean) }] : [])
-  return [...some('parts', id => what.get(id)), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
+  return [...(x.unread ? [{ kind: 'unread', n: 0, names: [] }] : []), ...some('parts', id => what.get(id)), ...(x.next ? [{ kind: 'next', n: 1, names: [x.next] }] : []), ...some('steps'), ...(x.items === null ? [{ kind: 'unknown', n: 0, names: [] }] : some('items', y => y.summary)), ...some('pulls')]
 }
 
 // what the question before a start is about: it changed when this did
-const goSaw = card => `${card.go_on?.how}/${card.next_said ?? ''}/${card.next?.[0] ?? ''}`
+export const goSaw = card => `${card.go_on?.how}/${card.next_said ?? ''}/${card.next?.[0] ?? ''}`
 
 /** What the person did on this page, kept outside the rows, since a closed project leaves the list: `left` by key (a
  *  project's, or seen/<id>) is what stands in its place until the page is left, `sure` the one question that is open (to
@@ -170,8 +171,9 @@ export function useSteps(data, c, root) {
     sending.current.add(card.key)
     setSure(x => (x?.key === card.key ? null : x))
     setWent(x => ({ ...x, [card.key]: { ...place, busy: true } }))
-    const ok = await c.projectCoordinator(card.slug)
+    const { ok, why } = (await c.projectCoordinator(card.slug, card.next_said ?? '')) ?? {}
     sending.current.delete(card.key)
+    if (!ok) tell(card.key, why)
     setWent(x => { const { [card.key]: g, ...rest } = x; return ok ? { ...rest, [card.key]: { ...g, busy: false } } : rest })
   }
   return {
@@ -423,7 +425,7 @@ function Sure({ card, h }) {
   if (h.sure.kind === 'go') {
     const can = card.go_on?.how === 'start' || card.start
     return html`<div class="dlg-sure" role="alert">${h.sure.changed && can ? html`<p>${d.close.changed}</p>` : null}
-      ${can ? html`${card.next_said ? html`<p>${d.go.said} ${isolated(d.quoted(card.next_said))}</p>` : null}${nextOf(card) ? html`<p>${d.nextPart} ${isolated(d.quoted(nextOf(card).what))}</p>` : null}<p>${d.go.sure}</p>` : html`<p>${d.go.busy}</p>`}
+      ${can ? html`<${GoWords} card=${card} />` : html`<p>${d.go.busy}</p>`}
       <div class="btn-row" data-spot=${`sure/${card.key}`}>${can ? html`<${Btn} variant="primary" u="project-go-sure" onClick=${e => h.goSure(card, e)}>${d.go.start}<//>` : null}
         <${Btn} variant="ghost" u="project-close-not" onClick=${e => h.keep(card.key, e)}>${d.cancel}<//></div></div>`
   }
@@ -438,7 +440,13 @@ function Sure({ card, h }) {
 }
 
 /** The part that could start next */
-const nextOf = card => card.parts.find(p => p.id === card.next?.[0])
+export const nextOf = card => card.parts.find(p => p.id === card.next?.[0])
+
+/** What a start is about: the task's note on what comes next, the part that could start, and the question */
+export function GoWords({ card }) {
+  const d = T().delegations
+  return html`${card.next_said ? html`<p>${d.go.said} ${isolated(d.quoted(card.next_said))}</p>` : null}${nextOf(card) ? html`<p>${d.nextPart} ${isolated(d.quoted(nextOf(card).what))}</p>` : null}<p>${d.go.sure}</p>`
+}
 
 /** What stands where a project or a recognised session was: on its way out, gone with its Undo, or gone elsewhere */
 function Left({ k, g, h }) {
@@ -465,9 +473,17 @@ function Card({ card, s, c, h, place }) {
     <${Inside} card=${card} s=${s} c=${c} h=${h} />
     ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : card.unsplit || !s.projects.data.sources.sessions ? null : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
     ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
+    <${There} card=${card} s=${s} c=${c} />
     ${card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
     <${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} />
   </section>`
+}
+
+/** Who is perhaps at it already, so that nothing is started beside them and nothing closed under them */
+function There({ card, s, c }) {
+  const d = T().delegations
+  if (!card.there.length) return null
+  return html`<p class="muted small dlg-there" role="status">${d.there} ${card.there.map((x, i) => html`<${Keep} key=${x.id}>${i ? ', ' : ''}${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-there-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>` : isolated(foundName(x))}<//>`)}</p>`
 }
 
 const titleId = card => `dlg-${card.key.replace('/', '-')}`
@@ -496,12 +512,13 @@ function Row({ card, s, c, h, place }) {
       : html`<span class="dlg-state is-done"><${Mark} of="done" />${[count, movedWord(quiet, s)].filter(Boolean).join(', ')}</span>`}
       ${card.problem ? html`<${Warn}>${d.unreadable}<//>` : card.unsplit ? html`<span>${d.noParts}</span>` : null}
       ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : null}${next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
-      ${stays.filter(x => x.kind !== 'parts').map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
+      ${stays.filter(x => !['parts', 'next', 'unread'].includes(x.kind)).map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
       ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
+    ${card.there.length ? html`<div class="dlg-row-told"><${There} card=${card} s=${s} c=${c} /></div>` : null}
     <${Sure} card=${card} h=${h} />
     ${open ? html`<div class="dlg-row-body"><${Inside} card=${card} s=${s} c=${c} h=${h} row /></div>` : null}
     <div class="dlg-row-talk"><${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} quiet=${!open || !!byTab} look=${open} /></div></li>`

@@ -98,7 +98,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
               "note": ("text", False), "by": ("by", False), "yes": ("bool", False), "said": ("yes_plan", False),
               "saw": ("command_mark", False)},
     # the coordinator of a task started again (workplace.py launch --mode delegate), only while nobody is there
-    "coordinator_start": {"slug": ("slug", True)},
+    # saw: the note on what comes next (`next:`) the page showed, "" for none; another one by now refuses the start
+    "coordinator_start": {"slug": ("slug", True), "saw": ("next_seen", False)},
     # the form New project: goal and released exactly as typed, `form` its id (one form, one project), `session` the
     # one that runs without a project and becomes this one (then no coordinator starts)
     "project_new": {"form": ("form_id", True), "goal": ("typed", True), "released": ("typed", False), "name": ("title", False),
@@ -254,8 +255,9 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
     "round_poll": {"id": ("round_id", False)},
     "round_read": {"id": ("round_id", True), "to": ("round_key", False)},
     "round_close": {"ids": ("round_ids", True)},
+    # status: the word a task had that is none of restore_as (history.py undo_for)
     # last_updated and drop: an undo that leaves no trace, the task's date as it was and the notes of the step gone
-    "task_reopen": {"slug": ("slug", True), "as": ("restore_as", False), "note": ("text", False), "last_updated": ("day", False),
+    "task_reopen": {"slug": ("slug", True), "as": ("restore_as", False), "status": ("status_word", False), "note": ("text", False), "last_updated": ("day", False),
                     "drop": ("notes", False)},
     "row_action": {"page": ("page_id", True), "section": ("page_id", True), "index": ("index", True),
                    "action": ("row_step", True), "row": ("row_ref", False), "text": ("text", False)},

@@ -421,6 +421,15 @@ def test_reopen_as_review_restores_a_task_closed_while_in_review(repo):
     assert _json.loads(r.stdout)["status"] == "review"
 
 
+def test_the_undo_of_a_close_gives_back_any_status_it_had_but_done(repo):
+    (repo / "work/tasks/alpha/STATUS.md").write_text(BLOCKED, encoding="utf-8")
+    assert run(repo, "close", "alpha").returncode == 0
+    for bad in ("done", "a b", "x: y", ""):
+        assert run(repo, "reopen", "alpha", "--status-was", bad).returncode != 0, bad
+    assert run(repo, "reopen", "alpha", "--status-was", "blocked").returncode == 0
+    assert "status: blocked\n" in (repo / "work/tasks/alpha/STATUS.md").read_text(encoding="utf-8")
+
+
 def test_close_stream_ends_a_stream_and_reopen_brings_it_back_as_a_stream(repo):
     _log_with_today(repo)
     r = run(repo, "close", "river", "--stream", "--declined", "--reason", "customer left", "--json")

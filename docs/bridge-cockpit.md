@@ -3936,12 +3936,14 @@ The server gives every card a `band`:
 
 | `band` | When |
 |---|---|
-| `finished` | at least one part is done and every other one done or dropped, no question about it is open or put off, nothing contradicts itself and nobody is at work. Never a stream, a list that does not hold, a list without parts or one where all were dropped |
-| `now` | a question waits for you, its tab asks you something, somebody is at work or a coordinator is on its way, or it moved in the last 30 minutes |
+| `finished` | at least one part is done and every other one done or dropped, no question about it is open or put off, nothing contradicts itself and it is certain that nobody is there. Never a stream, a list that does not hold, a list without parts or one where all were dropped |
+| `now` | a question waits for you, its tab asks you something, somebody is at work, may be, or is on the way, or it moved in the last 30 minutes |
 | `resting` | all the rest, a stream whose parts are all done too |
 
-An inbox that did not answer, or sessions not read yet, count as unknown: nothing is called finished until both have
-answered. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
+**Certainly nobody** means: every session with any tie to the task rests at its prompt, with no agent, no command and no
+state that could not be read; every live tab of the task or of an inbox item of it, also one of another agent whose
+session nobody knows, stands at its prompt and asks nothing; no coordinator listens or is on its way; and the sessions
+were read. An inbox that did not answer counts as unknown too, nothing is called finished then. When a card last moved (`quiet_since_ms`) is the end of the day in `last_updated`, or the time of the file
 where that is earlier, since a git pull writes that time anew; a session of the task that moved later counts instead.
 
 Within a band the cards with a question or a tab that asks come first, then those with a contradiction, then those at
@@ -3969,14 +3971,18 @@ needs, what comes after it, its pull request, branch and check, and its agents. 
 notice`), upper or lower case. Every other agent stands on the card. A question belongs to a part when its key says so
 (`delegate:<task>:<part>:...`).
 
-**Which session stands on a card.** One linked by hand or by its tab does. One that was only seen on the task does when
+**Which session stands on a card.** One linked by hand or by its tab does. One that was only seen on the task, or whose
+own transcript names it last (within its last 400 events, also with Work through off), does when
 it wrote to it (a verb of `task.py` that changes something, an edit of its files) or named it at least three times. A
-session that read a STATUS.md once stays among the work without a project, with the task as a note. This holds for this
-page only.
+session that read a STATUS.md once stays among the work without a project, with the task as a note. Until its transcript
+was read to the end, or with `projects.recognise: false`, it stands on the card. This holds for this page only. Such a
+session may still be the coordinator somebody started by hand: nothing is started beside it, nothing is closed while it
+does not rest, and the card names it, with the way to its tab (`there`).
 
 #### Steering from a card
 
-- **Message ...** opens a field for the tab the card names (`tab_send`). The page says that it was sent, not what came of
+- **Message ...** opens a field for the tab the card names (`tab_send`), never the control tab. A dialog takes no words,
+  the page then says so. The page says that it was sent, not what came of
   it. When the tab is another one by now, nothing is sent and your words stay in the field.
 - **A tab that asks** (`tab_asks`) shows a dialog, or its last words ask you something; an idle prompt asks nothing. Its
   question and its answers stand on the card. It counts in the number of the tab Projects, unless an open question of
@@ -3989,18 +3995,23 @@ page only.
 
 **Start the coordinator** (`start`, `workplace.py launch --mode delegate`) stands where a coordinator's question is open
 or its answer unheard, where a project is not split yet, and on a resting card with a part that can start, as long as
-nobody listens, works on the task or is on its way (`starting`). Only a click starts one, and a double click starts one.
+nobody listens, has any tie to the task, has a tab of it open or is on its way (`starting`). Where the task holds a note
+on what comes next it asks first, and `coordinator_start {slug, saw}` refuses the start when that note is another one by
+now. Only a click starts one, and a double click starts one.
 What a Yes does is the same with the button there as without it.
 
-**Close** (`project_close`) closes the task as done, for every project that is no stream, has nobody at work and no tab
-that asks. Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
+**Close** (`project_close`) closes the task as done, for every project that is no stream, where certainly nobody is
+there, and whose status can be read. Its button ends in "..." where it asks first. Where something would stay behind, or the inbox did not answer, it asks once in its place and names it
 (`close`): `steps`, the open lines under `## Next Steps` (an untouched line of the template does not count), `items`, the
 inbox items `{id, summary}` that are open, put off or waiting (`null`: the inbox did not answer), `parts`, the ids of
-those neither done nor dropped, and `pulls`, the open pull requests. Steps and items are at most ten, each text at most
+those neither done nor dropped, `pulls`, the open pull requests, `next`, the note on what comes next, and `unread`, a
+list of parts that does not hold. Steps and items are at most ten, each text at most
 200 characters; `steps_more` and `items_more` count the rest. The click carries the mark of all of it, listed or not
 (`saw`). The server looks again: where anything of it changed, or somebody is at work by now, it closes nothing and
 answers `409 point_moved`, also to a second click on the same button, and the row shows the new state. "Closed. Undo"
-stays until you leave the page; Undo brings the task back with the status it had. **Close all** closes the finished ones
+stays until you leave the page; Undo brings the task back with the status it had,
+whatever word that was. A task that shares its name with a stream is refused with that reason, since its undo could not
+put it back. **Close all** closes the finished ones
 one after the other, and leaves out and names those with something open.
 
 #### Work recognised without a project
@@ -4010,7 +4021,7 @@ itself**. A session counts once it
 
 - started at least 2 sub-agents and was active for 20 minutes, or was active for 60 minutes,
 - did not begin with a routine: a slash command of `projects.routine`, or the start text of an inbox tab, and
-- is a person's: a transcript whose every `entrypoint` is `sdk-cli` (`claude -p`) is a run of a program and is listed nowhere
+- is a person's: a transcript whose every `entrypoint` begins with `sdk-` (`claude -p`, the SDKs) is a run of a program and is listed nowhere
   here. One that names no entrypoint counts as a person's.
 
 Active is the time between two events of its transcript up to ten minutes apart; what its sub-agents wrote counts as
@@ -4042,11 +4053,14 @@ stands on a card, cannot be kept.
 **No project** (`work_hide`) takes a session off both lists for good, on this machine, for the newest 300 of them, with
 an Undo (`work_unhide`). While it works it stands in `also`.
 
-**What is read.** A transcript is read from where the last look stopped, at most 32 MB of all live sessions per scan.
+**What is read.** A transcript is read from where the last look stopped, at most 64 MB of all live sessions per scan,
+the sessions' own transcripts before those of their sub-agents. Until each own one was read once after a start of the
+cockpit, nothing can be started or closed here, and the page says so (`sources.read`); one that nobody may read holds
+nothing up.
 Ended ones are looked for only while the page asks, a minute apart at least, beside the answer, and only in the folders
 of this Bridge and its worktrees. With `projects.recognise: false` no transcript is read for this page: `seen` and
-`ended` are empty, `also` names every session at work without a card, and a session only seen on a task stands on no
-card. `flow.infer_sessions` is a switch of its own, for Work through.
+`ended` are empty, `also` names every session at work without a card, and a session seen on a task stands on its card
+without further proof. `flow.infer_sessions` is a switch of its own, for Work through.
 
 #### A new project
 

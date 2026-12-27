@@ -1721,7 +1721,7 @@ const DEMO_SUPPLIERS = [{ id: 'collect', what: 'The lists of three teams, put si
   { id: 'merge', what: 'One list without doubles', state: 'open', needs: ['collect'] }, { id: 'search', what: 'A search over the list', state: 'open', needs: ['merge'] }]
 /** What closing a project would leave open, and its mark, as delegations.py close_of */
 function demoClose(card, { steps = [], items = [] } = {}) {
-  const found = { steps, steps_more: 0, items, items_more: 0, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.id), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr) }
+  const found = { steps, steps_more: 0, items, items_more: 0, parts: card.parts.filter(p => !['done', 'dropped'].includes(p.state)).map(p => p.id), pulls: card.parts.filter(p => p.github === 'open').map(p => p.pr), unread: !!card.problem, next: card.next_said }
   const mark = [...JSON.stringify([card.slug, card.parts.map(p => [p.id, p.state]), found])].reduce((n, ch) => (Math.imul(n, 31) + ch.charCodeAt(0)) >>> 0, 7)
   return { saw: mark.toString(16).padStart(16, '0'), ...found }
 }
@@ -1734,7 +1734,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     const parts = list.map(p => ({ needs: [], held: null, answer: null, again: null, unsure: false, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
-    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, starting: false, unsplit: null, failed: null, tab: null, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
+    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, starting: false, there: [], unsplit: null, failed: null, tab: null, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
       total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
   }
   const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
@@ -1787,7 +1787,7 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     { id: 'd7e13f58', sid: 'd7e13f58-0000-4000-8000-000000000000', name: 'Old photos on the shared drive', ended_ms: now - 2 * DAY, task: null, goal: 'Find the photos on the shared drive that exist twice.' }].filter(x => !hidden.has(x.sid) && !made.some(m => m.session === x.sid))
   const beyond = { tasks: 7, tasks_doing: 2, inbox: 3, closed: 1, bridges: ['team-bridge', 'home-bridge'] }
   const shown = { ended, beyond, cards: cards.filter(x => !gone.has(x.slug)), seen: seen.filter(x => !hidden.has(x.sid)), also }
-  return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, ended: true, inbox: true, asking: false },
+  return { ...shown, running: [...shown.cards, ...shown.seen].reduce((n, x) => n + x.running, 0), sources: { sessions: true, read: true, ended: true, inbox: true, asking: false },
     answers: answered ? [{ id: DEMO_QUESTION.slice(6), card: 'tasks/demo-task', told }] : [],
     questions: answered ? [] : [{ card: 'tasks/demo-task', mine: true, key: DEMO_QUESTION, id: DEMO_QUESTION.slice(6), kind: 'decision', gate: 'your-yes', urgency: 'now', summary: 'Review the demo report',
       detail: 'The report is checked on a phone and a laptop. Recommendation: yes. Without an answer the chapters wait.', task: 'demo-task', title: 'Guide for new team members', part: 'report', back: null, yes: { do: 'approve', why: 'listens' } }] }
@@ -2935,7 +2935,7 @@ export function createMockTransport(opts = {}) {
       if (url.pathname === '/api/chats/archive') return ok({ ok: true, convs: archivedConvs(now()) })
       if (url.pathname === '/api/agents') return ok({ ok: true, ...state.agents })
       if (url.pathname === '/api/delegations') {
-        const none = { cards: [], questions: [], answers: [], seen: [], also: [], ended: [], beyond: { tasks: 0, tasks_doing: 0, inbox: 0, closed: 0, bridges: [] }, running: 0, sources: { sessions: true, ended: true, inbox: true, asking: false } }
+        const none = { cards: [], questions: [], answers: [], seen: [], also: [], ended: [], beyond: { tasks: 0, tasks_doing: 0, inbox: 0, closed: 0, bridges: [] }, running: 0, sources: { sessions: true, read: true, ended: true, inbox: true, asking: false } }
         return ok({ ok: true, ...(opts.empty ? none : demoDelegations(now(), projectAnswer, projectTold, projectsMade, projectsDid)), rev: state.delegations.rev })
       }
       // the Bridges page: the invented directory and rounds, as rounds.py gives them
@@ -3280,7 +3280,7 @@ export function createMockTransport(opts = {}) {
           }
           // a dialog takes its options, never typed words (actions.py v_tab_send)
           if (verb === 'tab_send' && tab.state === 'needs-you' && (args.seen || args.expect || args.name)) {
-            return fail(409, 'not_applicable', 'A dialog takes its options, not text.')
+            return fail(409, 'tab_dialog', 'The tab shows a dialog, which takes one of its answers and no words. Nothing was sent.')
           }
           const said = verb === 'tab_option' ? tab.ask?.options.find(o => o.n === args.n)?.label : verb === 'tab_send' || verb === 'tab_accept' ? args.text : verb
           result.note = `Mock: ${tab.name}: ${said}`

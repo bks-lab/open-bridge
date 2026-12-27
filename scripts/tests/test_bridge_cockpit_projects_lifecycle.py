@@ -29,7 +29,7 @@ from lib.bridge_cockpit.runner import RunResult  # noqa: E402
 from lib.bridge_cockpit.sessions import project_slug  # noqa: E402
 from lib.bridge_cockpit.store import WORK_HIDDEN_MAX, WebStore  # noqa: E402
 from test_bridge_cockpit import NOW, World, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
-from test_bridge_cockpit_delegations import SID, Bridge, at, drives, part, question, session  # noqa: E402
+from test_bridge_cockpit_delegations import SID, Bridge, agent, at, drives, listens, part, question, session  # noqa: E402
 
 HOUR, MIN = 3_600_000, 60_000
 DONE = [part("plan", "done"), part("page", "done")]
@@ -109,7 +109,7 @@ def test_a_silent_inbox_and_sessions_not_read_yet_are_unknown_and_not_none(b):
     assert b.card()["band"] == "resting" and b.card()["close"]["items"] is None
     b.items = []
     b.page.scanned = False
-    assert b.card()["band"] == "resting"
+    assert (b.card()["band"], b.card()["close"]) == ("now", None)       # somebody may be at work
     b.page.scanned = True
     assert b.card()["band"] == "finished"
     put(b, parts=[part("a", "decision")], updated=72 * HOUR)
@@ -181,6 +181,231 @@ def test_a_resting_project_that_could_go_on_offers_its_coordinator(b):
     assert b.card()["start"] is False
 
 
+# ------------------------------------------------------------ certainly nobody
+
+RESTS = {"idle"}
+SESSIONS = {"busy": {"status": "busy"}, "shell": {"status": "shell"}, "unknown": {"status": "unknown"}, "agents": {"status": "idle", "agents": [agent("x")]}, "idle": {"status": "idle"}}
+PROMPT, DIALOG = {"state": "waiting"}, {"state": "needs-you"}
+
+
+def someone(b, tie, state):
+    """Somebody on the task `export` in this way and state: a session of a tie, or a tab no session is known in"""
+    b.app.infer_on, b.app.sessions.seen_state = (lambda: True), dict
+    b.app.tabs.asks_now, b.app.tabs.tab_list = dict, list
+    b.page.recognised.strong, b.page.recognised.through = (lambda sid: []), (lambda sid: tie != "unread")
+    if tie in ("tab only", "item tab"):
+        tab = {"ref": "surface:7", "name": "codex", "workspace": "W", "slug": "export" if tie == "tab only" else None, "item": None if tie == "tab only" else b.items[0]["id"],
+               "state": {"idle": "waiting", "asks": "waiting", "dialog": "needs-you"}.get(state, state)}
+        b.app.tabs.tab_list = lambda: [tab]
+        b.app.tabs.find = lambda ref: tab
+        if state == "asks":
+            b.app.tabs.asks_now = lambda: {"surface:7": {"asks": True}}
+        b.sessions()
+        return
+    x = session(1, "export" if tie == "tab" else None, **SESSIONS.get(state, {"status": "idle"}))
+    x["tab"].update({"dialog": DIALOG, "asks": PROMPT}.get(state, PROMPT))
+    x["tab"]["is_control"] = tie == "control"
+    b.app.tabs.find = lambda ref: x["tab"]
+    if state == "asks":
+        b.app.tabs.asks_now = lambda: {"surface:1": {"asks": True}}
+    if tie in ("hand", "control"):
+        b.app.store.link_session(x["sid"], "export", "s", "/x", "hand")
+    elif tie != "tab":
+        b.app.sessions.seen_state = lambda: {x["sid"]: {"task": "export", "since_ms": 1}}
+        b.page.recognised.strong = lambda sid: ["export"] if tie == "strong" else []
+    b.sessions(x)
+
+
+@pytest.mark.parametrize("state", ["busy", "shell", "unknown", "agents", "dialog", "asks", "idle"])
+@pytest.mark.parametrize("tie", ["hand", "tab", "strong", "weak", "unread", "control", "tab only", "item tab"])
+def test_only_where_certainly_nobody_is_there_is_started_closed_or_called_over(b, tie, state):
+    drives(b, "launch")
+    b.app.tabs.poll = lambda *a, **k: None
+    b.items = [question(kind="fyi")]
+    put(b, updated=72 * HOUR)
+    finished = lambda: (b.card()["band"], bool(b.card()["close"]))      # noqa: E731
+    b.sessions()
+    assert finished() == ("finished", True)
+    if tie in ("tab only", "item tab") and state in ("busy", "shell", "unknown", "agents"):
+        state = {"busy": "working", "shell": "", "unknown": "odd", "agents": "working"}[state]
+    someone(b, tie, state)
+    rests = state in RESTS
+    assert finished() == (("finished", True) if rests else ("now", False))
+    saw = "0" * 16
+    if not rests:
+        assert refused(lambda: b.world.act("project_close", slug="export", saw=saw)).code == "point_moved"
+    put(b, parts=[part("a", "decision"), part("b")], updated=72 * HOUR)
+    card = b.card()
+    assert card["band"] == ("resting" if rests else "now")
+    assert card["start"] is False and card["go_on"] != {"how": "start"}
+    assert refused(lambda: b.world.act("coordinator_start", slug="export")).code == "coordinator_there" and b.world.runner.of("workplace.launch") == []
+    b.items = [question(key="delegate:export:a:merge")] + b.items
+    if tie != "item tab":
+        assert b.view()["questions"][0]["yes"] == {"do": "approve", "why": "works"}
+    card = b.card()
+    # whoever stands in the way is on the card: as its tab, or by name
+    assert card["there"] or card["tab"], (tie, state)
+    if tie in ("weak", "control"):
+        assert [(x["name"], x["tab"]["ref"]) for x in card["there"]] == [("session 1", "surface:1")] and card["tab"] is None
+    assert card["tab_asks"] is (state in ("dialog", "asks") and tie not in ("weak", "control"))
+    b.items = b.items[1:]
+    assert (b.card()["go_on"] == {"how": "tab"}) is (rests and tie not in ("weak", "control"))
+
+
+def test_a_tab_of_the_control_workspace_gets_no_words_where_the_relay_singles_none_out(b):
+    drives(b, "launch")
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    x = session(1, status="idle")
+    x["tab"].update(state="waiting", workspace=b.app.cfg.control)
+    b.app.store.link_session(x["sid"], "export", "s", "/x", "hand")
+    b.app.tabs.control_ref = lambda: None
+    b.sessions(x)
+    assert b.app.cfg.control and (b.card()["tab"], b.card()["go_on"], [y["tab"]["ref"] for y in b.card()["there"]]) == (None, None, ["surface:1"])
+    b.app.store.unlink_session(x["sid"])
+    b.sessions({**x, "tab_slug": "export"})                             # started for the task, wherever its tab stands
+    assert (b.card()["tab"]["ref"], b.card()["go_on"], b.card()["there"]) == ("surface:1", {"how": "tab"}, [])
+
+
+@pytest.mark.parametrize("status", ["unknown", "shell", "idle"])
+def test_a_session_of_its_own_without_a_tab_is_named(b, status):
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")
+    b.sessions(session(1, status=status, tab=False))
+    assert (b.card()["tab"], b.card()["there"]) == (None, [{"id": "s1", "name": "session 1", "tab": None}])
+
+
+def test_a_listener_is_somebody(b):
+    put(b, updated=72 * HOUR)
+    listens(b)
+    assert (b.card()["band"], b.card()["close"]) == ("now", None)
+
+
+def test_the_tab_of_a_card_is_the_one_that_asks(b):
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    tabs = [{"ref": f"surface:{n}", "name": name, "workspace": "W", "slug": "export", "item": None, "state": state} for n, (name, state) in enumerate((("rests", "waiting"), ("works", "working"), ("asks", "needs-you")))]
+    b.app.tabs.tab_list = lambda: tabs
+    b.sessions()
+    assert (b.card()["tab"]["name"], b.card()["tab_asks"], b.card()["at_work"]) == ("asks", True, True)
+    tabs.pop()
+    assert (b.card()["tab"]["name"], b.card()["at_work"], b.card()["go_on"]) == ("works", True, None)
+    tabs.append({**tabs[0], "ref": "surface:9", "name": "control"})
+    b.app.tabs.control_ref = lambda: "surface:9"
+    del tabs[1]
+    assert b.card()["tab"]["name"] == "rests"
+    del tabs[0]
+    assert (b.card()["tab"], b.card()["go_on"]) == (None, None)
+
+
+def test_a_session_that_perhaps_works_leaves_an_unsplit_project_neither_alone_nor_split(b):
+    drives(b, "launch")
+    put(b, parts=[], updated=72 * HOUR)
+    someone(b, "weak", "idle")
+    assert (b.card()["unsplit"], b.card()["start"], [x["name"] for x in b.card()["there"]]) == ("maybe", False, ["session 1"])
+
+
+def test_without_reading_transcripts_a_session_seen_on_a_task_works_on_it(b):
+    put(b, updated=72 * HOUR)
+    someone(b, "weak", "busy")
+    object.__setattr__(b.app.cfg, "projects_recognise", False)
+    assert (b.card()["at_work"], b.card()["band"], b.card()["there"]) == (True, "now", [])
+
+
+@pytest.mark.parametrize("command, at_it", [("python3 scripts/task.py part export a building", True), ("python3 scripts/task.py parts export", False)])
+def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command, at_it):
+    b = c.b
+    drives(b, "launch")
+    put(b, parts=[part("a")], updated=72 * HOUR)
+    path = c.session(1, [5], prompt="Take over the project export and go on", status="busy")
+    c.scan()
+    assert b.card()["go_on"] == {"how": "start"} and b.app.session_tasks() == {}
+    add(path, uses("Bash", command=command))
+    c.scan()
+    card = b.card()
+    assert (card["at_work"], card["band"], card["start"], card["close"]) == (at_it, "now", False, None) and b.app.session_tasks() == {}
+    assert [x["name"] for x in card["there"]] == ([] if at_it else ["work 1"])
+    assert refused(lambda: b.world.act("coordinator_start", slug="export")).code == "coordinator_there"
+    b.app.store.refuse_session(SID.format(1), "export")
+    assert b.card()["go_on"] == {"how": "start"}                                    # "Not this task"
+    b.app.store.unrefuse_session(SID.format(1), "export")
+    add(path, *[uses("Bash", command="ls")] * rec.RECENT)
+    c.scan()
+    assert b.card()["go_on"] == {"how": "start"}                                    # long ago
+
+
+def test_nothing_starts_or_closes_until_every_live_session_was_read(c, monkeypatch):
+    b = c.b
+    drives(b, "launch")
+    put(b, updated=72 * HOUR)
+    put(b, "other", parts=[part("a", "decision")], updated=72 * HOUR)
+    b.items = [question(task="other", key="delegate:other:a:merge")]
+    c.session(1, every(90, 0, 1), subs=[every(90, 0, 1)])
+    c.session(2, every(90, 0, 1))
+    monkeypatch.setattr(rec, "READ_MAX", 9000)
+    c.scan()
+    assert b.view()["sources"]["read"] is False and b.card()["close"] is None and b.card("other")["go_on"] is None
+    assert b.view()["questions"][0]["yes"]["do"] == "approve"
+    poll, b.app.tabs.poll = b.app.tabs.poll, lambda *a, **k: None       # it would read on
+    assert refused(lambda: b.world.act("coordinator_start", slug="other")).code == "coordinator_there"
+    b.app.tabs.poll = poll
+    for _ in range(9):
+        c.scan()
+        if b.view()["sources"]["read"]:
+            break
+    assert b.card()["close"] and b.card("other")["go_on"] == {"how": "start"} and b.view()["questions"][0]["yes"]["do"] == "start"
+    sub = b.page.recognised.files[SID.format(1)][str(c.file(1, "agent-a0"))]
+    assert sub.stamp is None                                            # who is at what is known before the agents were read
+
+
+def test_a_session_without_a_transcript_or_with_a_locked_one_holds_nothing_up(c):
+    put(c.b, updated=72 * HOUR)
+    c.session(1, [5]).unlink()
+    path = c.session(2, [5])
+    path.chmod(0)
+    c.scan()
+    path.chmod(0o600)
+    assert c.b.view()["sources"]["read"] is True and c.b.card()["close"]
+
+
+def test_a_transcript_is_through_only_at_its_end(c, monkeypatch):
+    path = c.session(1, every(90, 0, 1))
+    monkeypatch.setattr(rec, "READ_MAX", 2000)
+    c.scan()
+    assert c.b.page.recognised.through(SID.format(1)) is False and c.b.page.recognised.through(SID.format(9)) is False
+    monkeypatch.setattr(rec, "READ_MAX", 10 ** 7)
+    c.scan()
+    assert c.b.page.recognised.through(SID.format(1)) is True
+    path.unlink()
+    c.scan()
+    assert c.b.page.recognised.through(SID.format(1)) is False
+
+
+def test_a_yes_looks_once_more_before_it_starts_an_agent(b):
+    drives(b, "launch")
+    put(b, parts=[part("a", "decision")], updated=0)
+    b.items = [question(key="delegate:export:a:merge")]
+    b.sessions()
+    assert b.view()["questions"][0]["yes"] == {"do": "start"}
+    started = []
+    b.app.actions.launch = lambda *a, **k: started.append(1) or "started"
+    b.app.actions.entries = lambda keys: [{"row": {"key": keys[0], "title": "x", "inbox_id": b.items[0]["id"], "task": "export", "gate": "your-yes"}, "out": {}, "tab": None}]
+    b.world.runner.handlers["inbox.approve"] = lambda argv: RunResult(True, 0, "", "", 1)
+    b.app.tabs.poll = lambda *a, **k: b.app.store.link_session(SID.format(1), "export", "s", "/x", "hand")      # it came since
+    b.app.sessions.last = [session(1)]
+    assert b.world.act("do_it", keys=[f"inbox:{b.items[0]['id']}"], yes=True, said="start")["yes_did"] == "approve" and started == []
+
+
+def test_a_start_that_did_not_see_the_note_is_refused(b):
+    drives(b, "launch")
+    path = put(b, parts=[part("a")], updated=72 * HOUR)
+    b.sessions()
+    start = lambda saw: b.world.act("coordinator_start", slug="export", saw=saw)       # noqa: E731
+    path.write_text(path.read_text(encoding="utf-8").replace("status:", "next: {what: Not before Friday}\nstatus:", 1), encoding="utf-8")
+    for saw in ("", "Go on"):
+        error = refused(lambda: start(saw))
+        assert error.code == "point_moved" and "started" in error.message and b.world.runner.of("workplace.launch") == []
+    assert start("Not before Friday")["ok"] and len(b.world.runner.of("workplace.launch")) == 1
+
+
 # ------------------------------------------------------------ what closing would leave behind
 
 def test_the_open_steps_are_counted_and_the_untouched_template_line_is_not(b):
@@ -191,7 +416,7 @@ def test_the_open_steps_are_counted_and_the_untouched_template_line_is_not(b):
     close = b.card()["close"]
     assert {k: v for k, v in close.items() if k != "saw"} == {
         "steps": ["Ask Kim", "nested", "last"], "steps_more": 0, "items": [{"id": b.items[n]["id"], "summary": "Merge the export?"} for n in range(3)],
-        "items_more": 0, "parts": ["b"], "pulls": []}
+        "items_more": 0, "parts": ["b"], "pulls": [], "unread": False, "next": None}
 
 
 def test_a_long_list_is_cut_and_its_mark_covers_all_of_it(b):
@@ -235,6 +460,44 @@ def test_a_click_closes_and_its_undo_gives_the_old_status_back(real):
     days = [[x.replace('"', "") for x in text.splitlines() if x.startswith("last_updated")] for text in (before, after)]
     assert "status: review" in after and days[0] == days[1]
     assert b.card()["band"] == "finished"
+
+
+@pytest.mark.parametrize("status", ["doing", "backlog", "review", "blocked", "in_review", "Waiting"])
+def test_the_undo_gives_back_the_very_status(real, status):
+    b = real
+    path = put(b, status=status, updated=72 * HOUR)
+    before = path.read_text(encoding="utf-8").replace('"2', "2").replace('"\n', "\n")
+    [undo] = b.close(b.saw())["undo"]
+    assert b.world.act("task_reopen", **undo["undo"]["args"])["ok"]
+    assert path.read_text(encoding="utf-8").replace('"2', "2").replace('"\n', "\n").split("## Notes")[0].strip() == before.strip()
+
+
+def test_what_cannot_be_read_is_said_or_not_closed(real):
+    b = real
+    path = put(b, parts=[{"id": "a", "what": "x", "state": "over"}], updated=72 * HOUR)
+    assert b.card()["close"]["unread"] is True and b.card()["close"]["parts"] == []
+    text = path.read_text(encoding="utf-8")
+    for status in ("status: doing\nwhat: a: b: c", "", "status: 7"):
+        broken = text.replace("status: doing", status)
+        path.write_text(broken, encoding="utf-8")
+        assert b.card()["close"] is None
+        assert refused(lambda: b.close("0" * 16)).code == "point_moved" and b.closes() == []
+
+
+def test_a_task_that_shares_its_name_with_a_stream_says_why_it_stays(real):
+    b = real
+    put(b, kind="streams", updated=72 * HOUR)
+    saw = next(c for c in b.view()["cards"] if not c["stream"])["close"]["saw"]
+    error = refused(lambda: b.close(saw))
+    assert (error.status, error.code) == (409, "same_name") and "stream has the same name" in error.message and b.closes() == []
+
+
+def test_the_note_of_what_comes_next_is_something_open(real):
+    b = real
+    saw, path = b.saw(), b.root / "work" / "tasks" / "export" / "STATUS.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("status:", "next: {what: Tell Kim}\nstatus:", 1), encoding="utf-8")
+    assert b.card()["close"]["next"] == "Tell Kim" and b.card()["band"] == "finished"
+    assert refused(lambda: b.close(saw)).code == "point_moved"
 
 
 def test_a_double_click_closes_once(real):
@@ -543,7 +806,7 @@ def test_the_goal_is_the_first_prompt_that_says_something(c, prompts, goal):
     assert c.b.view()["seen"][0]["goal"] == goal
 
 
-@pytest.mark.parametrize("entrypoints, person", [(["sdk-cli"], False), (["cli"], True), (["claude-desktop"], True), (["something-new"], True), ([], True), ([7], True),
+@pytest.mark.parametrize("entrypoints, person", [(["sdk-cli"], False), (["sdk-py"], False), (["sdk-ts"], False), (["cli"], True), (["claude-desktop"], True), (["something-new"], True), ([], True), ([7], True),
                                                  (["sdk-cli", "cli"], True), (["cli", "sdk-cli"], True)])
 def test_a_run_of_a_program_is_nobodys_work(c, entrypoints, person):
     rows = [{"type": "system", "entrypoint": x} for x in entrypoints]
@@ -685,7 +948,8 @@ def test_five_sessions_that_only_read_a_status_are_not_on_its_card(c):
             uses("Bash", command="python3 scripts/task.py parts export"))
     seen_on(b, "export", *range(1, 6))
     assert c.scan() == (["work 1"], ["work 2", "work 3", "work 4", "work 5"])
-    assert (b.card()["at_work"], b.card()["band"]) == (False, "finished")
+    assert (b.card()["at_work"], b.card()["band"], b.card()["close"]) == (False, "now", None)       # perhaps one does work here
+    assert [x["name"] for x in b.card()["there"]] == [f"work {n}" for n in range(1, 6)]
     assert b.view()["seen"][0]["task"] == {"slug": "export", "title": "Export for app", "stream": False}
     assert b.app.session_tasks()[SID.format(2)]["task"] == "export"     # the other pages see it as before
 

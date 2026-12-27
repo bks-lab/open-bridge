@@ -26,15 +26,18 @@ from .store import atomic_write_json, read_json
 MAX_ENTRIES = 500
 KINDS = ("task", "inbox", "other")
 UNDO_VERBS = ("task_reopen", "inbox_reopen", "unhide", "to_task_undo", "task_unmerge")
+#: any other status a task may have had: an undo gives back that very word (task.py reopen --status-was)
+STATUS_WORD_RE = re.compile(r"[A-Za-z][A-Za-z_-]{0,39}\Z")
 REOPEN_AS = ("doing", "backlog", "review")     # task.py REOPEN_STATUSES: what a closed task can come back as
 AUDIT_RE = re.compile(r"^(\S+) (settle|task_close|done|drop) (\S+) exits=\S+ ok=true$")
 
 
 def undo_for(kind: str, key: str, ident: str | None, status: str | None = None) -> dict | None:
     """The inverse of closing an item of this kind: the verb and its arguments. A task comes back with the
-    status it had before the close; without one (an older entry, an unreadable STATUS.md) it reopens as doing."""
+    status it had before the close, whatever word that was; without one (an older entry, an unreadable STATUS.md) it reopens as doing."""
     if kind == "task" and ident:
-        return {"verb": "task_reopen", "args": {"slug": ident, **({"as": status} if status in REOPEN_AS else {})}}
+        was = {"as": status} if status in REOPEN_AS else {"status": status} if status and status != "done" and STATUS_WORD_RE.match(status) else {}
+        return {"verb": "task_reopen", "args": {"slug": ident, **was}}
     if kind == "inbox" and ident:
         return {"verb": "inbox_reopen", "args": {"id": ident}}
     if kind == "other":

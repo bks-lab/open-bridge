@@ -208,6 +208,9 @@ class WorkVerbs:
         if not found or any(i.get("gate") == "only-you" for i in found):
             raise self.not_applicable("a yes with `said` goes to inbox items a yes can approve", "keys")
         plans = [self.app.delegations.yes_plan(i) for i in found]
+        if said == "start" and any(p["do"] == "start" for p in plans):
+            self.app.tabs.poll(asks=False)      # whoever came since the last look counts
+            plans = [self.app.delegations.yes_plan(i) for i in found]
         if any(p["do"] == "run" and (said != "run" or p["saw"] != saw) for p in plans):
             raise ActionError(409, "command_moved", self.tx["command_moved"], None)
         did = []
@@ -240,12 +243,15 @@ class WorkVerbs:
         ctx.delta()
         self.app.collector.request("both")
 
-    def v_coordinator_start(self, ctx: Ctx, slug: str) -> None:
-        """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens"""
+    def v_coordinator_start(self, ctx: Ctx, slug: str, saw: str | None = None) -> None:
+        """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens.
+        `saw`: the note on what comes next that the page showed; it may say by now not to go on"""
         self.app.tabs.poll(asks=False)
         task = next((t for t in self.app.delegations.tasks() if t["slug"] == slug), None)
         if task is None:
             raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
+        if saw is not None and saw != (task["next_said"] or ""):
+            raise ActionError(409, "point_moved", self.tx["next_moved"], None)
         if not self.app.delegations.nobody(slug):
             raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
         self.start_coordinator(ctx, slug, task["title"])
@@ -312,6 +318,8 @@ class WorkVerbs:
         """A project closed from its card, as task_close closes a task that is done. What stays behind is worked out again:
         a question, a step or somebody at work since the page showed it refuses the click, and so does a second one"""
         self.app.tabs.poll(asks=False)
+        if all((self.app.root / "work" / kind / slug / "STATUS.md").is_file() for kind in ("tasks", "streams")):
+            raise ActionError(409, "same_name", self.tx["project_twin"], None)     # its undo would find the name taken
         found = self.app.delegations.closing(slug)
         if found is None or found[1]["saw"] != saw:
             raise ActionError(409, "point_moved", self.tx["project_moved"], "saw")
@@ -1334,12 +1342,12 @@ class WorkVerbs:
         self.app.collector.request("both")   # the quick pass brings the row back in seconds, the full one follows
 
     def v_task_reopen(self, ctx: Ctx, slug: str, note: str | None = None, last_updated: str | None = None,
-                      drop: list | None = None, **kw) -> None:
+                      drop: list | None = None, status: str | None = None, **kw) -> None:
         """A closed task back to work/tasks/: doing, backlog when it only should still be done, or review
         when an undo restores a task closed while in review. With `last_updated` (an undo) it leaves no trace: the
-        day as it was, the close's note (`drop`) and its own gone"""
-        status = kw.get("as") or "doing"
-        argv = self.task_cmd("reopen", slug, "--as", status, *(["--note", note] if note else []),
+        day as it was, the close's note (`drop`) and its own gone; `status` is the word it had where `as` knows none"""
+        was, status = status, kw.get("as") or "doing"
+        argv = self.task_cmd("reopen", slug, *(["--status-was", was] if was else ["--as", status]), *(["--note", note] if note else []),
                              *self.trace_argv(last_updated, drop), "--json")
         run = ctx.call("task.reopen", slug, argv, SHORT_TIMEOUT)
         if not run.ok:

@@ -38,6 +38,7 @@ from .. import inbox_listen, parts as pt
 from ..inbox_verbs import by_person
 from . import card as cd, details, model as m
 from . import sessions as ss
+from .history import STATUS_WORD_RE
 from .recognise import Recogniser
 from .text import TABLES
 
@@ -136,7 +137,7 @@ def written_ms(task: dict, now: float) -> float:
 
 def band_of(task: dict, card: dict, held: bool, known: bool, busy: bool, asked: bool, moved_ms: float, now: float) -> str:
     """`finished`, `now` or `resting`. `known`: the inbox and the sessions answered, so nothing is taken for none;
-    `busy`: somebody is at work or on the way; `asked`: a question waits for the person, in the inbox or in a tab"""
+    `busy`: somebody is at work or on the way, or it is not certain that nobody is; `asked`: a question waits for the person, in the inbox or in a tab"""
     states = [p["state"] for p in card["parts"]]
     if (known and not (task["stream"] or card["problem"] or busy or asked or held or card["contradictions"])
             and "done" in states and set(states) <= {"done", "dropped"}):
@@ -146,17 +147,19 @@ def band_of(task: dict, card: dict, held: bool, known: bool, busy: bool, asked: 
 
 def close_of(task: dict, card: dict, items: list[tuple[str, str]] | None, busy: bool) -> dict | None:
     """What closing a project would leave behind, and `saw`, the mark of all of it (also of what is not listed) that a
-    click carries; None where it cannot be closed. `items`: (id, summary) of what still waits in the inbox, None when it
-    did not answer"""
-    if task["stream"] or busy:
+    click carries; None where it cannot be closed: a stream, somebody there (`busy`), or a status nobody could read, which
+    an undo could not give back. `items`: (id, summary) of what still waits in the inbox, None when it did not answer.
+    `unread`: the list of parts does not hold, so what is open in it is not known"""
+    if task["stream"] or busy or not STATUS_WORD_RE.match(task["status"] or ""):
         return None
     pulls = sorted({p["pr"] for p in card["parts"] if p["github"] == "open"})
-    seen = [task["status"], [[p["id"], p["state"]] for p in card["parts"]], task["steps"], items and [i for i, _ in items], pulls]
+    seen = [task["status"], [[p["id"], p["state"]] for p in card["parts"]], task["steps"], items and [i for i, _ in items], pulls, card["problem"], task["next_said"]]
     return {"saw": hashlib.sha256(json.dumps(seen).encode("utf-8")).hexdigest()[:16], 
             "steps": [s[:CLOSE_TEXT_MAX] for s in task["steps"][:CLOSE_LIST_MAX]], "steps_more": max(0, len(task["steps"]) - CLOSE_LIST_MAX),
             "items": None if items is None else [{"id": i, "summary": s[:CLOSE_TEXT_MAX]} for i, s in items[:CLOSE_LIST_MAX]],
             "items_more": max(0, len(items or []) - CLOSE_LIST_MAX),
-            "parts": [p["id"] for p in card["parts"] if p["state"] not in ("done", "dropped")], "pulls": pulls}
+            "parts": [p["id"] for p in card["parts"] if p["state"] not in ("done", "dropped")], "pulls": pulls,
+            "unread": bool(card["problem"]), "next": task["next_said"]}
 
 
 def columns(parts: list[dict]) -> dict[str, int]:
@@ -345,6 +348,7 @@ class Delegations:
         self.before = Recogniser(app.cfg.projects_routine)      # of the sessions that ended
         self.past: dict[str, dict] = {}         # sid -> {moved, cwd} of those
         self.look_ms: float | None = None
+        self.reading = False                    # a live session nothing ties to a task is not read to its end yet
         self.looked_back = not app.cfg.projects_recognise       # whether that was done once
         self.looking = False
         self.built: dict = dict(NOTHING)
@@ -384,8 +388,18 @@ class Delegations:
 
     def ties(self) -> dict:
         """The task of each live session as this page takes it: `session_tasks`, but one only seen on a task belongs to
-        its card when it worked on it (recognise.py strong); else it is `weak`, a note"""
-        return {sid: {**v, "weak": v.get("how") == "seen" and v["task"] not in self.recognised.strong(sid)} for sid, v in self.app.session_tasks().items()}
+        its card when it worked on it (recognise.py strong); else it is `weak`, a note. Weak is only what is known to be: a transcript that
+        is not read, or not to its end yet, leaves the tie as it is. A session nothing ties to a task belongs to the one
+        its transcript names last, by the same measure (`sessions.infer` does so only where Work through is on)"""
+        ties, refused, slugs = self.app.session_tasks(), self.app.store.session_refused(), self.app.open_slugs()
+        for x in self.app.sessions.state() if self.app.cfg.projects_recognise else ():
+            sid = x.get("sid") or ""
+            slug = None if sid in ties else next((s for s in self.recognised.at_task(sid) if s in slugs), None)
+            if slug and slug not in (refused.get(sid) or {}):
+                ties[sid] = {"task": slug, "how": "seen", "since_ms": None}
+        weak = lambda sid, v: (v.get("how") == "seen" and self.app.cfg.projects_recognise and self.recognised.through(sid)      # noqa: E731
+                               and v["task"] not in self.recognised.strong(sid))
+        return {sid: {**v, "weak": weak(sid, v)} for sid, v in ties.items()}
 
     def closed_ms(self, slug: str) -> float | None:
         """When a task that is not open any more was closed: the end of the day it names, never later than its file's time"""
@@ -403,8 +417,10 @@ class Delegations:
         return self.closed[slug]
 
     def asks_in(self, session: dict) -> bool:
-        """Whether a session's tab needs the person: a dialog, or a question it wrote; an idle prompt asks nothing"""
-        tab = session.get("tab") or {}
+        return self.tab_asks(session.get("tab") or {})
+
+    def tab_asks(self, tab: dict) -> bool:
+        """Whether a tab needs the person: a dialog, or a question it wrote; an idle prompt asks nothing"""
         if tab.get("state") == "needs-you":
             return True
         ask = self.app.tabs.asks_now().get(tab.get("ref")) if tab.get("state") == "waiting" else None
@@ -489,18 +505,42 @@ class Delegations:
 
     # ------------------------------------------------------------ what a yes does
 
-    def works(self, slug: str | None, *items: str | None) -> bool:
+    def works(self, slug: str | None, *items: str | None, ties: dict | None = None) -> bool:
         """Whether a session or an open tab works on the task or one of these items, every way the server knows, or is on
-        its way"""
-        return (any(slug and x["task"] == slug and not x["weak"] for x in self.ties().values())
+        its way. A session that only looked at the task counts too: whoever starts an agent has to be certain.
+        `ties`: as a build read them once for all its cards; a click reads them anew"""
+        return (any(slug and x["task"] == slug for x in (self.ties() if ties is None else ties).values())
                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") in items) for t in self.app.tabs.tab_list())
                 or bool({slug, *items} & (self.begun | set(self.app.collector.starting_items()))))
 
-    def nobody(self, slug: str) -> bool:
+    def nobody(self, slug: str, ties: dict | None = None) -> bool:
         """Certainly no coordinator: nobody listens and nobody works on the task or on an item of it"""
         with self.lock:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
-        return not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items))
+        return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items), ties=ties)
+
+    def is_control(self, tab: dict | None, started_for: str | None) -> bool:
+        """Whether a tab steers the others, so no card sends words there: the control tab, and with the relay off, where
+        none is singled out (tabs.py pick_control), every tab of the control workspace that was not started for a task"""
+        name = self.app.cfg.control
+        return bool(tab) and (bool(tab.get("is_control")) or tab.get("ref") == self.app.tabs.control_ref()
+                              or (not started_for and bool(name) and tab.get("workspace") == name))
+
+    def tabs_of(self, slug: str, items: set) -> list[dict]:
+        """The live tabs of a task or of an item of it, with or without a session in them, never the control tab"""
+        return [t for t in self.app.tabs.tab_list() if m.is_live(t) and not self.is_control(t, t.get("slug") or t.get("item")) and (t.get("slug") == slug or t.get("item") in items)]
+
+    def there(self, slug: str, sessions: list[dict], tabs: list[dict], coming: bool) -> dict:
+        """Who is on a task, as far as anybody can tell: {maybe, who}. `maybe`: it is not certain that nobody works or
+        waits there. `sessions`: every one with a tie to it, as (session, weak); a tab counts as resting only at its prompt
+        with nothing asked, a session only when it is surely idle. `who`: those the card itself does not show and that
+        stand in the way, each {id, name, tab}"""
+        rests = lambda x: surely_idle(x) and not self.asks_in(x)       # noqa: E731
+        hears = inbox_listen.listening(self.app.root, slug, COORDINATOR)
+        beside = [x for x, weak in sessions if weak or self.is_control(x.get("tab"), x.get("tab_slug")) or not (x.get("tab") or at_work(x))]
+        shown = len(sessions) > len(beside) or tabs or coming or hears
+        return {"maybe": bool(coming or hears or any(not rests(x) for x, _ in sessions) or any(t.get("state") != "waiting" or self.tab_asks(t) for t in tabs)),
+                "who": [{"id": x["id"], "name": x["name"], "tab": tab_of([x])} for x in beside if not shown or not rests(x)]}
 
     def start_begins(self, slug: str) -> None:
         """A coordinator starts: every page shows the card so before the start is over"""
@@ -517,14 +557,14 @@ class Delegations:
                 self.failed[slug] = failed[:DETAIL_MAX]
 
     def on_it(self, slug: str, sessions: list[dict], works: dict) -> str:
-        """Who is on a project that is not split yet: `nobody`; `unaware`, only sessions a person linked to it by hand,
+        """Who is on a project that is not split yet: `nobody`; `maybe`, only a session that looked at it; `unaware`, only sessions a person linked to it by hand,
         which do not know of it; `splitting`, a coordinator, there or on its way"""
-        if self.nobody(slug):
+        if self.nobody(slug, works):
             return "nobody"
         by_hand = sessions and all((works.get(x.get("sid") or "") or {}).get("how") == "hand" for x in sessions)
         there = (inbox_listen.listening(self.app.root, slug, COORDINATOR) or slug in self.begun | self.app.collector.starting_items()
                  or any(m.is_live(t) and t.get("slug") == slug for t in self.app.tabs.tab_list()))
-        return "unaware" if by_hand and not there else "splitting"
+        return "unaware" if by_hand and not there else "splitting" if sessions or there else "maybe"
 
     def back_of(self, item: dict) -> str | None:
         """Whether the coordinator heard (`told`) or will hear (`waits`) that the answer to its question was taken back"""
@@ -534,7 +574,7 @@ class Delegations:
                   for e in (details.inbox_facts(self.app.root, str(item.get("id"))) or {}).get("events", ())]
         return inbox_listen.taken_back(events, inbox_listen.told(self.app.root, item["task"], COORDINATOR).get(item["id"], ()), COORDINATOR)
 
-    def yes_plan(self, item: dict) -> dict:
+    def yes_plan(self, item: dict, ties: dict | None = None) -> dict:
         """What the yes to this inbox item does right now: {do: run, command, saw}, its own action on the next pass;
         {do: start}, an agent; {do: approve, why}, only the yes, since the one who asked listens and is told (`listens`),
         a session or a tab works on the task already (`works`) or no driver could start one (`no_driver`)"""
@@ -543,7 +583,7 @@ class Delegations:
             return {"do": "run", "command": command, "saw": saw_of(item)}
         if inbox_listen.listening(self.app.root, item.get("task"), item.get("from")):
             return {"do": "approve", "why": "listens"}
-        if self.works(item.get("task"), item.get("id")):
+        if self.works(item.get("task"), item.get("id"), ties=ties) or self.reading or not self.scanned:
             return {"do": "approve", "why": "works"}
         return {"do": "start"} if "launch" in self.app.driver_caps() else {"do": "approve", "why": "no_driver"}
 
@@ -599,7 +639,7 @@ class Delegations:
                     answers.append({"id": i["id"], "card": card["key"], "told": event["event"] in inbox_listen.told(self.app.root, i["task"], COORDINATOR).get(i["id"], ())})
             if q:
                 # a yes only where the question is one, and never for what is the person's alone to do
-                questions.append({**q, "card": card["key"], "mine": i.get("from") == COORDINATOR, "back": self.back_of(i), "yes": self.yes_plan(i) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
+                questions.append({**q, "card": card["key"], "mine": i.get("from") == COORDINATOR, "back": self.back_of(i), "yes": self.yes_plan(i, works) if q["kind"] == "decision" and q["gate"] != "only-you" else None})
                 asks[card["key"]].append(q)
             elif off:
                 held[card["key"]].append((part_of(i), off))
@@ -630,6 +670,7 @@ class Delegations:
         live = {x.get("sid") for x in self.app.sessions.state()}
         self.tied = {**{sid: s for sid, s in self.tied.items() if sid in live}, **{x["sid"]: key.split("/", 1)[1] for key, v in own.items() for x in v}}
         cards = []
+        rest: dict[str, list] = {}              # card -> its tabs at their prompt while certainly nobody works
         waiting: dict[str, list] = {}           # slug -> the inbox items that would stay behind when it closes
         for i in items or []:
             if isinstance(i, dict) and i.get("task") in of_slug and i.get("state") in ("open", "deferred", "waiting"):
@@ -638,19 +679,31 @@ class Delegations:
             coming = self.begun | set(self.app.collector.starting_items())
         for t in tasks:
             key, mine = t["key"], own[t["key"]]
-            if any(at_work(x) for x in mine):
+            tied = [(x, bool(works[x["sid"]]["weak"])) for x in self.app.sessions.state() if (works.get(x.get("sid") or "") or {}).get("task") == t["slug"]]
+            tabs = self.tabs_of(t["slug"], {i.get("id") for i in items or [] if isinstance(i, dict) and i.get("task") == t["slug"]})
+            near = self.there(t["slug"], tied, tabs, t["slug"] in coming)
+            # the tabs none of its sessions is known in: another agent's (Codex), or one whose session belongs elsewhere
+            bare = [x for x in tabs if x["ref"] not in {(y.get("tab") or {}).get("ref") for y in mine}]
+            works_here = any(at_work(x) for x in mine) or any(x.get("state") == "working" for x in bare)
+            if works_here:
                 self.moved[key] = now
             moved = max(t["changed_ms"], self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0 if mine else free_moved)
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
-                                 self.scanned and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
-            one, busy = cards[-1], cards[-1]["at_work"] or t["slug"] in coming
+                                 self.scanned and not near["maybe"] and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
+            one, busy = cards[-1], works_here or t["slug"] in coming
             # an inbox that did not answer may hold the question of a part that waits for the person
-            tab_asks = any(self.asks_in(x) for x in mine)
+            places = [x["tab"] for x in mine if x.get("tab") and not self.is_control(x["tab"], x.get("tab_slug"))] + bare
+            tab_asks = any(self.tab_asks(x) for x in places)
+            # the tab to go to: the one that asks, then one at work, then the first
+            at = {x["tab"]["ref"] for x in mine if x.get("tab") and at_work(x)} | {x["ref"] for x in bare if x.get("state") == "working"}
+            place = min(places, key=lambda x: (not self.tab_asks(x), x["ref"] not in at), default=None)
             asked = bool(one["asks"]) or tab_asks or (items is None and any(p["state"] == "decision" for p in one["parts"]))
             quiet = min(now, max(written_ms(t, now), self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0))
-            one.update({"status": t["status"], "next_said": t["next_said"], "tab_asks": tab_asks, "starting": t["slug"] in coming, "next": t["parts"]["can_start"], "quiet_since_ms": None if busy else int(quiet),
-                        "band": band_of(t, one, bool(held[key]), items is not None and self.scanned, busy, asked, quiet, now),
-                        "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or tab_asks)})
+            maybe = near["maybe"] or not self.scanned
+            one.update({"at_work": works_here, "tab": tab_of([{"tab": place}]) if place else None, "there": near["who"], "status": t["status"], "next_said": t["next_said"], "tab_asks": tab_asks, "starting": t["slug"] in coming, "next": t["parts"]["can_start"], "quiet_since_ms": None if busy else int(quiet),
+                        "band": band_of(t, one, bool(held[key]), items is not None and self.scanned, busy or maybe, asked, quiet, now),
+                        "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or maybe or tab_asks or self.reading)})
+            rest[key] = [x for x in places if x.get("state") == "waiting"] if not (busy or maybe) else []
 
         can = bool(cards) and "launch" in self.app.driver_caps()
         for card in cards:
@@ -659,13 +712,13 @@ class Delegations:
             whole = not card["parts"] and not card["problem"]
             card["unsplit"] = self.on_it(card["slug"], own[card["key"]], works) if whole else None
             idle = card["band"] == "resting" and bool(card["next"])      # it rests, and something in it could go on
-            alone = can and self.nobody(card["slug"])
+            alone = can and self.nobody(card["slug"], works)
             card["start"] = alone and (asks_one or whole or idle)
-            card["go_on"], still = None, [x for x in own[card["key"]] if (x.get("tab") or {}).get("state") == "waiting" and surely_idle(x)]
+            card["go_on"] = None
             if card["band"] != "finished" and alone:
                 card["go_on"] = {"how": "start"}
-            elif card["band"] != "finished" and still and not (card["at_work"] or card["tab_asks"]):
-                card["go_on"], card["tab"] = {"how": "tab"}, tab_of(still)      # the tab a message goes to
+            elif card["band"] != "finished" and rest[card["key"]]:
+                card["go_on"], card["tab"] = {"how": "tab"}, tab_of([{"tab": rest[card["key"]][0]}])      # the tab a message goes to
             with self.lock:
                 card["failed"] = self.failed.get(card["slug"]) if alone else None
 
@@ -799,8 +852,9 @@ class Delegations:
             return
         works, slugs, live = self.app.session_tasks(), {t["slug"] for t in self.tasks()}, self.app.sessions.state()
         linked = {sid for sid, v in works.items() if v.get("how") != "seen" and v["task"] in slugs}
-        self.recognised.read([x for x in live if x.get("sid") and x.get("cwd") and not (x.get("tab") or {}).get("is_control") and x["sid"] not in linked],
-                             {x.get("sid") for x in live}, self.app.sessions.base, self.spellings())
+        mine = [x for x in live if x.get("sid") and x.get("cwd") and not (x.get("tab") or {}).get("is_control") and x["sid"] not in linked]
+        self.recognised.read(mine, {x.get("sid") for x in live}, self.app.sessions.base, self.spellings())
+        self.reading = any(self.recognised.pending(x["sid"]) for x in mine if x["sid"] not in works)
 
     def closing(self, slug: str) -> tuple[str, dict] | None:
         """(title, close_of) of a project as every source has it right now, None where it cannot be closed"""
@@ -869,4 +923,4 @@ class Delegations:
         with self.lock:
             built = {k: v for k, v in self.built.items() if k != "inbox"}
             built["beyond"] = {**built["beyond"], "bridges": bridges}
-            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "ended": self.looked_back, "inbox": self.items is not None or not tasks, "asking": self.asking}}
+            return {**built, "rev": self.rev, "sources": {"sessions": self.scanned, "read": not self.reading, "ended": self.looked_back, "inbox": self.items is not None or not tasks, "asking": self.asking}}
