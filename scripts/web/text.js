@@ -3616,7 +3616,7 @@ const de = {
     stale_tab: 'Dieser Tab ist weg oder hat sich geändert.',
     tab_moved: 'Der Tab ist inzwischen weiter, es wurde nichts gesendet.',
     point_moved: 'Inzwischen anderswo beantwortet, es wurde nichts geschrieben. Die Seite zeigt den Punkt jetzt, wie er ist.',
-    project_made: 'Dieses Formular hat sein Vorhaben schon angelegt. Was du seitdem geändert hast, steht nicht darin.',
+    project_made: 'Dieses Formular hat sein Project schon angelegt. Was du seitdem geändert hast, steht nicht darin.',
     coordinator_there: 'Eine Session oder ein Tab dieser Aufgabe ist schon da oder startet gerade. Es wurde nichts gestartet.',
     command_moved: 'Der Befehl hat sich inzwischen geändert, es wurde nichts freigegeben. Die Seite zeigt ihn jetzt, wie er ist.',
     inbox_silent: 'Der Posteingang hat nicht geantwortet, es wurde nichts geschrieben. Versuch es noch einmal.',
