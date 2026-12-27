@@ -705,19 +705,20 @@ def test_the_cockpit_gets_a_briefing_and_a_log_and_the_chat_briefing_gets_neithe
     assert [p for p in pages if any(s["id"] in bv.COCKPIT_SECTIONS for s in pages[p]["sections"])] == ["cockpit-block", "cockpit-log"]
 
 
-def test_a_page_of_the_profile_wins_over_the_cockpits_own():
+def test_a_page_of_the_profile_wins_over_the_cockpits_own(tmp_path):
+    root = bridge(tmp_path)  # never the checkout: a Bridge with data rooms of its own gets their page too
     own = {"id": "mine", "sections": [{"kind": "command", "id": "tidy", "argv": ["x"]}, {"kind": "activity"}],
            "view": {"pages": [{"id": "tidy", "sections": [{"id": "tidy", "view": "checkoff"}]},
                               {"id": "log", "group": "more", "sections": [{"id": "activity", "view": "log"}]}]}}
-    assert bf.with_cockpit_pages(own, ROOT, {})["_cockpit_pages"] == []
+    assert bf.with_cockpit_pages(own, root, {})["_cockpit_pages"] == []
     # a log that only stands under the day list has no tab: it gets one, with the section the profile has
     own["view"]["pages"][1]["group"] = "day"
-    got = bf.with_cockpit_pages(own, ROOT, {})
+    got = bf.with_cockpit_pages(own, root, {})
     assert [(p["id"], p["sections"][0]["id"]) for p in got["_cockpit_pages"]] == [("cockpit-log", "activity")]
     assert len(got["sections"]) == 2
     # left out for good
     own["view"] = {"page_skip": ["cockpit-block", "cockpit-log"]}
-    assert bf.with_cockpit_pages(own, ROOT, {})["_cockpit_pages"] == []
+    assert bf.with_cockpit_pages(own, root, {})["_cockpit_pages"] == []
 
 
 def room_bridge(tmp_path):

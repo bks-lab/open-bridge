@@ -517,6 +517,18 @@ def test_the_same_findings_in_a_check_already_red_do_not_block(w, tmp_path):
     assert "already red before the merge: check-edges.py" in status, status
 
 
+def test_a_name_found_early_in_a_long_list_is_found():
+    # Under pipefail, `printf | grep -q` answers "not in the list" when grep has its match and leaves before printf
+    # is done. With two lines that was a rare rollback for nothing; with a list longer than a pipe holds it is certain.
+    script = (pathlib.Path(__file__).resolve().parents[1] / "upstream-autoupdate.sh").read_text(encoding="utf-8")
+    [line] = [l for l in script.splitlines() if l.startswith("in_list()")]
+    code = f"set -uo pipefail\n{line}\n" + """
+long=$(printf 'check-edges.py\\n'; seq 40000)
+in_list check-edges.py "$long" && ! in_list check-edges "$long" && ! in_list x ""
+"""
+    assert subprocess.run(["bash", "-c", code]).returncode == 0
+
+
 def test_a_checker_new_with_the_merge_is_reported_not_rolled_back(w, tmp_path):
     # Upstream ships a checker the instance did not have, and it finds
     # something in instance content. Rolling back would repeat every morning

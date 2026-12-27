@@ -50,7 +50,7 @@ out=$(cat "$LOG" 2>/dev/null)
 
 case "$rc" in
   0)
-    if printf '%s' "$out" | grep -q 'nothing closed'; then
+    if grep -q 'nothing closed' <<<"$out"; then   # no pipe: grep -q leaving early fails it under pipefail
       report "- ✓ nothing closed to archive" "" '```' "$out" '```'
       echo "archive-autorun: nothing closed"; exit 0
     fi
