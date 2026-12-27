@@ -33,6 +33,7 @@ LIB = ROOT / "scripts" / "lib" / "bridge-python.sh"
 HOOK = ROOT / "scripts" / "hooks" / "pre-commit"
 ALIAS_MARK = "STORE-ALIAS-RAN"
 REAL = os.path.realpath(sys.executable)
+YAML_PY = ""  # an interpreter that imports yaml whatever HOME is, made by _yaml_python
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX shell entry points")
 
@@ -47,12 +48,25 @@ def _store_alias(d: Path) -> None:
     _script(d / "python3", f'echo "{ALIAS_MARK}" >&2\nexit 9009\n')
 
 
-def _python(d: Path, name: str = "python", target: str = REAL) -> None:
-    _script(d / name, f'exec "{target}" "$@"\n')
+@pytest.fixture(scope="module", autouse=True)
+def _yaml_python(tmp_path_factory):
+    """The entry points run with a HOME of their own, so a PyYAML in the user's site-packages (pip --user) or in
+    the environment the tests run in would be out of reach of REAL. This venv names its folder instead."""
+    global YAML_PY
+    yaml = pytest.importorskip("yaml")
+    venv = tmp_path_factory.mktemp("yaml") / "venv"
+    subprocess.run([REAL, "-m", "venv", "--without-pip", str(venv)], check=True)
+    [site] = venv.glob("lib/python*/site-packages")
+    (site / "yaml.pth").write_text(f"{Path(yaml.__file__).resolve().parents[1]}\n", encoding="utf-8")
+    YAML_PY = str(venv / "bin" / "python")
+
+
+def _python(d: Path, name: str = "python", target: str | None = None) -> None:
+    _script(d / name, f'exec "{target or YAML_PY}" "$@"\n')
 
 
 def _launcher(d: Path) -> None:
-    _script(d / "py", f'[ "$1" = "-3" ] && shift\nexec "{REAL}" "$@"\n')
+    _script(d / "py", f'[ "$1" = "-3" ] && shift\nexec "{YAML_PY}" "$@"\n')
 
 
 def _tools(d: Path, names=("git", "sed", "grep", "date", "tr", "wc", "dirname",

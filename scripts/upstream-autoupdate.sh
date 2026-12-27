@@ -263,7 +263,8 @@ run_checks() {
   done
 }
 
-in_list() { printf '%s\n' "$2" | grep -qxF -- "$1"; }   # $1 a line of the list $2
+# No pipe: grep -q leaves at its first match, and under pipefail a printf still writing would turn that into "no".
+in_list() { grep -qxF -- "$1" <<<"$2"; }   # $1 a line of the list $2
 # The data files that carry a checker's rules, beside the script itself: a merge
 # that changed one changed the rule (the "rules" pile below), not the instance.
 checker_inputs() {
