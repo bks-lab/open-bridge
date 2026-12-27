@@ -4038,7 +4038,9 @@ nothing makes a sound. What stands where is kept in `signal-shown.json` (section
 what the last one left; a write that failed is tried again after a minute, and a clear of a workspace that is gone
 counts as done. While something stands there the tabs are looked at once a minute also without an open page, so a
 tab that moves is seen; a driver that cannot show it costs no such poll, and what an earlier driver left in
-`signal-shown.json` is then forgotten, since this one can never clear it. **Settings, Features, Projects in the
+`signal-shown.json` is then forgotten, since this one can never clear it. That is learned from the driver's caps at
+the first build that has something standing or to show; a caps read that does not answer says nothing, keeps what
+stands and is asked again after a minute. **Settings, Features, Projects in the
 terminal** (`cockpit.projects.signal`) switches it off at once and clears every workspace it wrote to; a clear that
 fails is tried again each minute, and the tabs stay watched until nothing stands there. On again, it writes them
 anew. A served cockpit asks no driver and writes nothing.

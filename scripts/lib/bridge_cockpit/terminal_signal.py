@@ -85,7 +85,8 @@ class TerminalSignal:
         self.failed: dict[str, tuple] = {}                  # ws_ref -> (what was tried, when) of a write that failed
         self.last: tuple | None = None                      # the cards, spaces and inbox of the last build
         self.busy = False
-        self.can: bool | None = None                        # whether the driver names `signal`, None until asked
+        self.can: bool | None = None                        # whether the driver names `signal`, None until it answered
+        self.caps_failed: float | None = None               # when a caps read last gave no answer
 
     def start_thread(self, run: Callable[[], None]) -> None:
         threading.Thread(target=run, name="bridge-cockpit-signal", daemon=True).start()
@@ -140,10 +141,19 @@ class TerminalSignal:
             on = self.settings()["enabled"]
             lang = "de" if str(getattr(self.app.cfg, "language", "en") or "en").startswith("de") else "en"
             self.target = {k: list(v) for k, v in wanted(cards, spaces, known, WORDS[lang]).items()} if on else {}
-            if not self.todo() or self.busy:
+            # what the driver can is learned as soon as something stands or should, before any diff: a driver without
+            # `signal` then costs nothing from the start; a caps read that did not answer is tried again after RETRY_S
+            now = self.app.clock()
+            if self.can is None and self.caps_failed is not None and 0 <= now - self.caps_failed < RETRY_S * 1000:
+                return
+            if not (self.unlearned() or self.todo()) or self.busy:
                 return
             self.busy = True
         self.start_thread(self.work)
+
+    def unlearned(self) -> bool:
+        """Whether the driver has to be asked what it can before anything else; under the lock"""
+        return self.can is None and bool(self.shown or self.target)
 
     def todo(self) -> dict[str, list | None]:
         """ws_ref -> what to write there (None: clear), without a write that failed a moment ago; under the lock"""
@@ -164,19 +174,27 @@ class TerminalSignal:
         try:
             while True:
                 with self.lock:
-                    todo = self.todo()
-                    if not todo:        # under the same lock as busy: a refresh meanwhile starts a worker of its own
+                    todo, learn = self.todo(), self.unlearned()
+                    if not todo and not learn:      # under the same lock as busy: a refresh meanwhile starts its own
                         self.busy, done = False, True
                         return
-                # the driver is asked only when there is something to write, and only one that can show it
-                self.can = "signal" in self.app.driver_caps()
+                # asked when something stands or should and that is not known, or there is something to write
+                caps = self.app.driver_caps_known()
+                if caps is None:            # no answer: unknown, nothing dropped, asked again after RETRY_S
+                    with self.lock:
+                        self.caps_failed, self.busy, done = self.app.clock(), False, True
+                    return
+                self.can, self.caps_failed = "signal" in caps, None
                 if not self.can:
                     # it can never be cleared through this driver: dropped, so nothing is polled for it
                     with self.lock:
                         dropped, self.shown = bool(self.shown), {}
+                        self.busy, done = False, True
                     if dropped:
                         atomic_write_json(self.shown_path, {})
                     return
+                if not todo:
+                    continue
                 colors = design.palette(design.front_matter(design.design_file(self.app.root)))["dark"]
                 for ws, want in sorted(todo.items()):
                     code = self.write(ws, want, colors)

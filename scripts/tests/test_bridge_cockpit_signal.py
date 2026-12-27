@@ -348,3 +348,31 @@ def test_a_driver_that_cannot_show_it_costs_no_poll_and_drops_a_leftover(b):
     b.view()
     assert s.take() == [] and sig.shown == {} and json.loads(sig.shown_path.read_text()) == {}
     assert b.app.tabs.interval() == float("inf")
+
+
+def test_a_failed_caps_read_is_no_answer_and_keeps_what_stands(b):
+    s = Signals(b)
+    sig = b.app.terminal_signal
+    b.world.runner.handlers["workplace.caps"] = lambda argv: RunResult(False, 3, "", "driver hiccup", 1)
+    sig.shown = {"workspace:2": [0.25, "1 of 4", None, None]}
+    write_task(b.root, "export", [part("plan", "done"), part("page")])
+    b.sessions(session(1, "export"))
+    b.view()
+    assert s.take() == [] and sig.can is None and sig.shown == {"workspace:2": [0.25, "1 of 4", None, None]}
+    b.world.runner.handlers["workplace.caps"] = lambda argv: ok({"caps": CAPS})
+    b.app._caps = None
+    b.world.clock.now += ts.RETRY_S * 1000 + 1
+    b.view()
+    assert sorted(s.take()) == [["workspace:1", *setting(0.5, "1 of 2")], ["workspace:2", "--clear"]]
+    assert sig.can is True and sig.shown == {"workspace:1": [0.5, "1 of 2", None, None]}
+
+
+def test_a_driver_without_signal_is_known_at_the_first_build_even_when_nothing_differs(b):
+    Signals(b, caps=["tabs", "sessions", "open", "launch", "send", "rename"])
+    b.app.client_count = b.app.connected_count = lambda: 0
+    sig = b.app.terminal_signal
+    sig.shown = {"workspace:1": [0.5, "1 of 2", None, None]}          # just what the cockpit wants there
+    write_task(b.root, "export", [part("plan", "done"), part("page")])
+    b.sessions(session(1, "export"))
+    b.view()
+    assert sig.can is False and sig.shown == {} and b.app.tabs.interval() == float("inf")
