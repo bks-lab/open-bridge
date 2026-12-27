@@ -21,6 +21,8 @@ contradict each other; the page only draws it. It reads and never writes: an ans
   the page and again for the click (actions_work.py project_close).
 - **Work without a project** (`seen`, `also`, and `ended` of the last days) is recognised from the transcripts
   (recognise.py). `beyond` counts what this page does not show.
+- **The signal in the terminal** (terminal_signal.py) is told every build: the cards and the workspaces of each
+  card's tabs (`spaces`), the control tab never among them.
 - Every page holds `state()` (is there a tab, its count, a number that moves with each change) and reads the rest.
 """
 from __future__ import annotations
@@ -360,6 +362,7 @@ class Delegations:
         self.begun: set[str] = set()            # tasks whose coordinator a click starts right now
         self.failed: dict[str, str] = {}        # slug -> why its coordinator did not start, until one is there
         self.looked = False                     # whether anything was built yet
+        self.spaces: dict[str, list] = {}       # card key -> the workspaces of its tabs, as the last build found them
         self.rev = 0
 
     def start_thread(self, run: Callable[[], None]) -> None:
@@ -624,6 +627,7 @@ class Delegations:
             bare = not (tasks or built["seen"] or built["also"] or built["ended"])
             if bare:
                 built = {**NOTHING, "beyond": built["beyond"], "inbox": built["inbox"]}
+            self.signal(built)
             # the time something moved goes on with every line of a transcript: told by the minute
             said = json.dumps({**built, **{k: [{**x, "quiet_since_ms": (x["quiet_since_ms"] or 0) // 60_000} for x in built[k]] for k in ("cards", "seen")}},
                               sort_keys=True, default=str)
@@ -694,6 +698,7 @@ class Delegations:
         self.tied = {**{sid: s for sid, s in self.tied.items() if sid in live}, **{x["sid"]: key.split("/", 1)[1] for key, v in own.items() for x in v}}
         cards = []
         rest: dict[str, list] = {}              # card -> its tabs at their prompt while certainly nobody works
+        spaces: dict[str, list] = {}            # card -> the workspaces its tabs stand in (terminal_signal.py)
         waiting: dict[str, list] = {}           # slug -> the inbox items that would stay behind when it closes
         for i in items or []:
             if isinstance(i, dict) and i.get("task") in of_slug and i.get("state") in ("open", "deferred", "waiting"):
@@ -721,6 +726,7 @@ class Delegations:
             # the tab to go to: the one that asks, then one at work, then the first
             at = {x["tab"]["ref"] for x in mine if x.get("tab") and at_work(x)} | {x["ref"] for x in bare if x.get("state") == "working"}
             place = min(places, key=lambda x: (not self.tab_asks(x), x["ref"] not in at), default=None)
+            spaces[key] = sorted({x["ws_ref"] for x in places if isinstance(x.get("ws_ref"), str) and x["ws_ref"]})
             asked = bool(one["asks"]) or tab_asks or (items is None and any(p["state"] == "decision" for p in one["parts"]))
             quiet = min(now, max(written_ms(t, now), self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0))
             maybe = near["maybe"] or not self.scanned
@@ -759,9 +765,20 @@ class Delegations:
                   "inbox": None if items is None else sum(isinstance(i, dict) and i.get("state") == "open" and i.get("kind") in WAITS
                                                           and i.get("id") not in {q["id"] for q in questions} for i in items),
                   "closed": None if items is None else sum(self.left_behind(i) for i in items)}
+        self.spaces = spaces
         return {"cards": cards, "questions": questions, "answers": answers, "seen": seen, "also": also,
                 "ended": self.ended(apart, set(of_slug), live, now), "beyond": beyond,
                 "running": sum(c["running"] for c in cards) + sum(x["agents"]["running_count"] for x, _ in apart), "inbox": items is not None}
+
+    def signal(self, built: dict) -> None:
+        """Each project's progress and status on the workspaces of its tabs (terminal_signal.py); never in the way. Not
+        before the sessions were scanned and the inbox was read once: a first guess would only flicker in the terminal"""
+        if not self.scanned or (self.items is None and self.read == 0):
+            return
+        try:
+            self.app.terminal_signal.show(built["cards"], self.spaces, built.get("inbox", True))
+        except Exception as exc:  # noqa: BLE001 - the signal is an extra
+            self.app.log_error(f"delegations: signal: {exc!r}")
 
     def left_behind(self, item: Any) -> bool:
         """Whether an open question of a coordinator belongs to a project that is closed by now"""

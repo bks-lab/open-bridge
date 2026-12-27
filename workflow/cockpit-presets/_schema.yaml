@@ -50,4 +50,5 @@ properties:
       launch_model: {type: boolean}
       ticker: {type: boolean}
       session_guide: {type: boolean}
+      terminal_signal: {type: boolean}
       voice: {type: boolean}

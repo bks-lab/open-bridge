@@ -177,6 +177,7 @@ the same shape `agents/_runtime/approval.py` uses for owner approval:
 | `{"verb": "move_tab", "tab": ref, "workspace": ws_ref, "index": n}` | `{"report": [...]}`: one tab into another workspace, nothing focused; `index` (from 0) is optional (cmux: `move-surface --focus false`; tmux: `move-window -d` into the session, without an index). The last tab of a workspace is never moved (an `ERROR` line instead): the terminal would drop the emptied workspace |
 | `{"verb": "set_color", "workspace": ws_ref, "color": name or null}` | `{"report": [...]}`: a palette colour by its name (see below), `null` takes the colour off (cmux: `workspace-action set-color` with the hex, `clear-color`; tmux has none) |
 | `{"verb": "set_description", "workspace": ws_ref, "text": "..." or null}` | `{"report": [...]}`: one line of description, `null` takes it off (cmux: `workspace-action set-description`, `clear-description`; tmux has none) |
+| `{"verb": "signal", "workspace": ws_ref, "progress": 0.0-1.0 or null, "label": "..." or null, "status": "..." or null, "color": "#RRGGBB"}` | `{"report": [...]}`: a project's progress (with `label` beside it, as `2 of 8`) and one short status (as `waits for you: 1`) on the workspace's row; what the request leaves null is taken off, and all three null clears both. `color` is optional and comes only beside a status, the hex of a token of the cockpit's design; a driver may ignore it. No focus change and never a notification or a sound. The cockpit's page Projects writes it (`workplace.py workspace-signal`, [bridge-cockpit.md](bridge-cockpit.md#the-projects-in-the-terminal)), only when it changed and only to a driver whose caps name `signal` (cmux: `set-progress <0.0-1.0> --label`, `clear-progress`, and `set-status bridge-project <status> --color`, `clear-status bridge-project`, one status key that belongs to the Bridge; a clear cmux refuses counts as done; tmux has no such row and leaves it out) |
 | `{"verb": "new_tab", "workspace": ws_ref, "title": "..." or null, "command": "..." or null}` | `{"report": [...], "ref": "<the new tab>"}`: one new tab in that workspace, nothing focused. No `command` is a plain shell; a `command` is sent the way `launch` sends it (cmux: `new-surface --focus false`, the start marker awaited; tmux: `new-window -d` into the session by its id). The answer carries the ref of a tab that exists, also when its command did not start (an `ERROR` line says so) |
 | `{"verb": "new_workspace", "title": "...", "color": name or null, "cwd": "..." or null, "command": "..." or null}` | `{"report": [...], "ws_ref": "<the workspace>", "ref": "<its first tab>"}`: one new workspace with its first tab, nothing focused; `cwd` defaults to the Bridge folder, a colour is a palette name (cmux: `workspace create`, then `set-color`; tmux: `new-session -d`, which has no colour and refuses one, and refuses a name another session has) |
 | `{"verb": "close_workspace", "workspace": ws_ref}` | `{"report": [...]}`: closes that one workspace and what runs in it, only on an explicit request, and never the last workspace of a window (cmux) or of the server (tmux): an `ERROR` line instead (cmux: `close-workspace`; tmux: `kill-session`) |
@@ -222,6 +223,16 @@ gives it, since opening the plan sets them again:
 python3 scripts/workplace.py move-tab surface:5 workspace:3 [--index 0]
 python3 scripts/workplace.py workspace-color workspace:3 Teal        # or --clear
 python3 scripts/workplace.py workspace-description workspace:3 -- Release work   # or --clear
+```
+
+A fourth puts a project's signal on a workspace's row, by its live ref only and only through a driver whose `caps`
+name `signal` (exit 2 otherwise, before the driver hears of it). A progress is a number from 0 to 1, a label and a
+status are one line of at most 40 characters each, a colour (`#RRGGBB`) goes only with a status; `--clear` takes both
+off. The free texts go glued to their flag:
+
+```bash
+python3 scripts/workplace.py workspace-signal workspace:3 --progress 0.25 --label="2 of 8" --status="waits for you: 1"
+python3 scripts/workplace.py workspace-signal workspace:3 --clear
 ```
 
 A description is one line of at most 120 characters. Colours come from one

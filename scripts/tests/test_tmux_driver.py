@@ -216,7 +216,7 @@ def tm(tmp_path):
 def test_caps_lists_all_eighteen_verbs(tm):
     assert set(tm.call({"verb": "caps"})["caps"]) == set(td.VERBS)
     assert len(td.VERBS) == 18 and {"rename_workspace", "move_tab", "new_tab", "new_workspace", "close_workspace"} <= set(td.VERBS)
-    assert not {"set_color", "set_description"} & set(td.VERBS)      # tmux has no colour or description
+    assert not {"set_color", "set_description", "signal"} & set(td.VERBS)      # tmux has no colour, description or row signal
 
 
 @needs_tmux

@@ -22,6 +22,7 @@ works with a terminal multiplexer, with another one, or with none at all.
     python3 scripts/workplace.py move-tab TAB_REF WS_REF [--index N]   # move one tab into another workspace
     python3 scripts/workplace.py workspace-color WS_REF (COLOR | --clear)   # a palette colour (COLORS)
     python3 scripts/workplace.py workspace-description WS_REF (--clear | -- TEXT)   # one line, 120 characters
+    python3 scripts/workplace.py workspace-signal WS_REF ([--progress F] [--label=T] [--status=T [--color=#RRGGBB]] | --clear)
     python3 scripts/workplace.py new-tab WS_REF [--kind agent|shell] [--title=T] [--text=S] [--json]   # a chat or a shell
     python3 scripts/workplace.py new-workspace --title=T [--kind agent|shell|none] [--color C] [--cwd=DIR] [--json]
     python3 scripts/workplace.py close-workspace WS_REF [--json]   # closes the workspace and what runs in it
@@ -78,6 +79,10 @@ uses for owner approval:
     {"verb": "set_color", "workspace": ws_ref, "color": "<COLORS name>" | null} -> {"report": [...]}
     {"verb": "set_description", "workspace": ws_ref, "text": "..." | null}   -> {"report": [...]}
                                               null clears it
+    {"verb": "signal", "workspace": ws_ref, "progress": 0.0-1.0 | null, "label": "..." | null, "status": "..." | null,
+     "color": "#RRGGBB" (optional, only beside a status)}                   -> {"report": [...]}
+                                              a project's progress and one short status on the workspace's row;
+                                              all three null clears both; never a focus change, never a sound
     {"verb": "new_tab", "workspace": ws_ref, "title": "..." | null, "command": "..." | null}
                                            -> {"report": [...], "ref": "<the new tab>"}
                                               no command: a plain shell; nothing takes the focus
@@ -1301,6 +1306,9 @@ TITLE_MAX = 80
 TITLE_BAD = re.compile(r"[\x00-\x1f\x7f]")
 DESCRIPTION_MAX = 120
 INDEX_MAX = 99
+SIGNAL_LABEL_MAX = 40       # "12 of 30 in 3 projects"
+SIGNAL_STATUS_MAX = 40      # "waits for you: 2"
+HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 
 # the portable workspace colours, in the terminal's order: a driver maps a name to its own colour, and a
 # reported hex back to the name (cmux uses exactly these hex values for its named colours)
@@ -1333,6 +1341,32 @@ def check_description(text: str) -> str:
     if not 1 <= len(out) <= DESCRIPTION_MAX:
         raise ValueError(f"refused: a description has 1 to {DESCRIPTION_MAX} characters")
     return out
+
+
+def check_signal(progress, label, status, color) -> tuple:
+    """(progress, label, status, color) of a workspace signal as given: progress a number from 0 to 1, label and
+    status one line each, a colour #RRGGBB only beside a status. Refused (ValueError), never cut or clamped."""
+    if progress is not None and (isinstance(progress, bool) or not isinstance(progress, (int, float))
+                                 or not 0.0 <= progress <= 1.0):
+        raise ValueError("refused: progress is a number from 0 to 1")
+    out = []
+    for what, text, most in (("label", label, SIGNAL_LABEL_MAX), ("status", status, SIGNAL_STATUS_MAX)):
+        if text is None:
+            out.append(None)
+            continue
+        if not isinstance(text, str) or TITLE_BAD.search(text):
+            raise ValueError(f"refused: control characters in the {what}")
+        text = text.strip()
+        if not 1 <= len(text) <= most:
+            raise ValueError(f"refused: a {what} has 1 to {most} characters")
+        out.append(text)
+    if color is not None:
+        if out[1] is None:
+            raise ValueError("refused: a colour goes only with a status")
+        if not isinstance(color, str) or not HEX_RE.fullmatch(color):
+            raise ValueError("refused: a colour is #RRGGBB")
+        color = color.upper()
+    return (None if progress is None else float(progress), out[0], out[1], color)
 
 
 FIRST_MAX = 2000
@@ -1451,6 +1485,9 @@ class NoneDriver:
 
     def set_description(self, workspace: str, text: str | None) -> list:
         return [f"No driver configured: describe {workspace} yourself."]
+
+    def signal(self, workspace: str, progress, label, status, color=None) -> list:
+        return [f"No driver configured: nothing shows on {workspace}."]
 
     def new_tab(self, workspace: str, title: str | None, command: str | None) -> list:
         return [f"No driver configured: open a tab in {workspace} yourself."]
@@ -1587,6 +1624,14 @@ class CommandDriver:
 
     def set_description(self, workspace: str, text: str | None) -> list:
         return self._report({"verb": "set_description", "workspace": workspace, "text": text})
+
+    def signal(self, workspace: str, progress, label, status, color=None) -> list:
+        """A project's progress and one status on a workspace's row; all three None clears them. `color` goes along
+        only when given, so a driver that knows no colour reads the request it knows"""
+        payload = {"verb": "signal", "workspace": workspace, "progress": progress, "label": label, "status": status}
+        if color is not None:
+            payload["color"] = color
+        return self._report(payload)
 
     def new_tab(self, workspace: str, title: str | None, command: str | None) -> list:
         return self._report({"verb": "new_tab", "workspace": workspace, "title": title, "command": command})
@@ -1953,6 +1998,15 @@ def main(argv=None) -> int:
     wd.add_argument("ws_ref")
     wd.add_argument("--clear", action="store_true", help="take the description off")
     wd.add_argument("text", nargs="*")
+    sg = sub.add_parser("workspace-signal", help="a project's progress and one short status on a workspace's row (its live "
+                                                  "ref only): workspace-signal WS_REF ([--progress F] [--label=T] "
+                                                  "[--status=T [--color=#RRGGBB]] | --clear); the texts go glued to their flag")
+    sg.add_argument("ws_ref")
+    sg.add_argument("--progress", type=float, help="from 0 to 1")
+    sg.add_argument("--label", help="beside the progress, as `2 of 8`")
+    sg.add_argument("--status", help="one short status, as `waits for you: 1`")
+    sg.add_argument("--color", help="the status's colour, #RRGGBB")
+    sg.add_argument("--clear", action="store_true", help="take progress and status off")
     nt = sub.add_parser("new-tab", help="one new tab in a workspace, by its live ref only: new-tab WS_REF "
                                         "[--kind agent|shell] [--title=T] [--text=S]; the free texts go glued to "
                                         "their flag, so a dash at the start is no flag")
@@ -2199,6 +2253,8 @@ def main(argv=None) -> int:
         return layout_cli(args, cfg, driver)
     if args.cmd in MAKE_CAPS:
         return make_cli(args, cfg, driver)
+    if args.cmd == "workspace-signal":
+        return signal_cli(args, driver)
     # a live ref needs no list of the tabs: the terminal of the cockpit types and reads many times a second, and the
     # driver answers for a ref that is gone
     direct = args.cmd in ("keys", "screen") and LIVE_REF_RE.fullmatch(args.tab)
@@ -2351,6 +2407,33 @@ def layout_cli(args, cfg: dict, driver) -> int:
         lines = (driver.set_color(args.ws_ref, color) if args.cmd == "workspace-color"
                  else driver.set_description(args.ws_ref, text))
     print("\n".join(lines))
+    return 1 if getattr(driver, "failed", False) else 0
+
+
+def signal_cli(args, driver) -> int:
+    """`workspace-signal`: a project's progress and status on one workspace, by its live ref only, and only through a
+    driver whose caps name `signal`: one that cannot show it is never asked. Everything is checked before the driver
+    hears of it. A refusal is exit 2 (a ref that is not open among them, so a clear of a workspace that is gone tells
+    its caller that nothing stands there); a driver that failed or refused (an ERROR line) is exit 1."""
+    def refuse(why: str) -> int:
+        print(why, file=sys.stderr)
+        return 2
+    if "signal" not in driver.caps():
+        return refuse(f"refused: driver {driver.name} cannot signal")
+    given = (args.progress, args.label, args.status, args.color)
+    if args.clear == any(v is not None for v in given):
+        return refuse("refused: give a progress, a label or a status, or --clear")
+    try:
+        progress, label, status, color = check_signal(*given)
+    except ValueError as exc:
+        return refuse(str(exc))
+    tabs = driver.tabs_or_none()
+    if tabs is None:
+        print(getattr(driver, "error", "") or f"driver {driver.name} gave no tab list", file=sys.stderr)
+        return 1
+    if args.ws_ref not in workspace_titles(tabs, driver):
+        return refuse(f"no open workspace with the ref {args.ws_ref!r}")
+    print("\n".join(driver.signal(args.ws_ref, progress, label, status, color)))
     return 1 if getattr(driver, "failed", False) else 0
 
 

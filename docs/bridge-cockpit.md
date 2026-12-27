@@ -116,6 +116,7 @@ their defaults:
 | `focus_to_files` | `false` | `true`: when the focus on the start page runs out, its calm card and its last step lead on into the Files view of the work tab rather than to the tasks |
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
 | `projects.routine` | `[briefing, debrief, doc-system, archive, checkup, inbox, calendar]` | the slash commands whose session the page Projects never lists as work without a project, however long it runs, see [Projects](#projects). Your list replaces this one; `[]` means no command is a routine |
+| `projects.signal` | `true` | each project's progress ("2 of 8") and one short status ("waits for you: 1", "stuck: 2") on the row of its workspace in the terminal, through a driver that names `signal` in its caps; `false`: nothing is written there. The settings page switches it on top (Features, Projects in the terminal), see [The projects in the terminal](#the-projects-in-the-terminal) |
 | `projects.recognise` | `true` | the page Projects reads the transcripts of this Bridge's sessions to recognise work without a project; `false`: it reads none and lists only its cards and who is at work, see [Projects](#work-recognised-without-a-project) |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
 | `files_search.budget_per_day` | `20` | how many questions a day may go to the model; `0` none |
@@ -4018,6 +4019,27 @@ whatever word that was. A task that shares its name with a stream is refused wit
 put it back. **Close all** closes the finished ones
 one after the other, and leaves out and names those with something open.
 
+#### The projects in the terminal
+
+The page is where you look; the terminal only gets a signal. On the row of each workspace that holds a tab of a
+project (the control tab never counts) the cockpit writes the project's progress, its parts done of those not dropped
+("2 of 8"), and one short status: "waits for you: 1" (its open decisions and questions, or a tab of it that asks; with
+an inbox that did not answer, its parts in `decision`) or "stuck: 2" (parts that hang on a red CI). Several projects in
+one workspace give one signal: their parts added up ("5 of 12 in 2 projects"), their questions added up, and what waits
+for you wins over what is stuck. A finished card shows nothing. The words follow `cockpit.language`; the colour of the
+status is the design's `warning` for what waits and `danger` for what is stuck, of its dark palette
+(`scripts/lib/bridge_cockpit/terminal_signal.py`).
+
+It is written after a build of the page and only where it changed: a project that ends, or whose tab leaves the
+workspace, has its signal taken off there, and a workspace that no project holds any more is cleared. It goes through
+`workplace.py workspace-signal` ([workplace.md](workplace.md#writing-a-driver), the verb `signal`), and only while the
+driver names `signal` in its caps: a terminal that cannot show it (tmux) is never asked. Nothing takes the focus and
+nothing makes a sound. What stands where is kept in `signal-shown.json` (section 6), so a cockpit started again clears
+what the last one left; a write that failed is tried again after a minute, and a clear of a workspace that is gone
+counts as done. **Settings, Features, Projects in the terminal** (`cockpit.projects.signal`) switches it off at once
+and clears every workspace it wrote to; on again, it writes them anew. A served cockpit asks no driver and writes
+nothing.
+
 #### Work recognised without a project
 
 `seen` lists the live sessions of this Bridge that are at something bigger and have no card, marked **Recognised by
@@ -4313,6 +4335,7 @@ Those carry an AI mark: small calls of about a cent each, within the daily budge
 | `files_scope` | files | `files_scope`: `active` or `all` |
 | `files_search` | files | `files_search.enabled`; the row shows the words of `files_search.block`, or says that there are none and every record may then reach the model |
 | `launch_model`, `ticker`, `session_guide` | helpers | the switch `enabled` of Model choice, News ticker and the decision guide, each with a link to its own area |
+| `terminal_signal` | helpers | Projects in the terminal: `cockpit.projects.signal`, each project's progress and status on its workspace in the terminal ([The projects in the terminal](#the-projects-in-the-terminal)); on unless switched off, so Basic puts it on; off clears what stands there at once. It has no area of its own |
 | `voice` | page | `voice` |
 
 The page never writes `bridge-config.yaml`. A change of a config feature is kept in
@@ -4325,7 +4348,7 @@ was edited since, counts as no override and changes nothing. Only the ids of the
 block that is no feature (`enabled`, `port`, `served`, `relay`) or a value a feature does not take
 is ignored and named among the warnings of `status` and the settings page; a file that is missing
 or no JSON changes nothing. The three helpers keep their switch in their own files, as before
-(`launch.json`, `ticker.json`, `guide.json`), never in `features.json`. A feature that differs from
+(`launch.json`, `ticker.json`, `guide.json`, and `signal.json` for Projects in the terminal), never in `features.json`. A feature that differs from
 the config shows a **set here** mark whose tooltip says what the config has, and a banner in the
 info tone counts them ("2 switches set here, bridge-config.yaml stays as it is"): a switch set here
 is the point of the area, not a fault. Its quiet button **Back to bridge-config.yaml** asks in the
@@ -5077,6 +5100,8 @@ share or clean up.
 | `workspaces.json` | the two switches of the settings page (`{"enabled": bool, "off": [names], "inactive": [names]}`) | no |
 | `views.json` | the pages and sections switched off on this machine (Settings, On this machine): `{"pages_off": [ids], "sections_off": [ids]}`; an id the profile no longer has is kept and changes nothing | no |
 | `guide.json` | the settings page's switches of `cockpit.session_guide` (only those that differ from the config) | no |
+| `signal.json` | the settings page's switch of `cockpit.projects.signal`, `{"enabled": bool}`, only where it differs from the config | no |
+| `signal-shown.json` | what the cockpit wrote onto which workspace of the terminal (`{ws_ref: [progress, label, status, tone]}`), so a restarted cockpit clears what the last one left ([The projects in the terminal](#the-projects-in-the-terminal)) | yes: the counts of a project's parts, no title |
 | `features.json` | the Features area's switches on top of the `cockpit:` block, `{feature: value}`, only those that differ from the config ([Features and presets](#features-and-presets)) | no |
 | `ticker-cache.json` | the news ticker's last feed items, each feed's state and the last editor result, shown at once on the next start | no: news items only |
 | `quick.json` | the chats, the last 30, with every question and answer (readable by you only) | yes: the chats |

@@ -81,6 +81,7 @@ from .review import Review
 from .sessions import Sessions
 from .tab_history import QUERY_MAX as HISTORY_QUERY_MAX, TabHistory, paging as history_paging
 from .guide import Guide
+from .terminal_signal import TerminalSignal
 from .codestamp import CodeStamp
 from .features import Features
 from . import prio
@@ -316,6 +317,7 @@ class App:
         self.quick = Quick(self, claude=self.runner.claude)
         self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
+        self.terminal_signal = TerminalSignal(self)       # a project's signal on its workspace (terminal_signal.py)
         self.delegations = Delegations(self)              # the page "Projects" (delegations.py)
         self.rounds = Rounds(self)                        # the Bridges page and its one read loop (rounds.py)
         self.bridges = Bridges(self.root)
