@@ -1538,6 +1538,7 @@ class CommandDriver:
         self.error = ""
         self.screen_state: str | None = None    # why the last screen read has no text (SCREEN_STATES), None else
         self.failed = False
+        self.caps_failed = False      # the last caps call gave no answer (a crash, unreadable, an error)
         self.refs: dict = {}          # the new refs the last verb answered: ref (a tab), ws_ref (a workspace)
 
     def _call(self, payload: dict) -> dict | None:
@@ -1646,9 +1647,19 @@ class CommandDriver:
         return self._report({"verb": "control", "control": ctl, "command": command, "root": str(root)})
 
     def caps(self) -> list:
-        """The verbs this driver serves; a driver that names none serves the six base verbs."""
+        """The verbs this driver serves; a driver that answers without a caps list serves the six base verbs. A call
+        that failed (a crash, a non-zero exit, no readable JSON, an `error` key) is no answer: `caps_failed` says so,
+        `error` why, and it serves nothing, so whoever asks in-process refuses instead of acting."""
+        self.caps_failed = False
         data = self._call({"verb": "caps"})
-        caps = (data or {}).get("caps")
+        if data is None or "error" in data:
+            if data is not None:
+                self.error = f"driver {self.name} failed: {str(data.get('error'))[:200]}"
+            elif not self.error:
+                self.error = f"driver {self.name} failed: no JSON answer"
+            self.caps_failed = True
+            return []
+        caps = data.get("caps")
         if isinstance(caps, list) and all(isinstance(c, str) for c in caps):
             return caps
         return list(BASE_CAPS)
@@ -2225,6 +2236,9 @@ def main(argv=None) -> int:
         return 0
     if args.cmd == "caps":
         caps = driver.caps()
+        if getattr(driver, "caps_failed", False):        # no answer is no list: the cockpit keeps its last good one
+            print(driver.error or f"driver {driver.name} failed", file=sys.stderr)
+            return 1
         print(json.dumps({"caps": caps}) if args.json else "\n".join(caps))
         return 0
     if args.cmd == "browser":
