@@ -39,6 +39,7 @@ GH_STUB=""
 gh_stub_path() {
   [ -n "$GH_STUB" ] && { echo "$GH_STUB"; return; }
   GH_STUB=$(mktemp -d); TMPS="$TMPS $GH_STUB"
+  GH_STUB="$GH_STUB/with space"; mkdir "$GH_STUB"   # a PATH entry may hold a space
   printf '#!/bin/sh\nexit 1\n' > "$GH_STUB/gh"; chmod +x "$GH_STUB/gh"
   echo "$GH_STUB"
 }
@@ -51,7 +52,7 @@ run_hook_at() {
   local zero="0000000000000000000000000000000000000000"
   local local_sha="1111111111111111111111111111111111111111"
   ( cd "$dir" && printf '%s %s %s %s\n' "$lref" "$local_sha" "$rref" "$zero" \
-      | env ${envp} bash "$ABS_HOOK" origin "$url" >/dev/null 2>&1 )
+      | env ${envp:+"$envp"} bash "$ABS_HOOK" origin "$url" >/dev/null 2>&1 )
   echo $?
 }
 assert_block_at() { # <desc> <dir> <url> <local_ref> <remote_ref> [env]
@@ -74,7 +75,7 @@ run_hook() {
   # local_sha is a fake non-zero sha so the hook treats it as a real push
   local local_sha="1111111111111111111111111111111111111111"
   printf '%s %s %s %s\n' "$refline" "$local_sha" "$refline" "$sha" \
-    | env ${envp} bash "$HOOK" origin "$url" >/dev/null 2>&1
+    | env ${envp:+"$envp"} bash "$HOOK" origin "$url" >/dev/null 2>&1
   echo $?   # exit code
 }
 
@@ -99,7 +100,7 @@ run_hook2() {
   local zero="0000000000000000000000000000000000000000"
   local local_sha="1111111111111111111111111111111111111111"
   printf '%s %s %s %s\n' "$lref" "$local_sha" "$rref" "$zero" \
-    | env ${envp} bash "$HOOK" origin "$url" >/dev/null 2>&1
+    | env ${envp:+"$envp"} bash "$HOOK" origin "$url" >/dev/null 2>&1
   echo $?
 }
 assert_block2() { # <desc> <url> <local_ref> <remote_ref> [env]
