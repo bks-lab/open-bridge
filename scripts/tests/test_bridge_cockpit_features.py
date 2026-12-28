@@ -63,10 +63,11 @@ TABLE = {
     "launch_model": ("helpers", "switch", (), None, True, "launch", "launch"),
     "ticker": ("helpers", "switch", (), None, False, "ticker", "ticker"),
     "session_guide": ("helpers", "switch", (), None, True, "guide", "guide"),
+    "terminal_signal": ("helpers", "switch", (), None, False, "signal", None),
     "voice": ("page", "switch", (), None, False, None, None),
 }
-STORES = {"launch_model", "ticker", "session_guide"}
-SWITCHES_ON = {"flow_buckets", "work_tab"}       # the switches a fresh cockpit has on
+STORES = {"launch_model", "ticker", "session_guide", "terminal_signal"}
+SWITCHES_ON = {"flow_buckets", "work_tab", "terminal_signal"}       # the switches a fresh cockpit has on
 CONFIG_IDS = [i for i in TABLE if i not in STORES]
 
 # what each config feature is in the loaded config, read straight from the WebConfig (not through features.py)

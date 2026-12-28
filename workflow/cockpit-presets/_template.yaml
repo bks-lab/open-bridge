@@ -26,7 +26,8 @@ features:
   # chat_layout: classic       # classic | workspaces
   # files_scope: active        # active | all
   # files_search: false        # Ask AI in Files: set cockpit.files_search.block first
-  # launch_model: false        # these three act at once, kept in their own stores
+  # launch_model: false        # these four act at once, kept in their own stores
   # ticker: false
   # session_guide: false
+  # terminal_signal: true
   # voice: false

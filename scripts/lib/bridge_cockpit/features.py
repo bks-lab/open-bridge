@@ -29,7 +29,7 @@ FILE = "features.json"
 PRESET_DIR = "workflow/cockpit-presets"
 PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
 SCOPES = ("user", "org", "personal")
-STORE_FILES = {"launch": "launch.json", "ticker": "ticker.json", "guide": "guide.json"}
+STORE_FILES = {"launch": "launch.json", "ticker": "ticker.json", "guide": "guide.json", "signal": "signal.json"}
 
 
 class FeatureError(Exception):
@@ -46,7 +46,7 @@ class Feature:
     values: tuple = ()             # a choice's values, the first is its default
     requires: str | None = None    # a switch that must be on for this one to act
     ai: bool = False               # makes model calls that cost money (within a daily budget)
-    store: str | None = None       # None: a key of the cockpit: block; launch, ticker, guide: that store's `enabled`
+    store: str | None = None       # None: a key of the cockpit: block; launch, ticker, guide, signal: that store's `enabled`
     area: str | None = None        # the settings area that holds its details
     path: tuple = ()               # the key under cockpit: a config feature stands for (flow_only has two, FLOW_ONLY)
     on: bool = False               # a switch that a fresh cockpit has on (flow_buckets): its default is true
@@ -77,6 +77,8 @@ CATALOG: tuple[Feature, ...] = (
     Feature("launch_model", "helpers", "switch", ai=True, store="launch", area="launch"),
     Feature("ticker", "helpers", "switch", store="ticker", area="ticker"),
     Feature("session_guide", "helpers", "switch", ai=True, store="guide", area="guide"),
+    # a project's progress and status on its workspace in the terminal (terminal_signal.py): on unless switched off
+    Feature("terminal_signal", "helpers", "switch", store="signal", on=True),
     Feature("voice", "page", "switch", path=("voice",)),
 )
 BY_ID = {f.id: f for f in CATALOG}
@@ -293,7 +295,8 @@ class Features:
         return self._config[1]
 
     def store_of(self, f: Feature) -> Any:
-        return {"launch": self.app.launch_model, "ticker": self.app.ticker, "guide": self.app.guide}[f.store]
+        return {"launch": self.app.launch_model, "ticker": self.app.ticker, "guide": self.app.guide,
+                "signal": self.app.terminal_signal}[f.store]
 
     def config_values(self) -> dict:
         """Every feature as bridge-config.yaml alone gives it (a store feature: its store's block of the config)"""

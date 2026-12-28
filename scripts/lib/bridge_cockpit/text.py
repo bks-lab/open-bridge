@@ -81,6 +81,9 @@ EN: dict = {
     # script notes
     "drop_note": "dropped in the cockpit",
     "done_note": "marked done in the cockpit",
+    # a project's signal on its workspace in the terminal (terminal_signal.py): short, the row is narrow
+    "signal": {"progress": "{done} of {total}", "progress_many": "{done} of {total} in {count} projects",
+               "waits": "waits for you: {n}", "stuck": "stuck: {n}"},
     # an ask folded into a line ("ask about this row") ends with that line, and says which one it was
     "also_closed_note": "ended with the line it asked about: {title}",
     "swept_note": "its row is no longer in the briefing",
@@ -589,6 +592,8 @@ DE: dict = {
 
     "drop_note": "im Cockpit verworfen",
     "done_note": "im Cockpit als erledigt markiert",
+    "signal": {"progress": "{done} von {total}", "progress_many": "{done} von {total} in {count} Projekten",
+               "waits": "wartet auf dich: {n}", "stuck": "hängt: {n}"},
     "also_closed_note": "endet mit der Zeile, zu der gefragt wurde: {title}",
     "swept_note": "die Zeile steht nicht mehr im Briefing",
     "go_on": "Mach weiter.",

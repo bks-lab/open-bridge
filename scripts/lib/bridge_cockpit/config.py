@@ -181,6 +181,9 @@ class WebConfig:
     projects_routine: tuple = rec.ROUTINE
     # whether the page Projects reads transcripts to recognise work without a project (cockpit.projects.recognise)
     projects_recognise: bool = True
+    # whether the cockpit shows each project's progress and status on its workspace in the terminal
+    # (cockpit.projects.signal, terminal_signal.py): on unless false; the settings page may switch it on top
+    projects_signal: bool = True
     # what the history search reads besides the work system (history_paths_of): the raw meeting transcripts
     # (work.meetings.raw_record_dir under doc_sensor.onedrive_root), None for none, and the meeting folders below
     # the root (work.meetings.home_dir)
@@ -583,7 +586,9 @@ def projects_of(value: Any) -> tuple[tuple, bool, list[str]]:
         return rec.ROUTINE, True, []
     if not isinstance(value, dict):
         return rec.ROUTINE, True, [f"{where}: must be a mapping, got {_show(value)}; using the defaults"]
-    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k not in ("routine", "recognise")]
+    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k not in ("routine", "recognise", "signal")]
+    if value.get("signal") is not None and not isinstance(value.get("signal"), bool):
+        warnings.append(f"{where}.signal: must be true or false, got {_show(value.get('signal'))}; using true")
     on = value.get("recognise")
     if on is not None and not isinstance(on, bool):
         warnings.append(f"{where}.recognise: must be true or false, got {_show(on)}; using true")
@@ -981,6 +986,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
                     a2a_sources=peer_sources, projects_routine=projects_of(w.get("projects"))[0], projects_recognise=projects_of(w.get("projects"))[1],
+                    projects_signal=_dict(w.get("projects")).get("signal") is not False,
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,

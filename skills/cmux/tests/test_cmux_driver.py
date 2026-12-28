@@ -963,6 +963,46 @@ def test_set_description_and_clear_description(fake):
     assert done.returncode == 1
 
 
+def test_signal_sets_progress_and_the_bridge_status_without_focus_or_sound(fake):
+    fake.answer({"verb": "signal", "workspace": "workspace:4", "progress": 0.25, "label": "2 of 8",
+                 "status": "waits for you: 1", "color": "#D29E56"})
+    assert fake.argv() == [
+        ["set-progress", "0.25", "--label", "2 of 8", "--workspace", "workspace:4"],
+        ["set-status", "bridge-project", "waits for you: 1", "--workspace", "workspace:4", "--color", "#D29E56"]]
+    assert not [a for a in fake.argv() if a[0] in ("notify", "focus-surface", "select-workspace")
+                or "--focus" in a]
+
+
+def test_signal_clears_what_it_does_not_name_and_all_null_clears_both(fake):
+    fake.answer({"verb": "signal", "workspace": "workspace:4", "progress": 1, "label": None, "status": None})
+    fake.answer({"verb": "signal", "workspace": "workspace:4", "progress": None, "label": None, "status": "stuck: 2"})
+    fake.answer({"verb": "signal", "workspace": "workspace:4", "progress": None, "label": None, "status": None})
+    assert fake.argv() == [
+        ["set-progress", "1", "--workspace", "workspace:4"],
+        ["clear-status", "bridge-project", "--workspace", "workspace:4"],
+        ["clear-progress", "--workspace", "workspace:4"],
+        ["set-status", "bridge-project", "stuck: 2", "--workspace", "workspace:4"],
+        ["clear-progress", "--workspace", "workspace:4"],
+        ["clear-status", "bridge-project", "--workspace", "workspace:4"]]
+
+
+def test_signal_refuses_a_bad_request_before_cmux_hears_of_it(fake):
+    for req in ({"workspace": "", "progress": 0.5}, {"workspace": "workspace:4", "progress": 2},
+                {"workspace": "workspace:4", "progress": True}, {"workspace": "workspace:4", "status": "x", "color": "red"},
+                {"workspace": "workspace:4", "status": "two\nlines"}, {"workspace": "workspace:4", "label": 7}):
+        done = fake.call({"verb": "signal", "progress": None, "label": None, "status": None, **req})
+        assert done.returncode == 1 and "error" in json.loads(done.stdout), req
+    assert fake.argv() == []
+
+
+def test_signal_a_refused_set_is_an_error_and_a_refused_clear_is_none(fake):
+    fake.fail = "set-status"
+    done = fake.call({"verb": "signal", "workspace": "workspace:4", "progress": None, "label": None, "status": "stuck: 1"})
+    assert done.returncode == 1
+    fake.fail = "clear-status,clear-progress"      # nothing of ours stood there
+    assert fake.answer({"verb": "signal", "workspace": "workspace:4", "progress": None, "label": None, "status": None})["report"]
+
+
 def test_workspaces_report_a_palette_name_for_a_known_hex(fake):
     rows = json.loads(json.dumps(WS_JSON))
     rows["workspaces"][1]["custom_color"] = "#123456"
@@ -977,7 +1017,7 @@ def test_the_driver_palette_is_the_workplace_palette():
 
 
 def test_caps_name_the_layout_verbs(fake):
-    assert {"move_tab", "set_color", "set_description"} <= set(fake.answer({"verb": "caps"})["caps"])
+    assert {"move_tab", "set_color", "set_description", "signal"} <= set(fake.answer({"verb": "caps"})["caps"])
 
 
 # ---------------------------------------------------------------- a new tab, a new workspace, a workspace closed

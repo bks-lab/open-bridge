@@ -1968,7 +1968,7 @@ const en = {
       flow_instruct: 'Instruction line', flow_checkin: 'Look before a check-in', flow_prio_haiku: 'Read in with Haiku',
       flow_seen: 'Read marks', flow_attach: 'Attach a document', flow_buckets: 'By the briefing\'s buckets', describe: 'Briefs by themselves', triage_daily: 'Daily sort',
       chat_layout: 'Chat layout', files_scope: 'Which tasks are files', files_search: 'Ask AI in Files',
-      launch_model: 'Model choice', ticker: 'News ticker', session_guide: 'Decision guide', voice: 'Voice',
+      launch_model: 'Model choice', ticker: 'News ticker', session_guide: 'Decision guide', terminal_signal: 'Projects in the terminal', voice: 'Voice',
     },
     explain: {
       work_tab: 'The work tab stands in the bar. Off, the Briefing with its block to check off takes its place, and the start page still leads into it.',
@@ -1990,6 +1990,7 @@ const en = {
       launch_model: 'Haiku, Sonnet or Opus beside the start buttons, or Auto chooses.',
       ticker: 'A band of news from your feeds on the start page.',
       session_guide: 'Haiku reads a session that waits for you and offers next steps as buttons.',
+      terminal_signal: 'Each project shows how far it is and what waits for you on its workspace in the terminal. Off clears it there.',
       voice: 'The browser speaks when a tab starts waiting for you.',
     },
     choice: {
@@ -3893,7 +3894,7 @@ const de = {
       flow_instruct: 'Anweisungszeile', flow_checkin: 'Vor der Nachfrage nachsehen', flow_prio_haiku: 'Mit Haiku einlesen',
       flow_seen: 'Gelesen-Marken', flow_attach: 'Dokument anhängen', flow_buckets: 'Nach den Fächern des Briefings', describe: 'Beschreibungen von selbst', triage_daily: 'Täglich einschätzen',
       chat_layout: 'Chat-Ansicht', files_scope: 'Welche Aufgaben Akten sind', files_search: 'KI fragen in den Akten',
-      launch_model: 'Modellwahl', ticker: 'Nachrichtenband', session_guide: 'Entscheidungshilfe', voice: 'Sprachausgabe',
+      launch_model: 'Modellwahl', ticker: 'Nachrichtenband', session_guide: 'Entscheidungshilfe', terminal_signal: 'Projekte im Terminal', voice: 'Sprachausgabe',
     },
     explain: {
       work_tab: 'Der Arbeitstab steht in der Leiste. Ist er aus, steht dort das Briefing mit dem Block zum Abhaken, und die Startseite führt weiter hinein.',
@@ -3915,6 +3916,7 @@ const de = {
       launch_model: 'Haiku, Sonnet oder Opus neben den Startknöpfen, oder Auto wählt.',
       ticker: 'Ein Band mit Nachrichten aus deinen Feeds auf der Startseite.',
       session_guide: 'Haiku liest eine Sitzung, die auf dich wartet, und bietet nächste Schritte als Knöpfe an.',
+      terminal_signal: 'Jedes Projekt zeigt an seinem Workspace im Terminal, wie weit es ist und was auf dich wartet. Aus nimmt es dort weg.',
       voice: 'Der Browser spricht, sobald ein Tab auf dich wartet.',
     },
     choice: {

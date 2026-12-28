@@ -51,8 +51,9 @@ without an index) and never the last window of a session. `new_tab` adds a
 window to a session by its id and `new_workspace` makes a session (neither is
 selected), both answering the new refs; `new_workspace` refuses a name in use and
 a colour. `close_workspace` kills one session and never the last one of the
-server. tmux has no workspace colour or description, so `set_color` and
-`set_description` are not offered.
+server. tmux has no workspace colour, description or sidebar row, so `set_color`,
+`set_description` and `signal` are not offered, and the cockpit never asks it to
+show a project's progress.
 
 ## What it guarantees
 

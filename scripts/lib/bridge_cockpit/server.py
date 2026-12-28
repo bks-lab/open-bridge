@@ -81,6 +81,7 @@ from .review import Review
 from .sessions import Sessions
 from .tab_history import QUERY_MAX as HISTORY_QUERY_MAX, TabHistory, paging as history_paging
 from .guide import Guide
+from .terminal_signal import TerminalSignal
 from .codestamp import CodeStamp
 from .features import Features
 from . import prio
@@ -271,6 +272,7 @@ class App:
         self._caps_lock = threading.Lock()
         self._caps: tuple[float, list[str], bool] | None = None    # (when, verbs, read ok)
         self._caps_flight: threading.Event | None = None
+        self._caps_answered = False     # whether any caps read of this driver ever answered (driver_caps_known)
         self._terminal: tuple[float, dict] | None = None            # (when, workplace.py drivers), see terminal_state
         self._terminal_lock = threading.Lock()
         self._colors: tuple[tuple, bytes, str] | None = None     # (design file stamp, css, tag)
@@ -316,6 +318,7 @@ class App:
         self.quick = Quick(self, claude=self.runner.claude)
         self.runner.a2a_sources = frozenset(self.runner.source_entry(s) for s in cfg.a2a_sources)
         self.agents = Agents(self)
+        self.terminal_signal = TerminalSignal(self)       # a project's signal on its workspace (terminal_signal.py)
         self.delegations = Delegations(self)              # the page "Projects" (delegations.py)
         self.rounds = Rounds(self)                        # the Bridges page and its one read loop (rounds.py)
         self.bridges = Bridges(self.root)
@@ -596,10 +599,20 @@ class App:
             with self._caps_lock:
                 last = self._caps[1] if self._caps else []
                 self._caps = (time.monotonic(), caps, True) if caps is not None else (time.monotonic(), last, False)
+                self._caps_answered = self._caps_answered or caps is not None
                 self._caps_flight = None
             flight.set()
         with self._caps_lock:
             return list(self._caps[1])
+
+    def driver_caps_known(self) -> list[str] | None:
+        """driver_caps(), but None while no read of this driver ever answered: a failed read is no "cannot".
+        A served cockpit asks no driver, which is a sure answer: it serves nothing"""
+        caps = self.driver_caps()
+        if self.cfg.served:
+            return []
+        with self._caps_lock:
+            return caps if self._caps_answered else None
 
     def tab_screen(self, ref: str, fresh: bool = False) -> tuple[str | None, str, str]:
         """(text, hash, error) of a tab's terminal, for a caller that needs no more than that (tab_read)"""

@@ -18,6 +18,8 @@ workspace. It speaks the CORE JSON protocol: one request on stdin, one answer on
     {"verb": "move_tab", "tab": ref, "workspace": ws_ref, "index": n (optional)}
     {"verb": "set_color", "workspace": ws_ref, "color": "<palette name>" | null}
     {"verb": "set_description", "workspace": ws_ref, "text": "..." | null}
+    {"verb": "signal", "workspace": ws_ref, "progress": 0.0-1.0 | null, "label": "..." | null, "status": "..." | null,
+     "color": "#RRGGBB" (optional)}
     {"verb": "workspaces"} -> {"workspaces": [{"ref", "title", "color", "color_name", "description", "cwd",
                                                "branch", ...}]}
     {"verb": "new_tab", "workspace": ws_ref, "title": "..." | null, "command": "..." | null}
@@ -25,6 +27,11 @@ workspace. It speaks the CORE JSON protocol: one request on stdin, one answer on
     {"verb": "new_workspace", "title": "...", "color": "<palette name>" | null, "cwd": "..." | null,
      "command": "..." | null}  -> {"report": [...], "ws_ref": "workspace:N", "ref": "surface:M"}
     {"verb": "close_workspace", "workspace": ws_ref}
+
+`signal` shows a project's progress (`set-progress`, with `label` beside it) and one status pill under the
+Bridge's own key SIGNAL_KEY (`set-status`, in `color` when one is given) on a workspace's row; what it does not
+name it clears (`clear-progress`, `clear-status`), and all three null clears both. A clear cmux refuses counts
+as done, since nothing of the Bridge's stood there. Nothing takes the focus and nothing notifies.
 
 `move_tab` moves one tab without focusing it and refuses (an ERROR line) the last tab of a workspace,
 which cmux would drop. `set_color` takes a PALETTE name and sends cmux its hex; null clears the colour,
@@ -852,6 +859,53 @@ def set_description(req: dict) -> list[str]:
     return [f"{ws} has a new description"]
 
 
+SIGNAL_KEY = "bridge-project"     # the one status entry that belongs to the Bridge (cmux set-status <key>)
+SIGNAL_TEXT_MAX = 40
+HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _signal_text(req: dict, key: str) -> str | None:
+    value = req.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > SIGNAL_TEXT_MAX or re.search(r"[\x00-\x1f\x7f]", value):
+        raise DriverError(f"signal {key} is one line of 1 to {SIGNAL_TEXT_MAX} characters or null")
+    return value.strip()
+
+
+def _clear(*args: str) -> None:
+    """A clear that cmux refuses leaves nothing of the Bridge's there: no error. A cmux that is not there still is."""
+    try:
+        cl.cmux_checked(*args)
+    except cl.CmuxUnavailable:
+        raise
+    except cl.CmuxError:
+        pass
+
+
+def signal(req: dict) -> list[str]:
+    """A project's progress and one status on a workspace's row (sidebar), without focus and without a sound."""
+    ws = _ref(req, "workspace", "signal")
+    progress = req.get("progress")
+    if progress is not None and (isinstance(progress, bool) or not isinstance(progress, (int, float)) or not 0 <= progress <= 1):
+        raise DriverError("signal progress is a number from 0 to 1 or null")
+    label, status = _signal_text(req, "label"), _signal_text(req, "status")
+    color = req.get("color")
+    if color is not None and (not isinstance(color, str) or not HEX_RE.fullmatch(color)):
+        raise DriverError("signal color is #RRGGBB or left out")
+    if progress is None:
+        _clear("clear-progress", "--workspace", ws)
+    else:
+        cl.cmux_checked("set-progress", f"{float(progress):g}", *(["--label", label] if label else []), "--workspace", ws)
+    if status is None:
+        _clear("clear-status", SIGNAL_KEY, "--workspace", ws)
+    else:
+        cl.cmux_checked("set-status", SIGNAL_KEY, status, "--workspace", ws, *(["--color", color] if color else []))
+    if progress is None and status is None:
+        return [f"{ws} shows no signal now"]
+    return [f"{ws} shows {', '.join(x for x in (label or (None if progress is None else f'{progress:.0%}'), status) if x)}"]
+
+
 # ---------------------------------------------------------------- workspaces, read only
 
 STATUS_ATTR = re.compile(r"\s+(icon|color|priority|work|url)=(\S+)$")
@@ -925,7 +979,7 @@ def workspaces() -> list[dict]:
 
 # the cockpit steers a tab with these (docs/workplace.md, the optional verbs); cmux serves them all
 CAPS = ["tabs", "sessions", "open", "launch", "send", "rename", "control", "focus", "key", "keys", "screen", "close",
-        "workspaces", "rename_workspace", "move_tab", "set_color", "set_description",
+        "workspaces", "rename_workspace", "move_tab", "set_color", "set_description", "signal",
         "new_tab", "new_workspace", "close_workspace"]
 # the one key set a driver takes; cmux's own names for the two that are not typed as they are
 KEYS = {"enter": "Enter", "escape": "escape", "y": "y", "n": "n", **{str(i): str(i) for i in range(1, 10)}}
@@ -1018,6 +1072,8 @@ def handle(req: dict) -> dict:
         return {"report": set_color(req)}
     if verb == "set_description":
         return {"report": set_description(req)}
+    if verb == "signal":
+        return {"report": signal(req)}
     if verb == "new_tab":
         return new_tab(req)
     if verb == "new_workspace":

@@ -395,10 +395,15 @@ class TabPoller:
             self.cond.notify_all()
 
     def interval(self) -> float:
-        """Seconds between two periodic polls: tabs_seconds for a shown page, HIDDEN_TABS_S for hidden ones only."""
+        """Seconds between two periodic polls: tabs_seconds for a shown page, HIDDEN_TABS_S for hidden ones only, and
+        as long as a project's signal stands in the terminal (terminal_signal.py)."""
         if self.app.client_count() > 0:
             return self.app.cfg.tabs_seconds
         if self.app.connected_count() > 0:
+            return max(self.app.cfg.tabs_seconds, HIDDEN_TABS_S)
+        signal = getattr(self.app, "terminal_signal", None)
+        if signal is not None and signal.watching():
+            # a project's signal stands in the terminal: a tab that leaves its workspace must be seen without a page
             return max(self.app.cfg.tabs_seconds, HIDDEN_TABS_S)
         return float("inf")
 

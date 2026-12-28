@@ -460,6 +460,18 @@ def s_checkin(w: World) -> None:
     w.app.checkin.pass_once()
 
 
+def s_signal(w: World) -> None:
+    """A project's progress and status on its workspace (terminal_signal.py): set with every flag, then cleared"""
+    w.runner.handlers["workplace.caps"] = lambda argv: ok({"caps": [*DRIVER_CAPS, "signal"]})
+    w.app.driver_caps(fresh=True)
+    sig = w.app.terminal_signal
+    sig.start_thread = lambda run: run()
+    card = {"key": "tasks/demo-task", "band": "now", "done": 1, "total": 3, "asks": 1, "tab_asks": False, "parts": []}
+    sig.show([card], {"tasks/demo-task": ["workspace:3"]}, True)
+    sig.show([], {}, True)
+    assert sig.shown == {}
+
+
 @dataclass
 class Scenario:
     drive: Callable[[World], None]
@@ -506,6 +518,7 @@ SCENARIOS = {
     "workspaces": Scenario(s_workspaces, {"workplace.workspaces"}, config=WORKSPACES_CFG),
     "describe": Scenario(s_describe, {"task.brief", "inbox.describe"}),
     "checkin": Scenario(s_checkin, {"inbox.probe"}, config=CHECKIN_CFG),
+    "signal": Scenario(s_signal, {"workplace.workspace-signal"}),
     "organize": Scenario(s_organize, {"workplace.workspaces", "workplace.move-tab", "workplace.rename",
                                       "workplace.rename-workspace", "workplace.workspace-color",
                                       "workplace.workspace-description"}, config=WORKSPACES_CFG),

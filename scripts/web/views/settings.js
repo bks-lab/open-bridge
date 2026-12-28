@@ -315,7 +315,7 @@ const SKETCHES = {
   'describe-off': 'i i i', 'describe-missing': 'i i i em em', 'describe-stale': 'i i i em em em',
   'chat_layout-classic': 'u i i i b', 'chat_layout-workspaces': 'em em em i i i',
   'files_scope-active': 'em i i', 'files_scope-all': 'em i i i i i',
-  launch_model: 'i i i b em', ticker: 'em i i i u', session_guide: 'b i i i',
+  launch_model: 'i i i b em', ticker: 'em i i i u', session_guide: 'b i i i', terminal_signal: 'u i em i',
 }
 
 /** One sketch: `family` (a feature id, or flow for the Work through picker) and the value it shows */

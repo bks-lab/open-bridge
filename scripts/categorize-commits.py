@@ -630,6 +630,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/lib/bridge_cockpit/model.py",
     "scripts/lib/bridge_cockpit/text.py",
     "scripts/lib/bridge_cockpit/ticker.py",
+    "scripts/lib/bridge_cockpit/terminal_signal.py",     # a project's signal on its workspace in the terminal
     "scripts/lib/bridge_cockpit/guide.py",
     "scripts/lib/bridge_cockpit/net.py",                  # the one outbound fetcher: feeds and agent cards
     "scripts/lib/bridge_cockpit/collector.py",
@@ -752,6 +753,7 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/tests/test_bridge_cockpit_triage.py",
     "scripts/tests/test_bridge_cockpit_ticker.py",
     "scripts/tests/test_bridge_cockpit_guide.py",
+    "scripts/tests/test_bridge_cockpit_signal.py",
     "scripts/tests/test_bridge_cockpit_tour.py",
     "scripts/tests/test_bridge_cockpit_watch.py",
     "scripts/tests/test_bridge_cockpit_net.py",

@@ -493,8 +493,9 @@ test('features area: each preset card sketches what it sets, one mark per featur
     assert.equal(marks.length, s.features.items.length, s.features.presets[i].id)
     assert.deepEqual(marks.map(m => m.getAttribute('class')), board.map(d => `is-${d.state}`), s.features.presets[i].id)
   }
-  // basic lights only the switch a fresh cockpit has on (Work through by the briefing's buckets), full all it names
-  assert.equal(radios[0].$$('.view-thumb-board i.is-on').length, 1)
+  // basic lights only the switches a fresh cockpit has on (Work through by the briefing's buckets, Projects in the
+  // terminal), full all it names
+  assert.equal(radios[0].$$('.view-thumb-board i.is-on').length, 2)
   assert.ok(radios[1].$$('.view-thumb-board i.is-on').length > 10)
 })
 

@@ -1420,7 +1420,7 @@ def _layout_driver(repo, tmp_path, tabs=LAYOUT_TABS, caps=LAYOUT_CAPS, workspace
             print(json.dumps({{"caps": {caps!r}}}))
         elif v == "workspaces":
             print(json.dumps({{"workspaces": {workspaces or []!r}}}))
-        elif v in ("move_tab", "set_color", "set_description"):
+        elif v in ("move_tab", "set_color", "set_description", "signal"):
             print(json.dumps({{"report": [v + " done"]}}))
         else:
             print(json.dumps({{"error": "unknown verb " + v}})); sys.exit(1)
@@ -1541,6 +1541,97 @@ def test_cli_layout_commands_report_a_driver_refusal_as_exit_one(repo, tmp_path,
     (repo / "bridge-config.yaml").write_text(f"workplace:\n  driver: {{command: ['{sys.executable}', '{script}']}}\n")
     assert wp.main(["--root", str(repo), "move-tab", "surface:5", "workspace:3"]) == 1
     assert "ERROR surface:5 is the last tab" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- caps of a driver that fails
+
+def _caps_driver(repo, tmp_path, body: str) -> None:
+    """A real driver script whose answer to caps is `body`; every other verb answers an empty tab list"""
+    script = tmp_path / "caps_driver.py"
+    script.write_text("import json, sys\nreq = json.load(sys.stdin)\nif req['verb'] == 'caps':\n"
+                      + textwrap.indent(textwrap.dedent(body), "    ")
+                      + "else:\n    print(json.dumps({'tabs': []}))\n")
+    (repo / "bridge-config.yaml").write_text(f"workplace:\n  driver: {{command: ['{sys.executable}', '{script}']}}\n")
+
+
+@pytest.mark.parametrize("body", [
+    "print('caps broke', file=sys.stderr)\nsys.exit(3)\n",          # it crashed
+    "print('{not json')\n",                                         # an answer nobody can read
+    "print(json.dumps({'error': 'no terminal'}))\n",                # it says it failed
+])
+def test_cli_caps_of_a_driver_that_failed_is_exit_one_and_no_list(repo, tmp_path, capsys, body):
+    _caps_driver(repo, tmp_path, body)
+    assert wp.main(["--root", str(repo), "caps", "--json"]) == 1
+    out = capsys.readouterr()
+    assert out.out == "" and "caps_driver" in out.err
+    # whoever asks in-process is refused, never served: the optional verbs stay out
+    assert wp.main(["--root", str(repo), "workspace-signal", "workspace:1", "--clear"]) == 2
+
+
+def test_cli_caps_of_an_old_driver_without_a_caps_list_is_the_base_verbs(repo, tmp_path, capsys):
+    _caps_driver(repo, tmp_path, "print(json.dumps({}))\n")
+    assert wp.main(["--root", str(repo), "caps", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"caps": list(wp.BASE_CAPS)}
+
+
+# ---------------------------------------------------------------- a project's signal on its workspace
+
+def test_command_driver_payload_for_signal(tmp_path):
+    log = tmp_path / "req.jsonl"
+    script = tmp_path / "d.py"
+    script.write_text("import json, sys\nreq = json.load(sys.stdin)\nopen(%r, 'a').write(json.dumps(req) + '\\n')\n"
+                      "print(json.dumps({'report': ['done']}))\n" % str(log))
+    drv = wp.CommandDriver([sys.executable, str(script)])
+    assert drv.signal("workspace:3", 0.25, "2 of 8", "waits for you: 1", "#D29E56") == ["done"]
+    assert drv.signal("workspace:3", 0.5, "4 of 8", None) == ["done"]
+    assert drv.signal("workspace:3", None, None, None) == ["done"]
+    assert [json.loads(x) for x in log.read_text().splitlines()] == [
+        {"verb": "signal", "workspace": "workspace:3", "progress": 0.25, "label": "2 of 8", "status": "waits for you: 1",
+         "color": "#D29E56"},
+        {"verb": "signal", "workspace": "workspace:3", "progress": 0.5, "label": "4 of 8", "status": None},
+        {"verb": "signal", "workspace": "workspace:3", "progress": None, "label": None, "status": None},
+    ]
+
+
+def test_none_driver_signal_says_there_is_nothing_to_show():
+    (line,) = wp.NoneDriver().signal("workspace:3", 0.5, "1 of 2", None)
+    assert "no driver" in line.lower()
+
+
+def test_cli_workspace_signal_sets_and_clears(repo, tmp_path, capsys):
+    log = _layout_driver(repo, tmp_path, caps=[*LAYOUT_CAPS, "signal"])
+    assert wp.main(["--root", str(repo), "workspace-signal", "workspace:2", "--progress", "0.25", "--label=2 of 8",
+                    "--status=waits for you: 1", "--color=#d29e56"]) == 0
+    assert wp.main(["--root", str(repo), "workspace-signal", "workspace:1", "--status=-stuck: 2"]) == 0
+    assert wp.main(["--root", str(repo), "workspace-signal", "workspace:3", "--clear"]) == 0
+    assert _requests(log, "signal") == [
+        {"verb": "signal", "workspace": "workspace:2", "progress": 0.25, "label": "2 of 8", "status": "waits for you: 1",
+         "color": "#D29E56"},
+        {"verb": "signal", "workspace": "workspace:1", "progress": None, "label": None, "status": "-stuck: 2"},
+        {"verb": "signal", "workspace": "workspace:3", "progress": None, "label": None, "status": None}]
+    assert "signal done" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args", [
+    ["workspace:2"],                                            # nothing to show and no --clear
+    ["workspace:2", "--clear", "--label=x"],                    # both
+    ["workspace:2", "--progress", "1.5"], ["workspace:2", "--progress", "-0.1"], ["workspace:2", "--progress", "nan"],
+    ["workspace:2", "--label=" + "x" * 41], ["workspace:2", "--status=two\nlines"], ["workspace:2", "--status=  "],
+    ["workspace:2", "--status=x", "--color=red"], ["workspace:2", "--status=x", "--color=#12345"],
+    ["workspace:2", "--color=#123456"],                         # a colour without a status
+    ["workspace:77", "--clear"], ["Scratch", "--clear"],         # not open, a name
+])
+def test_cli_workspace_signal_refuses_before_the_driver_is_asked(repo, tmp_path, args):
+    log = _layout_driver(repo, tmp_path, caps=[*LAYOUT_CAPS, "signal"])
+    assert wp.main(["--root", str(repo), "workspace-signal", *args]) == 2, args
+    assert _requests(log, "signal") == []
+
+
+def test_cli_workspace_signal_never_asks_a_driver_without_the_cap(repo, tmp_path, capsys):
+    log = _layout_driver(repo, tmp_path)
+    assert wp.main(["--root", str(repo), "workspace-signal", "workspace:2", "--clear"]) == 2
+    assert "cannot signal" in capsys.readouterr().err
+    assert _requests(log, "signal") == [] and _requests(log, "tabs") == []
 
 
 @pytest.mark.parametrize("kind, mode", [("task", "go"), ("task", "report"), ("task", "context"), ("inbox", "go"), ("inbox", "report")])
