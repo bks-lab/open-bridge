@@ -529,3 +529,13 @@ def test_a_wrong_files_search_block_says_what_it_uses(tmp_path, value, word):
     assert cfg.files_search["block"] == (["ok"] if isinstance(value, dict) and value.get("block") == ["ok", "", 3] else [])
     assert len(cfg.config_warnings) == 1 and cfg.config_warnings[0].startswith("cockpit.files_search")
     assert word in cfg.config_warnings[0], cfg.config_warnings
+
+
+def test_the_state_names_the_chat_tab_only_when_it_is_off(tmp_path):
+    base = "cockpit:\n  enabled: true\n  language: en\n"
+    for name, line, want in (("a", "", None), ("b", "  chat_tab: false\n", False), ("c", "  chat_tab: true\n", None)):
+        w = World(tmp_path / name, config=base + line, serve=False, prepare=False)
+        try:
+            assert w.app.state_payload()["rooms"].get("tab") is want
+        finally:
+            w.close()

@@ -5986,7 +5986,7 @@ test('every top-level key of the server state reaches the page store (prio was l
   const server = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'bridge_cockpit', 'server.py'), 'utf8')
   const body = server.match(/def state_payload\(self\) -> dict:[\s\S]*?\n\n/)[0]
   // the keys of the nested objects (server, driver, rooms) and ok are not store slices of their own
-  const nested = new Set(['ok', 'version', 'started_ms', 'person', 'caps', 'layout', 'root', 'control', 'bridges'])
+  const nested = new Set(['ok', 'version', 'started_ms', 'person', 'caps', 'layout', 'tab', 'root', 'control', 'bridges'])
   const keys = [...body.matchAll(/"(\w+)":/g)].map(m => m[1]).filter(k => !nested.has(k))
   assert.ok(keys.includes('prio') && keys.includes('jev') && keys.length > 15, keys.join(','))
   const apply = read('app.js').match(/function applyState\(payload\) \{[\s\S]*?\n\}/)[0]

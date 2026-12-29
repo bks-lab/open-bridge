@@ -194,3 +194,66 @@ test('the hint says a suggestion stands on every point only where that is so', (
   const none = block([row(1, { check: null })]).el.text()
   assert.ok(none.includes(t.hintNone) && !none.includes(t.hintSome))
 })
+
+// ---------------------------------------------------------------- what is open and not in the block
+
+const NOW = Date.UTC(2026, 11, 29, 10)
+const REST = { buckets: [{ id: 'do', title: 'Do' }, { id: 'plan', title: 'Plan' }, { id: 'delegate', title: "I'll do" }, { id: 'waiting', title: 'Waiting on others' }],
+  aside: { later: 3, list: 2, done_today: 1 },
+  sections: [
+    { id: 'now', rows: [{ key: 'inbox:a', bucket: 'do', title: 'Sign the report', inbox_id: 'a', due: '2026-12-31', why: ['due 31 Dec'] },
+      { key: 'inbox:b', bucket: 'do', title: 'In the block already', inbox_id: 'b', why: [] }] },
+    { id: 'work', rows: [{ key: 'task:c', bucket: 'plan', title: 'Plan the talk', task: 'c', due: '2027-03-01', why: [] },
+      { key: 'task:d', bucket: 'tasks', title: 'A running task', task: 'd', why: [] },
+      { key: 'inbox:e', bucket: 'waiting', title: 'Ben answers', inbox_id: 'e', due: '2026-12-30', why: [] }] },
+    { id: 'track', rows: [{ key: 'item:gh/1', bucket: 'plan', title: 'An issue of a board', why: [] }] }] }
+
+test('the rest: every open point once in its bucket, without those of the block and without the boards', () => {
+  const rest = logic.coRest(REST, [{ record: { kind: 'inbox', id: 'b' } }], NOW)
+  assert.deepEqual(rest.groups.map(g => [g.id, g.rows.map(r => r.title)]), [['do', ['Sign the report']], ['plan', ['Plan the talk']], ['waiting', ['Ben answers']], ['other', ['A running task']]])
+  assert.equal(rest.n, 4)
+  assert.equal(rest.soon, 1, 'due within a week; what waits on others is not counted')
+  assert.deepEqual([rest.later, rest.list], [3, 2])
+  assert.deepEqual(logic.coRest(REST, [], NOW).groups[0].rows[0].record, { kind: 'inbox', id: 'a' })
+  assert.equal(logic.coRest(null, [], NOW).n, 0)
+})
+
+function restBlock(over = {}, items = []) {
+  globalThis.localStorage?.clear?.()
+  const section = { id: 's', kind: 'command', view: 'checkoff', title: 'S', status: 'ok', items, count: items.length, total: items.length, more: 0, empty: 'nothing today' }
+  const page = { id: 'p', title: 'P', sections: [section] }
+  const s = cockpitState(NOW, { model: { ...REST, pages: [page] }, work: { tab: false, flow: { enabled: false } }, ...over })
+  return mount(html`<${views.pages.PageSection} page=${page} section=${section} s=${s} c=${new Proxy({}, { get: () => () => undefined })} />`)
+}
+
+test('an empty block still says what is open; the list stays folded until asked for', async () => {
+  const t = text.T().checkoff
+  const el = restBlock()
+  assert.ok(el.text().includes('nothing today') && el.text().includes(t.rest(5, 1)))
+  assert.equal(el.$$('.co-rest-row').length, 0)
+  el.$('.co-rest-toggle').click()
+  await waitFor(() => el.$$('.co-rest-row').length === 5)
+  assert.ok(el.text().includes(t.restAside(3, 2)))
+  el.$('.co-rest-toggle').click()
+  await waitFor(() => el.$$('.co-rest-row').length === 0)
+})
+
+test('without buckets from the profile the list still names them', async () => {
+  const el = restBlock({ model: { sections: REST.sections, pages: [] } })
+  el.$('.co-rest-toggle').click()
+  await waitFor(() => el.$$('.co-rest h3').length === 4)
+  const d = text.T().flow.buckets.defaults
+  assert.deepEqual(el.$$('.co-rest h3').map(h => h.text().replace(/\s*\d+$/, '')), [d.do.title, d.plan.title, d.waiting.title, text.T().checkoff.restOther])
+})
+
+test('with the work tab in the bar the block does not repeat what that tab shows', () => {
+  assert.equal(restBlock({ work: { flow: { enabled: false } } }).$('.co-rest'), null)
+})
+
+test('the chat tab can leave the bar and stays reachable', () => {
+  const s = rooms => cockpitState(undefined, { model: { pages: [] }, tabs: { tabs: [] }, sessions: { runs: [] }, work: { flow: { enabled: false } }, rooms })
+  assert.ok(views.nav.pageOrder(s({ layout: 'classic' })).includes('@chat'))
+  const off = s({ layout: 'classic', tab: false })
+  assert.ok(!views.nav.pageOrder(off).includes('@chat') && !views.nav.pageOrder(off).includes('@sessions'))
+  assert.equal(views.nav.chatTabOn(off), false)
+})

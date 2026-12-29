@@ -354,7 +354,8 @@ export function TabCard({ tab, s, c, byKey, slim = false }) {
 
 function SnapshotPanel({ s, c }) {
   const t = T()
-  if (!s.cmux?.ok) return null
+  // the backup reads cmux' own session file: with another terminal in effect it would keep an old layout
+  if (!s.cmux?.ok || (s.terminal?.effective && s.terminal.effective !== 'cmux')) return null
   return html`<section class="snap" aria-labelledby="snap-title">
     <h3 class="label-caps" id="snap-title">${t.snapshotTitle}</h3>
     <div class="btn-row">

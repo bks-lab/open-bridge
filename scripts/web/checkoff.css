@@ -41,6 +41,14 @@
 .co .co-words { margin: 0; font-size: var(--text-sm); color: var(--ink); overflow-wrap: anywhere; }
 .co-said { flex-basis: 100%; font-size: var(--text-sm); }
 
+/* what is open and not in the block: one line, unfolded on a click */
+.co-rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.co-rest-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; }
+.co-rest h3 { margin: 12px 0 0; }
+.co-rest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.co-rest-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; overflow-wrap: anywhere; }
+.co-rest .co-title { font-weight: 400; }
+
 @media (max-width: 900px) {
   .co-point { grid-template-columns: 24px minmax(0, 1fr); }
   .co-acts { grid-column: 2; justify-items: start; }

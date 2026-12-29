@@ -108,6 +108,7 @@ their defaults:
 | `triage_daily` | `false` | `true`: the triage sorts every task and inbox item once a day by itself (a small model call, a few cents); otherwise only on "sort again" |
 | `served.ask` | none | `people`, who may ask (with `auth: login` exactly one name, a subscription is for its owner alone; it may be left out when `codex` names everyone), `codex` (`people`, each on a login of their own, optional `model` and `path`), `manager` (who switches each person on their Settings page), `auth` (`login`, the service user's Claude login, or `key`), with `key` also `key_ref` (`keychain://<service>/<account>`) or `key_env` (a variable's name), `claude` (the CLI's absolute path where a service's PATH does not find it), `model` (`haiku`, `sonnet`), `daily_questions` (per person, 30). Without the block their Chat says it is not set up. Section "A person's question" |
 | `served.access` | none | `team_domain`, `aud`, `host`: a served cockpit behind a sign-in gateway, section 2. A wrong block stops the start |
+| `chat_tab` | `true` | `false`: the Chat tab leaves the bar, for whoever works with the agents in the terminal itself. The page stays: a waiting tab opened from the start page, or a question that went on in the chat, still leads there |
 | `chat_layout` | `classic` | `workspaces`: the Chat tab as cmux shows it, see [The chat as cmux](#the-chat-as-cmux) |
 | `chat_keep_hours` | `24` | quick chats and A2A agent conversations untouched this long go to the archive (below); a chat handed to a tab stays this long after the latest of its handoff, its result and its item's end; 0 keeps them, then only the limit of 30 applies. An empty chat names the time it keeps a question ("Questions stay in the list for 7 days" with `168`) |
 | `work_view` | `due` | the view the work tab opens on: `due`, `source` (By source), `jev` (By Jev) or `flow` (Work through, with `flow.enabled`); a view the tab does not offer opens Work through where the tab offers it, else the first view kept. `files` names no view of the work tab any more: the first visit of the work tab opens the Files tab once ([The Files tab](#the-files-tab)), and the work tab keeps the view it falls back to. A click on the tab's switch still picks another for this browser, until the key changes |
@@ -3202,6 +3203,12 @@ view:
 
 Answers not booked yet are kept in this browser.
 
+A short block must not hide what else is open. Where the work tab is out of the bar (`work_tab: false`), one line
+stands under the block: how many open points are not in it, and how many of those are due within a week or overdue
+(what waits on others is not counted there). **Show everything open** unfolds them by the briefing's buckets, a
+title opens its record, and the last line counts what is put off or on the watch list. Folded or not is remembered in
+this browser. Rows of a board stay on the board's page.
+
 ### The taskboard
 
 A second way to see the work, beside Work and leaving Work as it is: a page that starts from the
@@ -4359,6 +4366,7 @@ Those carry an AI mark: small calls of about a cent each, within the daily budge
 | `flow_buckets` | work | `flow.buckets.enabled`, Work through by the briefing's buckets ([Buckets](#buckets)); a fresh cockpit has it on, so Basic puts it on |
 | `describe` | work | `describe.auto`: `off`, `missing` or `stale` |
 | `triage_daily` | work | `triage_daily`; a served cockpit (`serve --served`) never sorts by itself, so there the row is not available and a save of it changes nothing |
+| `chat_tab` | chat | `chat_tab`, whether the Chat tab stands in the bar; on unless switched off, so Basic puts it on |
 | `chat_layout` | chat | `chat_layout`: `classic` or `workspaces` |
 | `files_scope` | files | `files_scope`: `active` or `all` |
 | `files_search` | files | `files_search.enabled`; the row shows the words of `files_search.block`, or says that there are none and every record may then reach the model |
@@ -4415,7 +4423,7 @@ open`, which starts it again or finds the one a login item started).
 A **preset** is a named set of feature values; a click applies it after a line that says how many
 switches it sets. Applying one sets exactly the features it names, the others keep their value, and
 the preset whose every feature has its value now is marked. Two are built in: **Basic** puts every
-feature back at its default (switches off but `flow_buckets`, the first value of each choice, the helpers off), and
+feature back at its default (switches off but `flow_buckets`, `chat_tab` and `terminal_signal`, the first value of each choice, the helpers off), and
 **Full** switches everything on (`describe: stale`, `chat_layout: workspaces`, `files_scope: all`),
 except Ask AI in Files, which should first get its block words, and `flow_only`, which hides views;
 those two it leaves as they are. More presets are files in `workflow/cockpit-presets/`, one

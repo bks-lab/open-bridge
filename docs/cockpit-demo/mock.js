@@ -480,7 +480,7 @@ const FEATURE_CATALOG = [
   ['flow_checkin', 'work', 'switch', null, 'flow', true], ['flow_prio_haiku', 'work', 'switch', null, 'flow', true],
   ['flow_seen', 'work', 'switch', null, 'flow'], ['flow_attach', 'work', 'switch', null, 'flow'], ['flow_buckets', 'work', 'switch', null, 'flow'],
   ['describe', 'work', 'choice', ['off', 'missing', 'stale'], null, true], ['triage_daily', 'work', 'switch', null, null, true],
-  ['chat_layout', 'chat', 'choice', ['classic', 'workspaces']], ['files_scope', 'files', 'choice', ['active', 'all']],
+  ['chat_tab', 'chat', 'switch'], ['chat_layout', 'chat', 'choice', ['classic', 'workspaces']], ['files_scope', 'files', 'choice', ['active', 'all']],
   ['files_search', 'files', 'switch', null, null, true],
   ['launch_model', 'helpers', 'switch', null, null, true, 'launch', 'launch'], ['ticker', 'helpers', 'switch', null, null, false, 'ticker', 'ticker'],
   ['session_guide', 'helpers', 'switch', null, null, true, 'guide', 'guide'], ['terminal_signal', 'helpers', 'switch', null, null, false, 'signal'],
@@ -491,7 +491,7 @@ const FEATURE_CATALOG = [
  *  choice at its last value, but Ask AI in Files and Only Work through left as they are */
 const FEATURE_BUILTINS = {
   // a switch is off but the one a fresh cockpit has on (features.py Feature.on)
-  basic: Object.fromEntries(FEATURE_CATALOG.map(x => [x.id, x.kind === 'choice' ? x.values[0] : ['flow_buckets', 'terminal_signal'].includes(x.id)])),
+  basic: Object.fromEntries(FEATURE_CATALOG.map(x => [x.id, x.kind === 'choice' ? x.values[0] : ['flow_buckets', 'chat_tab', 'terminal_signal'].includes(x.id)])),
   full: Object.fromEntries(FEATURE_CATALOG.filter(x => !['files_search', 'flow_only'].includes(x.id)).map(x => [x.id, x.kind === 'choice' ? x.values.at(-1) : true])),
 }
 // one preset from a file of workflow/cockpit-presets/, as an org overlay would ship it
@@ -502,7 +502,7 @@ const FEATURE_TEAM = { id: 'team', builtin: false, title: 'Team', description: '
 function featureConfig(opts, seenOn) {
   const flow = opts.flow !== false
   return { flow, flow_only: false, flow_themes: flow, flow_summary: flow, flow_instruct: flow, flow_checkin: false, flow_prio_haiku: true,
-    flow_seen: !!seenOn, flow_attach: flow, flow_buckets: false, describe: 'missing', triage_daily: false, chat_layout: opts.chat === 'workspaces' ? 'workspaces' : 'classic',
+    flow_seen: !!seenOn, flow_attach: flow, flow_buckets: false, describe: 'missing', triage_daily: false, chat_tab: true, chat_layout: opts.chat === 'workspaces' ? 'workspaces' : 'classic',
     files_scope: opts.filesScope === 'all' ? 'all' : 'active', files_search: true, launch_model: !!LAUNCH_CONFIG.enabled, ticker: !!TICKER_CONFIG.enabled,
     session_guide: true, terminal_signal: true, voice: false }
 }

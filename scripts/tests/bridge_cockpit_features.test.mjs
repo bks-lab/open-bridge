@@ -256,7 +256,7 @@ test('mock: the demo carries the whole catalogue, two built-in presets and one f
   const f = mock.buildState(NOW).features
   const ids = f.items.map(x => x.id)
   for (const id of ['work_tab', 'flow', 'flow_only', 'flow_themes', 'flow_summary', 'flow_instruct', 'flow_checkin', 'flow_prio_haiku', 'flow_seen', 'flow_attach',
-    'describe', 'triage_daily', 'chat_layout', 'files_scope', 'files_search', 'launch_model', 'ticker', 'session_guide', 'voice']) assert.ok(ids.includes(id), id)
+    'describe', 'triage_daily', 'chat_tab', 'chat_layout', 'files_scope', 'files_search', 'launch_model', 'ticker', 'session_guide', 'voice']) assert.ok(ids.includes(id), id)
   assert.equal(f.overridden, 0)
   assert.deepEqual(f.presets.filter(p => p.builtin).map(p => p.id), ['basic', 'full'])
   assert.ok(f.presets.some(p => !p.builtin && p.title))
@@ -493,9 +493,9 @@ test('features area: each preset card sketches what it sets, one mark per featur
     assert.equal(marks.length, s.features.items.length, s.features.presets[i].id)
     assert.deepEqual(marks.map(m => m.getAttribute('class')), board.map(d => `is-${d.state}`), s.features.presets[i].id)
   }
-  // basic lights only the switches a fresh cockpit has on (Work through by the briefing's buckets, Projects in the
-  // terminal), full all it names
-  assert.equal(radios[0].$$('.view-thumb-board i.is-on').length, 2)
+  // basic lights only the switches a fresh cockpit has on (Work through by the briefing's buckets, the Chat tab,
+  // Projects in the terminal), full all it names
+  assert.equal(radios[0].$$('.view-thumb-board i.is-on').length, 3)
   assert.ok(radios[1].$$('.view-thumb-board i.is-on').length > 10)
 })
 
