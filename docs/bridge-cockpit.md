@@ -2567,7 +2567,10 @@ seen yet below it. A stored link to the old tab lands there.
 into page rows, read only, one `kind: command` section each: `overview` (one
 gauge per family), `machines` (`infra/remotes/`, online or offline live from
 `tailscale status`, an always-on machine (`capabilities: [arm]`) offline is
-red), `workloads --source <file | ssh:host:path>` (the workers of a host that
+red; a machine the active tailnet does not know is "not visible from here",
+never offline, and `--via <ssh host>` asks a machine that stays in the right
+tailnet about those; a dual boot machine names its other systems in
+`network.tailscale_names`), `workloads --source <file | ssh:host:path>` (the workers of a host that
 need a look, worst first, from a `workload reconcile --json` report the host
 writes itself with `stamp`; the report's age shows, older than 70 min warns)
 and `accounts` (`identity/accounts/`: provider, owner, how many subscriptions,
