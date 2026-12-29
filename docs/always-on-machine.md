@@ -128,6 +128,15 @@ so the puller must rebase and push such commits as it does for the inbox, extend
 Two machines now append to `work/log.md`. The root `.gitattributes` ships `work/log.md merge=union` for that reason;
 keep the line if your instance carries its own `.gitattributes`, or every rebase over a log row conflicts.
 
+### Your own computer answers, the arm acts
+
+A yes on your computer's cockpit is a file on its disk until somebody commits and pushes it, and the arm does nothing.
+`cockpit.sync_inbox: true` in `bridge-config.yaml` closes that gap: after each answer the cockpit commits the folder of
+that inbox item and pushes it (`scripts/work-sync.py --shared`). It never rebases, stashes or touches another file, since
+people and agents work in that checkout. Did the arm push in the meantime, or do other commits of yours wait, the item
+goes out as a commit of its own on top of the upstream, and your next merge finds the same files on both sides. Without a
+network, or during a merge, it waits and tries again. A decision on a task's file stays local, no machine acts on it.
+
 The [push guard](../rules/push-guard.md) is unchanged. The machine pushes to your
 private origin. A `user/*` branch still never reaches a public upstream, and the
 pre-push hook on the machine's clone (`git config core.hooksPath scripts/hooks`)

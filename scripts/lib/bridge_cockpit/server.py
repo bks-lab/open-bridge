@@ -308,7 +308,7 @@ class App:
         self.markers = Markers(self.root)
         self.launches = Launches(self.state_dir, clock)   # every start handed to a tab, for the return channel (returns.py)
         self.graph = Graph(self.root)                       # the inner room's knowledge graph (graph.py)
-        self.work_sync = self.make_work_sync() if cfg.served else None
+        self.work_sync = self.make_work_sync() if cfg.served or cfg.sync_inbox else None
         self.asks_enabled = True   # the tab poll reads what the waiting tabs ask (tabs.py, asks.py); tests switch it off
         self.tabs = TabPoller(self)
         self.review = Review(self)
@@ -563,11 +563,11 @@ class App:
     def make_work_sync(self) -> WorkSync:
         def run(paths: list[str], person: str) -> int:
             argv = [self.runner.python, self.runner.script("scripts/work-sync.py"), "--root", str(self.root),
-                    "--actor", person]
+                    "--actor", person, *(() if self.cfg.served else ("--shared",))]
             for path in paths:
                 argv += ["--path", path]
             return self.runner.run(argv, WORK_SYNC_TIMEOUT_S).code
-        return WorkSync(self.root, self.state_dir, run, self.log_error)
+        return WorkSync(self.root, self.state_dir, run, self.log_error, shared=not self.cfg.served)
 
     def driver_caps(self, fresh: bool = False) -> list[str]:
         """The verbs the terminal driver serves (workplace.py caps): what the page may offer for a tab.
@@ -1129,7 +1129,8 @@ class App:
         self.history.backfill(self.root, self.state_dir / "audit.log")   # closes from before the history
         loops = [(self.collector.worker, "collect"), (self.watcher.loop, "watch"), (self.ticker.loop, "ticker-loop")]
         loops += [] if self.cfg.served else [(self.rounds.loop, "rounds")]
-        loops += [(self.work_sync.loop, "work-sync")] if self.work_sync else [(self.tabs.loop, "tabs")]
+        loops += [] if self.cfg.served else [(self.tabs.loop, "tabs")]
+        loops += [(self.work_sync.loop, "work-sync")] if self.work_sync else []
         for target, name in loops:
             thread = threading.Thread(target=target, name=f"bridge-cockpit-{name}", daemon=True)
             thread.start()

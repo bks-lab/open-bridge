@@ -572,13 +572,13 @@ class Actions(LaunchSteps, WorkVerbs, TabVerbs, ChatVerbs, PageVerbs):
                 else:
                     with self.write_lock:
                         ctx.locked = True
-                        syncs = self.app.work_sync if viewer is not None else None
+                        syncs = self.app.work_sync if viewer is not None or self.app.cfg.sync_inbox else None
                         before = syncs.snapshot() if syncs else None
                         try:
                             own()
                         finally:
                             if syncs:
-                                syncs.after(before, viewer)   # a refused step may already have written
+                                syncs.after(before, viewer or "cockpit")   # a refused step may already have written
         finally:
             # what a verb names is read anew by the Activity tab (activity.py keeps a feed CACHE_MS); a plan of the
             # instruction line changes nothing
