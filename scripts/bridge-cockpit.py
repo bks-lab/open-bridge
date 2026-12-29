@@ -154,6 +154,12 @@ def plain(port: int, local_name: str | None = None) -> str:
     return f"http://{local_name}.localhost:{port}/" if local_name else f"http://127.0.0.1:{port}/"
 
 
+def addresses(port: int, local_name: str | None = None) -> str:
+    """The address for a person to read: with a name of its own also the plain one, since some built-in browsers
+    refuse http on a .localhost name"""
+    return plain(port, local_name) + (f" (also {plain(port)})" if local_name else "")
+
+
 def start_line(port: int) -> str:
     """The first line a serve prints, dated, so stdout.log says when each start happened"""
     return f"{time.strftime('%Y-%m-%dT%H:%M:%S')} bridge-cockpit {VERSION} on {plain(port)}"
@@ -458,7 +464,7 @@ def cmd_status(args, root: Path, state_dir: Path) -> int:
     if args.json:
         print(json.dumps(out))
     elif info:
-        print(f"running: pid {out['pid']}, {out['address']}, {out['clients']} page(s) open, "
+        print(f"running: pid {out['pid']}, {addresses(info['port'], info.get('local_name'))}, {out['clients']} page(s) open, "
               f"relay {'online' if out['relay_online'] else 'offline'}")
     else:
         print("not running")

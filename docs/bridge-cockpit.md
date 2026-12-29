@@ -304,6 +304,8 @@ server would need port 80, which only an administrator may open. A value that is
 no DNS label stops the start, as a bad port does. After setting it, `stop` and
 `open` (the running server keeps the names it started with); the cookie belongs
 to one name, so the new address asks for one login link, which `open` brings.
+Some built-in browsers refuse http on such a name; `status` prints the plain
+`127.0.0.1` address beside it.
 Two Bridges on one computer take two names.
 
 **Try it without a Bridge.** A live demo with invented data runs on the

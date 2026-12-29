@@ -62,12 +62,14 @@ TASK_FRAME = {
 def source_prefix(argv: list[str], sources: frozenset | tuple) -> int | None:
     """How many items after the interpreter belong to a source: its script and the arguments it is always
     called with (a broker's `--broker <name>`); None when argv starts no source. A source is the absolute
-    script path, or (path, args) for one that carries arguments (runner.source_entry)."""
+    script path, or (path, args) for one that carries arguments (runner.source_entry). One script may be listed
+    with and without arguments, and a set has no order: the longest match counts."""
+    best = None
     for entry in sources:
         path, args = (entry, ()) if isinstance(entry, str) else (entry[0], tuple(entry[1]))
         if argv[1] == path and tuple(argv[2:2 + len(args)]) == args:
-            return 1 + len(args)
-    return None
+            best = max(best or 0, 1 + len(args))
+    return best
 
 
 def argv_ok(argv: list[str], python: str, script: str, sources: frozenset | tuple = ()) -> bool:
