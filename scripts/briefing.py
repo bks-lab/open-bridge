@@ -2271,9 +2271,30 @@ def log_row(text: str, now: dt.datetime, row: str, marker: str, block: str) -> s
     return "\n".join(lines) + "\n"
 
 
+def row_facts(item: dict) -> list:
+    """A command row's own words about itself, `facts` [{label, text}], as [(label, text)] without line breaks."""
+    out = []
+    for f in item.get("facts") if isinstance(item.get("facts"), list) else []:
+        if isinstance(f, dict):
+            label, text = (" ".join(str(f.get(k) or "").split()) for k in ("label", "text"))
+            if label.strip(":") and text:
+                out.append((label.strip(":")[:40], text))
+    return out
+
+
+def filed_detail(item: dict) -> str | None:
+    """What an item filed from a row says beside its title: the row's `facts`, a line `Label: text` each (the
+    daily block reads them back as facts), and its link."""
+    lines = [f"{label}: {text}" for label, text in row_facts(item)]
+    return "\n".join([*lines, *([str(item["url"])] if item.get("url") else [])]) or None
+
+
 def filed_summary(section_title: str, item: dict) -> str:
     """The title of an inbox item filed from a section row: the section, the row's own words and its state.
-    An issue or PR id stays (a person can open it); any other id is plumbing and stays out (07.11.2026)."""
+    An issue or PR id stays (a person can open it); any other id is plumbing and stays out (07.11.2026).
+    A row that explains itself (`facts`) has a title made for a person: it stands alone."""
+    if item.get("title") and row_facts(item):
+        return " ".join(str(item["title"]).split())
     rid = str(item.get("id") or "")
     ref = rid if re.match(r"^[\w.-]+/[\w.-]+#\d+$", rid) else ""
     label = item.get("raw_state") or item.get("state") or ""
@@ -2362,7 +2383,7 @@ def file_to_inbox(box, profile: dict, result: dict) -> tuple:
             summary = filed_summary(entry["title"], item)
             existing = [i for i in box.items() if i.key == key and i.state not in ("done",)]
             box.add(source=f"briefing/{pid}", kind="finding", summary=summary,
-                    detail=item.get("url"), urgency=rule.get("urgency", "today"), gate=rule.get("gate", "your-yes"),
+                    detail=filed_detail(item), urgency=rule.get("urgency", "today"), gate=rule.get("gate", "your-yes"),
                     key=key, closer="reporter")      # this function closes it when the row is gone
             if not existing:
                 filed += 1
@@ -2380,6 +2401,46 @@ def file_to_inbox(box, profile: dict, result: dict) -> tuple:
             box.close(item.id, note="no longer in the briefing source")
             closed += 1
     return filed, closed
+
+
+def close_gone(box, root: Path, profile: dict, result: dict) -> int:
+    """Close what this machine's last briefing filed and a later look no longer shows, so a finding that was settled
+    in the meantime does not wait for the next briefing. Files nothing. For the cockpit's pass, which reads the same
+    sections all day (its profile, or the one it extends, is the briefing that filed).
+
+    Only what this machine saw itself: the row stood in the snapshot of its last briefing (a probe of this computer
+    says nothing about a finding another one filed), and the section completed after that briefing, not from rows
+    kept before it. What it closes also leaves this run's own rows, read a moment before."""
+    closed = set()
+    for pid in dict.fromkeys(p for p in (profile.get("id"), profile.get("extends")) if isinstance(p, str)):
+        last = load_snapshot(root, pid)
+        filed_at = _when_of((last or {}).get("collected_at"))
+        if filed_at is None:
+            continue
+        shown = {s.get("id"): {str(i.get("id")) for i in s.get("items") or []} for s in last.get("sections") or []}
+        gone = set()
+        for entry in result["sections"]:
+            looked_at = _when_of(entry.get("cached_at") or result.get("collected_at"))
+            if entry["status"] == "ok" and not entry.get("stale") and looked_at and looked_at > filed_at:
+                now = {str(i.get("id")) for i in entry.get("all", entry["items"])}
+                gone |= {f"{KEY_PREFIX}{pid}:{entry['id']}:{i}" for i in shown.get(entry["id"], set()) - now}
+        for item in box.open_items() if gone else []:
+            if item.key in gone and item.closer == "reporter" and item.source == f"briefing/{pid}":
+                box.close(item.id, note="no longer in the briefing source")
+                closed |= {item.id, f"inbox:{item.id}"}
+    for entry in result["sections"] if closed else []:
+        for rows in ("items", "all"):
+            if isinstance(entry.get(rows), list):
+                entry[rows] = [i for i in entry[rows] if i.get("id") not in closed]
+    return len(closed) // 2
+
+
+def _when_of(value) -> dt.datetime | None:
+    """A time as the run writes it, comparable with every other; None for none."""
+    try:
+        return dt.datetime.fromisoformat(str(value or "")).astimezone()
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------- render
@@ -2956,6 +3017,9 @@ def main(argv=None) -> int:
                            help="add the cockpit's Setup page (scripts/bridge-setup.py); the cockpit passes it")
             p.add_argument("--cockpit-pages", action="store_true",
                            help="add the cockpit's Briefing and Log where the profile has no such page; the cockpit passes it")
+            p.add_argument("--close-gone", action="store_true",
+                           help="close the items this machine's last briefing filed whose row is gone since; files "
+                                "nothing; the cockpit passes it")
             p.add_argument("--skip-page", action="append", default=[], metavar="PAGE",
                            help="leave out this page of view.pages and the sections only it names (repeatable; "
                                 "the cockpit passes what Settings, On this machine switched off)")
@@ -3127,6 +3191,8 @@ def main(argv=None) -> int:
         result["inbox"] = {"filed": filed, "closed": closed}
         result["housekeeping"] = housekeep(root, ctx.now, summary=_summary(result, profile, args.style),
                                            profile_id=profile["id"])
+    elif getattr(args, "close_gone", False):
+        close_gone(_inbox().Inbox(root / "work" / "inbox", actor="briefing"), root, profile, result)
     result["running"] = running_record(root, ctx.now)         # never saved, as the settled record
     result["number_book"] = number_book(root, profile["id"], ctx.now)       # never saved in the snapshot either
 

@@ -24,6 +24,9 @@ export const coText = (p, state) => (p.own ? String(state.texts?.[p.id] ?? '').t
 /** The step picked for a point: the person's, while the row still offers it, else the suggested one */
 export const coAnswer = (p, state) => (coText(p, state) ? p.own.id : p.steps.some(a => a.id === state.answers[p.id]) ? state.answers[p.id] : p.suggest)
 
+/** What the picked answer does, in the command's own words; '' while none is picked or it says nothing */
+export const coDoes = (p, state) => coSteps(p).find(a => a.id === coAnswer(p, state))?.does ?? ''
+
 /** What the button books: every point that has an answer and is not left out */
 export const coPicks = (points, state) => points.filter(p => !state.skip.includes(p.id))
   .map(p => ({ id: p.id, index: p.index, title: p.title, action: coAnswer(p, state), ...(coText(p, state) ? { text: coText(p, state) } : {}) })).filter(x => x.action)

@@ -1074,6 +1074,12 @@ The evidence is a hint, not a finding. Before the agent shows the block it check
 source and writes down what it saw: `daily-block.py suggest <nr> <step|none> "<finding>"`. A point left out
 three times loses its suggestion and asks whether it can go.
 
+**What a point says.** Its title, why it is here and one sentence on what it is about stand there without a
+click. Opened, it lists what is to be done, what holds afterwards and the text as it was filed. For a task and an
+inbox item these words come from the brief (`cockpit.describe`); a title that is a path, an id or a whole sentence
+gives way to the brief's name, and the original follows as "As filed". A finding the briefing filed explains itself
+([§ Inbox rules](#inbox-rules)). Each answer says what it does before it is booked.
+
 **What an answer does.** `done` and `outdated` close the task or item, `later` and `waiting` let it rest
 until the Monday after `later_days` (or the day named), `mine` and `bridge` only keep it out of the block for
 `rest_days`, and `bridge` also hands back an order for an agent tab. `text` takes a sentence of the person's own:
@@ -1157,6 +1163,21 @@ to_inbox:
 A rule matches any field a row carries: `state`, `category`, `raw_state`,
 `type`, `assigned_to_me`, `untasked` and the rest of what its provider writes.
 
+**A finding a person can decide on.** The title of a filed item is made of the section, the row's title and its
+state, which reads like a log line. A `command` row that carries `facts` is filed in its own words instead: its
+title as it stands, and one line per fact as the item's text.
+
+```json
+{"id": "backup/nightly", "title": "The backup is two days old", "state": "blocked",
+ "facts": [{"label": "What happened", "text": "The nightly copy has not run since Sunday."},
+           {"label": "What it means for you", "text": "What you changed since then exists only once."},
+           {"label": "Advice", "text": "You do it: the job is started again and the first copy checked."},
+           {"label": "Technical", "text": "launchctl kickstart -k gui/501/example.backup"}]}
+```
+
+The first fact is what the point is about: the daily block shows it without a click, the others when the point is
+opened. Commands and paths belong in the last one, never in the title.
+
 The key is `briefing:<profile>:<section>:<item>`, so a repeat is one item,
 and a dropped key stays quiet. When the row is gone, the item closes on the
 next run **in which that section completed**; an errored section closes
@@ -1164,6 +1185,10 @@ nothing, because a failed lookup is no evidence that the row is gone (the
 same rule the advice checks follow). For the same reason a row whose
 `unknown` names a field a rule asks about keeps the item that rule filed.
 Filing needs `--file`, which the briefing workflow passes.
+
+Between two briefings the cockpit reads the same sections all day. Its pass (`collect --close-gone`) files nothing,
+but closes what the last briefing **on this machine** filed and a later look no longer shows. A finding another
+computer filed stays: a probe that runs here says nothing about it.
 
 ## Profiles shared by an org
 

@@ -1159,8 +1159,8 @@ export function buildState(now = Date.now(), opts = {}) {
 
   // the check-off page (a `kind: command` section with `view: checkoff`). Only with ?checkoff=1, for the smoke test
   if (!empty && opts.checkoff === true) {
-    const actions = [{ id: 'done', label: 'Done' }, { id: 'outdated', label: 'Outdated' }, { id: 'later', label: 'Later' },
-      { id: 'other', label: 'Something else …', text: true }]
+    const actions = [{ id: 'done', label: 'Done', does: 'Closes the point as done.' }, { id: 'outdated', label: 'Outdated', does: 'Closes the point, nobody needs it any more.' },
+      { id: 'later', label: 'Later', does: 'Rests for two weeks, then it comes back.' }, { id: 'other', label: 'Something else …', text: true, does: 'Say in your own words what should happen.' }]
     const co = (i, id, title, detail, suggest, check = {}) => item(i, { title, detail, actions, row_id: id, ask: true, key: `item:checkoff/block/${id}`,
       check: { suggest, record: null, facts: [], ...check } })
     pages.push({ id: 'checkoff', title: 'Check off', badge: { kind: 'none' }, sections: [

@@ -3183,7 +3183,8 @@ view:
         - {id: daily-block, view: checkoff, detail: why}
 ```
 
-- **Answers**: each point shows its steps with the suggested one picked. One button books every
+- **Answers**: each point shows its steps with the suggested one picked. A step may carry `does`, a sentence on
+  what it does: it stands under the picked answer, and on the others when the mouse rests on them. One button books every
   point, one after the other, each by its row's own id. A point that fails stays in the list.
 - **Details**: a click on the title opens the facts and a chat bar. A question is answered right there,
   in a chat about this point that only reads. Anything else becomes the point's answer in your own
@@ -4700,7 +4701,9 @@ nothing a stranger could trigger:
   `work/onboarding-state.yaml`, through the same row step and undo as any command row, no verb of
   its own ([The Setup page](#the-setup-page));
 - the server collects with `--no-save`: the page never moves the "since last
-  time" baseline of your text briefing;
+  time" baseline of your text briefing. Its pass writes one thing: it
+  closes a finding this machine's last briefing filed once the source no longer shows it
+  ([Inbox rules](briefings.md#inbox-rules));
 - every POST except `/api/reload` and `/api/presence` (whether a page is
   visible, sent on every tab switch, and whether it shows Bridges) leaves one line in `.bridge/cockpit/audit.log`,
   never a text and never the key: a write action through `/api/action` (time,
