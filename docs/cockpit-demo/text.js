@@ -1967,7 +1967,7 @@ const en = {
       work_tab: 'Work tab', flow: 'Work through', flow_only: 'Only Work through', flow_themes: 'Themes', flow_summary: 'Summary of the activity',
       flow_instruct: 'Instruction line', flow_checkin: 'Look before a check-in', flow_prio_haiku: 'Read in with Haiku',
       flow_seen: 'Read marks', flow_attach: 'Attach a document', flow_buckets: 'By the briefing\'s buckets', describe: 'Briefs by themselves', triage_daily: 'Daily sort',
-      chat_layout: 'Chat layout', files_scope: 'Which tasks are files', files_search: 'Ask AI in Files',
+      chat_tab: 'Chat tab', chat_layout: 'Chat layout', files_scope: 'Which tasks are files', files_search: 'Ask AI in Files',
       launch_model: 'Model choice', ticker: 'News ticker', session_guide: 'Decision guide', terminal_signal: 'Projects in the terminal', voice: 'Voice',
     },
     explain: {
@@ -1984,6 +1984,7 @@ const en = {
       flow_buckets: 'Every point in one bucket of the briefing, one card at a time with the bucket\'s answers. Everything else under More.',
       describe: 'A small model writes each item\'s brief ahead: goal, story, acceptance. The button on a card works when off too.',
       triage_daily: 'Sorts every task and inbox item once a day by itself, otherwise only on sort again.',
+      chat_tab: 'The Chat tab stands in the bar. Off, it leaves the bar, for whoever works with the agents in the terminal; a tab that waits can still be opened and answered from the start page.',
       chat_layout: 'Classic lists the agent tabs. Workspaces shows each workspace with its tabs and its work beside them.',
       files_scope: 'In progress: the tasks being done or in review. Every task: all tasks and streams but the closed ones.',
       files_search: 'One model call over the records listed, only on a click.',
@@ -3893,7 +3894,7 @@ const de = {
       work_tab: 'Arbeitstab', flow: 'Abarbeiten', flow_only: 'Nur Abarbeiten', flow_themes: 'Themen', flow_summary: 'Zusammenfassung der Aktivität',
       flow_instruct: 'Anweisungszeile', flow_checkin: 'Vor der Nachfrage nachsehen', flow_prio_haiku: 'Mit Haiku einlesen',
       flow_seen: 'Gelesen-Marken', flow_attach: 'Dokument anhängen', flow_buckets: 'Nach den Fächern des Briefings', describe: 'Beschreibungen von selbst', triage_daily: 'Täglich einschätzen',
-      chat_layout: 'Chat-Ansicht', files_scope: 'Welche Aufgaben Akten sind', files_search: 'KI fragen in den Akten',
+      chat_tab: 'Chat-Tab', chat_layout: 'Chat-Ansicht', files_scope: 'Welche Aufgaben Akten sind', files_search: 'KI fragen in den Akten',
       launch_model: 'Modellwahl', ticker: 'Nachrichtenband', session_guide: 'Entscheidungshilfe', terminal_signal: 'Projekte im Terminal', voice: 'Sprachausgabe',
     },
     explain: {
@@ -3910,6 +3911,7 @@ const de = {
       flow_buckets: 'Jeder Punkt in einem Fach des Briefings, eine Karte nach der anderen mit den Antworten des Fachs. Alles andere unter Mehr.',
       describe: 'Ein kleines Modell schreibt die Beschreibung jedes Eintrags vorab: Ziel, Story, Abnahme. Der Knopf auf der Karte geht auch, wenn es aus ist.',
       triage_daily: 'Schätzt jede Aufgabe und jeden Eingang einmal am Tag von selbst ein, sonst nur auf neu einschätzen.',
+      chat_tab: 'Der Chat steht als Tab in der Leiste. Ist er aus, verschwindet der Tab, etwa wenn du mit den Agenten im Terminal arbeitest. Ein wartender Tab lässt sich weiter von der Startseite öffnen und beantworten.',
       chat_layout: 'Klassisch listet die Agenten-Tabs. Workspaces zeigt jeden Workspace mit seinen Tabs und seiner Arbeit daneben.',
       files_scope: 'In Arbeit: die Aufgaben in Arbeit oder im Review. Alle Aufgaben: alle Aufgaben und Streams außer den erledigten.',
       files_search: 'Ein Modellaufruf über die gelisteten Akten, nur auf Klick.',

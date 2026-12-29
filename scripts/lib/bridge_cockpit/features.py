@@ -71,6 +71,7 @@ CATALOG: tuple[Feature, ...] = (
     Feature("flow_buckets", "work", "switch", requires="flow", path=("flow", "buckets", "enabled"), on=True),
     Feature("describe", "work", "choice", ("off", "missing", "stale"), ai=True, path=("describe", "auto")),
     Feature("triage_daily", "work", "switch", ai=True, path=("triage_daily",)),
+    Feature("chat_tab", "chat", "switch", path=("chat_tab",), on=True),
     Feature("chat_layout", "chat", "choice", ("classic", "workspaces"), path=("chat_layout",)),
     Feature("files_scope", "files", "choice", ("active", "all"), path=("files_scope",)),
     Feature("files_search", "files", "switch", ai=True, path=("files_search", "enabled")),

@@ -703,7 +703,9 @@ class App:
                 "tour": self.tour_state(), "work": self.work_state(), "themes": self.themes.state(), "seen": self.seen.state(),
                 # the model calls of the Activity tab and the instruction line: the runs left today (activity.py)
                 "flow_ai": self.activity.flow_ai(),
-                "rooms": {"layout": self.cfg.chat_layout, "root": str(self.root), "control": self.cfg.control,
+                "rooms": {"layout": self.cfg.chat_layout,
+                          **({} if getattr(self.cfg, "chat_tab", True) else {"tab": False}),     # cockpit.chat_tab: not in the bar
+                          "root": str(self.root), "control": self.cfg.control,
                           "bridges": self.bridges.state()}}
 
     def work_state(self) -> dict:

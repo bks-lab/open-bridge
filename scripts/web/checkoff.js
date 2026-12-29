@@ -103,3 +103,31 @@ export function coParse(text, points, words) {
   out.n = Object.keys(out.answers).length + out.skip.length
   return out
 }
+
+const REST_SOON_DAYS = 7
+const REST_BUCKETS = ['do', 'plan', 'delegate', 'waiting']
+
+/** What is open and not in the block, so a short block hides nothing: {groups [{id, title, rows [{key, title, why,
+ *  record}]}], n, soon, later, list}. Every row of the model once, in the briefing's buckets, the rest (what runs or
+ *  rests) as `other`; a row of a board stands on its own page and is left out. `soon`: due within a week or overdue,
+ *  without what waits on others. `later` and `list` are the counts put out of sight (model.aside) */
+export function coRest(model, points, nowMs) {
+  const inBlock = new Set((points ?? []).filter(p => p.record).map(p => `${p.record.kind}:${p.record.id}`))
+  const limit = new Date(nowMs + REST_SOON_DAYS * 864e5).toISOString().slice(0, 10)
+  const groups = new Map([...REST_BUCKETS, 'other'].map(id => [id, []]))
+  const seen = new Set()
+  let soon = 0
+  for (const sec of model?.sections ?? []) {
+    for (const r of sec.rows ?? []) {
+      const record = r.inbox_id ? { kind: 'inbox', id: r.inbox_id } : r.task ? { kind: 'task', id: r.task } : null
+      if (seen.has(r.key) || (record ? inBlock.has(`${record.kind}:${record.id}`) : sec.id === 'track')) continue
+      seen.add(r.key)
+      const bucket = REST_BUCKETS.includes(r.bucket) ? r.bucket : 'other'
+      groups.get(bucket).push({ key: r.key, title: r.title, why: (r.why ?? []).join(' · '), record })
+      if (r.due && r.due <= limit && bucket !== 'waiting') soon += 1
+    }
+  }
+  const title = id => (model?.buckets ?? []).find(b => b.id === id)?.title ?? null
+  const out = [...groups].filter(([, rows]) => rows.length).map(([id, rows]) => ({ id, title: title(id), rows }))
+  return { groups: out, n: out.reduce((n, g) => n + g.rows.length, 0), soon, later: model?.aside?.later ?? 0, list: model?.aside?.list ?? 0 }
+}

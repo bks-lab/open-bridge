@@ -6,7 +6,7 @@
 // The rules every component keeps stand at the head of components.js.
 
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { coAnswer, coAsks, coDoes, coText, coParse, coPicks, coPoints, coSum, soloPoint } from '../logic.js'
+import { coAnswer, coAsks, coDoes, coText, coParse, coPicks, coPoints, coRest, coSum, soloPoint } from '../logic.js'
 import { T } from '../text.js'
 import { PointView, useSoloLoad } from './flowpoint.js'
 import { ChatThread } from './chat.js'
@@ -61,7 +61,12 @@ function InboxRecord({ id, s, c }) {
 
 function Record({ record, s, c, onBack }) {
   const t = T().checkoff
-  useEffect(() => { globalThis.scrollTo?.(0, 0) }, [record.id, record.file])
+  useEffect(() => {
+    globalThis.scrollTo?.(0, 0)
+    // a wide page scrolls in a box of its own: then the record's head is still above it
+    const el = globalThis.document?.querySelector?.('.tb-record')
+    if (el?.getBoundingClientRect?.().top < 0) el.scrollIntoView({ block: 'start' })
+  }, [record.id, record.file])
   if (record.kind === 'task') return html`<${TbRecord} slug=${record.id} s=${s} c=${c} onBack=${onBack} backWord=${t.back} />`
   if (record.kind === 'inbox') {
     return html`<div class="flow tb-record"><${InboxRecord} id=${record.id} s=${s} c=${{ loadInbox: c.loadInbox, loadTask: c.loadTask, back: onBack, ctl: c }} /></div>`
@@ -135,6 +140,26 @@ function Point({ p, n, s, c, state, open, busy, onOpen, onAnswer, onSkip, onReco
   </li>`
 }
 
+/** One line under the block: what is open and not in it, and how much of that is due soon; a click unfolds the list,
+ *  a title there opens its record. Only where no work tab shows it (cockpit.work_tab: false) */
+function Rest({ points, s, onRecord }) {
+  const t = T().checkoff
+  const key = 'cockpit.checkoff.rest'
+  const [open, setOpen] = useState(() => { try { return globalThis.localStorage?.getItem(key) === '1' } catch { return false } })
+  const rest = coRest(s.model, points, s.now || Date.now())
+  if (!rest.n) return null
+  const flip = () => { try { globalThis.localStorage?.setItem(key, open ? '0' : '1') } catch { /* this visit only */ } setOpen(!open) }
+  return html`<section class="co-rest" aria-label=${t.restShow}>
+    <p class="co-rest-head"><span class="muted">${t.rest(rest.n, rest.soon)}</span>
+      <button type="button" class="btn btn-secondary btn-sm co-rest-toggle" aria-expanded=${String(open)} onClick=${flip}><span class="btn-label">${open ? t.restHide : t.restShow}</span></button></p>
+    ${open ? html`${rest.groups.map(g => html`<h3 class="label-caps" key=${g.id}>${g.title ?? T().flow.buckets.defaults[g.id]?.title ?? t.restOther} <span class="mono">${g.rows.length}</span></h3>
+      <ul class="co-rest-list">${g.rows.map(r => html`<li class="co-rest-row" key=${r.key}>
+        ${r.record ? html`<button type="button" class="co-title" onClick=${() => onRecord(r.record)}>${r.title}</button>` : html`<span>${r.title}</span>`}
+        ${r.why ? html`<span class="co-why">${r.why}</span>` : null}</li>`)}</ul>`)}
+      ${rest.later || rest.list ? html`<p class="muted small">${t.restAside(rest.later, rest.list)}</p>` : null}` : null}
+  </section>`
+}
+
 /** A `kind: command` section as a check-off block (PageSection, `view: checkoff`) */
 export function CheckOff({ items, page, section, s, c }) {
   const t = T().checkoff
@@ -206,5 +231,7 @@ export function CheckOff({ items, page, section, s, c }) {
       </form>
       ${said ? html`<p class="muted small" role="status">${said.ok ? t.said(said.n) : t.unsaid}</p>` : null}`
       : html`<${Empty}>${section.empty || T().empty}<//>`}
+    ${s.work?.tab === false && (page.sections ?? []).filter(x => x.view === 'checkoff').at(-1)?.id === section.id
+      ? html`<${Rest} points=${points} s=${s} onRecord=${setRecord} />` : null}
   </div>`
 }

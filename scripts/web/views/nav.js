@@ -323,6 +323,10 @@ export function headBadgeOf(s, page) {
 /** Whether the work tab stands in the bar (cockpit.work_tab; the state names it only when it is off) */
 export const workTabOn = s => s.work?.tab !== false
 
+/** Whether the Chat tab stands in the bar (cockpit.chat_tab; the state names it only when it is off). Off, the page
+ *  itself still opens where a way needs it: a waiting tab, a question that went on in the chat */
+export const chatTabOn = s => s.rooms?.tab !== false
+
 function pageList(s) {
   // In front the few tabs of every day: Start, Today, the files right after it (filesOn: a tab of their own since
   // round 6c), Chat and the profile's main pages (Work, Operations).
@@ -345,7 +349,7 @@ function pageList(s) {
   const pages = (s.model?.pages ?? []).filter(p => p.group !== 'day' && p.group !== 'work' && p.group !== 'settings' && p.group !== 'rooms' && !parentOf(s, p.id))
   // a fixed page behind More, unless it stands under another one (fixedSubs)
   const tab = (id, on) => (on && !parentOf(s, id) ? [{ id, more: true }] : [])
-  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(delegationsOn(s) ? [{ id: DELEGATIONS_PAGE }] : []), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), { id: CHAT_PAGE }, ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
+  return [{ id: START_PAGE }, ...(work ? [{ id: 'briefing' }] : pages.filter(isBlock).map(p => ({ id: p.id }))), ...(delegationsOn(s) ? [{ id: DELEGATIONS_PAGE }] : []), ...(filesOn(s) ? [{ id: FILES_PAGE }] : []), ...(chatTabOn(s) ? [{ id: CHAT_PAGE }] : []), ...tab(SESSIONS_PAGE, !sessionsInFlow(s)),
     ...(delegationsOffered(s) ? [{ id: DELEGATIONS_PAGE, more: true }] : []),
     ...(s.workers?.status === 'none' || parentOf(s, WORKERS_PAGE) ? [] : [{ id: WORKERS_PAGE, more: true }]),
     ...tab(AGENTS_PAGE, (s.agents?.peers ?? []).length && !agentsInChat(s)),

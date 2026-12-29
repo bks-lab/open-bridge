@@ -500,9 +500,11 @@ export function PageSection({ page, section, s, c, q = '', topic = null }) {
   // nothing found: a section that says so in one quiet line, or none at all when the profile asks
   const quiet = !items.length && section.status !== 'error' && section.status !== 'skipped' && !(gh && ghFiltered(ghFilter))
   if (quiet && section.hide_empty) return null
+  // without the work tab an empty check-off block still says what else is open, so it is drawn whole (checkoff.js Rest)
+  const checksOff = section.view === 'checkoff' && section.kind === 'command' && s.work?.tab === false
   // kept on the page for what reads it there (an account's services, the badge, the alarm): drawn only with a finding
   if (section.hide_ok && !section.bad && section.status !== 'error') return null
-  if (quiet) {
+  if (quiet && !checksOff) {
     return html`<section class="panel psec psec-quiet" aria-labelledby=${`ps-${page.id}-${section.id}`}>
       <h2 class="sec-title" id=${`ps-${page.id}-${section.id}`}>${section.title}</h2>
       <${StateLine} token=${section.alarm ? 'success' : 'info'} word=${(words || picked !== kept) && kept.length ? t.filterNone : section.empty || t.empty} />

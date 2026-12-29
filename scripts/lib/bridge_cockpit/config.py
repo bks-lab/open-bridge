@@ -161,6 +161,8 @@ class WebConfig:
     focus_to_files: bool = False
     # whether the work tab stands in the bar (cockpit.work_tab); off, it is reached from the start page only
     work_tab: bool = True
+    # whether the Chat tab stands in the bar (cockpit.chat_tab); off, ways that need the chat still open it
+    chat_tab: bool = True
     # which tasks are files (cockpit.files_scope): "active" the doing and review ones, as the view always had;
     # "all" every task and stream but the closed ones, the queue first and the rest behind it on chips
     files_scope: str = "active"
@@ -469,6 +471,7 @@ BLOCK = {
     "session_guide": ("session_guide",), "tour": ("bool", "tour"), "setup": ("bool", "setup"),
     "work_view": ("choice", "work_view", WORK_VIEWS), "focus_to_files": ("bool", "focus_to_files"),
     "work_tab": ("bool", "work_tab"),
+    "chat_tab": ("bool", "chat_tab"),
     "files_scope": ("choice", "files_scope", FILES_SCOPES),
     "origin_map": ("origin_map",), "describe": ("describe",), "a2a_sources": ("a2a_sources",),
     "flow": ("flow",), "work_views": ("work_views",), "files_search": ("files_search",),
@@ -985,6 +988,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     setup=w["setup"] if isinstance(w.get("setup"), bool) else True,
                     work_view=work_view if work_view in work_views else fallback, work_views=work_views,
                     focus_to_files=w.get("focus_to_files") is True, work_tab=w.get("work_tab") is not False,
+                    chat_tab=w.get("chat_tab") is not False,
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
                     a2a_sources=peer_sources, projects_routine=projects_of(w.get("projects"))[0], projects_recognise=projects_of(w.get("projects"))[1],

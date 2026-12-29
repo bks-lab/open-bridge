@@ -516,7 +516,7 @@ function fixPage() {
   // the page @flow of an older cockpit: the work tab in its view; a Sessions page stored before round 6, where Running
   // now lists the sessions: Running now (meant for one release; after it the fallback below opens Today)
   else if (flowPageFor(s.ui.page, s)) ctl.setPage(s.ui.page)
-  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing' && !(s.ui.page === JEV_PAGE && s.jev?.enabled)) setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
+  else if (s.model && !pageOrder(s).includes(s.ui.page) && !parentOf(s, s.ui.page) && s.ui.page !== 'briefing' && s.ui.page !== CHAT_PAGE && !(s.ui.page === JEV_PAGE && s.jev?.enabled)) setUi({ page: workTabOn(s) ? 'briefing' : START_PAGE })
 }
 
 // the code this page runs, as the first hello named it (server.py web_stamp); a later other one is newer code

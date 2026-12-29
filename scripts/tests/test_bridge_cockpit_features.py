@@ -57,6 +57,7 @@ TABLE = {
     "flow_buckets": ("work", "switch", (), "flow", False, None, None),
     "describe": ("work", "choice", ("off", "missing", "stale"), None, True, None, None),
     "triage_daily": ("work", "switch", (), None, True, None, None),
+    "chat_tab": ("chat", "switch", (), None, False, None, None),
     "chat_layout": ("chat", "choice", ("classic", "workspaces"), None, False, None, None),
     "files_scope": ("files", "choice", ("active", "all"), None, False, None, None),
     "files_search": ("files", "switch", (), None, True, None, None),
@@ -67,7 +68,7 @@ TABLE = {
     "voice": ("page", "switch", (), None, False, None, None),
 }
 STORES = {"launch_model", "ticker", "session_guide", "terminal_signal"}
-SWITCHES_ON = {"flow_buckets", "work_tab", "terminal_signal"}       # the switches a fresh cockpit has on
+SWITCHES_ON = {"flow_buckets", "work_tab", "chat_tab", "terminal_signal"}       # the switches a fresh cockpit has on
 CONFIG_IDS = [i for i in TABLE if i not in STORES]
 
 # what each config feature is in the loaded config, read straight from the WebConfig (not through features.py)
@@ -86,6 +87,7 @@ READ = {
     "flow_buckets": lambda c: c.flow["buckets"]["enabled"],
     "describe": lambda c: c.describe["auto"],
     "triage_daily": lambda c: c.triage_daily,
+    "chat_tab": lambda c: c.chat_tab,
     "chat_layout": lambda c: c.chat_layout,
     "files_scope": lambda c: c.files_scope,
     "files_search": lambda c: c.files_search["enabled"],
