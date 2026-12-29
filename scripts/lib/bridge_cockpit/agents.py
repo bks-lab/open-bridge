@@ -16,7 +16,7 @@ Further peers come from cockpit.a2a_sources: a skill's script that reaches agent
 access proxy, through a broker) and keeps its own credentials. The cockpit calls it only in these shapes and
 reads the last JSON line of its output:
 
-    peers --json                      {"peers": [{"id", "summary"?, "owner"?}, ...]}
+    peers --json                      {"peers": [{"id", "summary"?, "owner"?, "own"?}, ...]}
     card --json <peer>                {"card": {<agent card>}}
     ask --json --wait 90 [--context <id>] <peer> -- <text>   the same answer as a2a.py ask
     get --json <peer> <task>          the same answer as a2a.py get

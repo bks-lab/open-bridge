@@ -59,7 +59,8 @@ data, like any peer answer ([SKILL.md](../SKILL.md)).
   succeeded, else the first one, never from a real system to a test one or back. Every route
   carries its own `state`, the row that of `route`. Pass `route` to `ask --to`: `ask` uses
   exactly the route it is given and never changes to another one by itself.
-- **`group` is `own`** for what `infra/instances/` names and for a peer file with `own: true`.
+- **`group` is `own`** for what `infra/instances/` names, for a peer file with `own: true` and for a
+  peer its broker client lists with `"own": true`.
 - **`state` says what was seen and when**, never "online". For a broker peer `card` proves that
   the broker answered, not the peer. `unreachable` means that the card could not be read, for
   whatever reason: a broker client that breaks on this machine looks the same, `error` says which.

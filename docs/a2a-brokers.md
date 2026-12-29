@@ -108,7 +108,7 @@ reads the last JSON line it prints:
 
 | Call | Answer |
 |---|---|
-| `<client> --broker <name> peers --json` | `{"peers": [{"id", "summary"?, "owner"?}, ...]}` |
+| `<client> --broker <name> peers --json` | `{"peers": [{"id", "summary"?, "owner"?, "own"?}, ...]}` |
 | `<client> --broker <name> card --json <peer>` | `{"card": {<agent card>}}` |
 | `<client> --broker <name> ask --json --wait <0..90> [--context <id>] <peer> -- <text>` | as `skills/a2a/scripts/a2a.py ask --json` |
 | `<client> --broker <name> get --json <peer> <task>` | as `a2a.py get --json` |
@@ -130,6 +130,8 @@ A client:
 - writes its sends into the A2A journal where it can ([a2a-journal.md](a2a-journal.md)):
   only there a round can find out what became of a send that was cut off;
 - lists each peer with the `summary` and `owner` the file gives it;
+- may list this Bridge itself with `"own": true`, when others can ask it through
+  this broker: the directory then shows it with your own Bridges;
 - may keep supporting its older single-broker setting when `--broker` is left
   out, so existing Bridges keep working while they move to files.
 
