@@ -161,6 +161,7 @@ their defaults:
 | `flow.prio.haiku.budget_per_day` | `6` | how many read-ins a day Haiku may run (the fallback included); `0` none. A run is counted before the call, also when it fails |
 | `flow.prio.haiku.model` | none | the model of Read in with Haiku, `haiku`, `sonnet` or `opus`; none: the service `cockpit-prio` of `workflow/ai-services/` (default Haiku) |
 | `a2a_sources` | none | further sources of A2A peers beside `infra/a2a-peers/`: a list of `{name, script}`, `script` a skill's own `skills/<skill>/scripts/<name>.py` that reaches agents another way (an access proxy, a broker) and keeps its own credentials. At most four; a bad entry is ignored and named in `status`. Contract under [Peers from a script](#5-asking-claude-the-relay). Brokers of `infra/a2a-brokers/` join as sources by themselves ([a2a-brokers.md](a2a-brokers.md)) |
+| `sync_inbox` | `false` | an answer you give on the page to an inbox item (yes, no, done, later, the daily block included) is committed and pushed to your branch's upstream within seconds, so the machine that acts on it (`inbox.runner`) knows it. Only `work/inbox/` goes out, your files, your index and other unpushed commits stay where they are; see [always-on machine](always-on-machine.md#your-own-computer-answers-the-arm-acts). For a branch on a private origin; the push guard applies |
 | `snapshot_minutes` | `60` | while the server runs, save the cmux layout this often, only when it changed; `0` = only on "Save layout now" |
 | `idle_minutes` | `10` | a tab the terminal reports as waiting that has been still this long and whose last words ask nothing (no question mark, no options, nothing typed in its prompt) is done, not waiting: it leaves "waits for you" and counts as "to review" in its area; a tab whose item or task is settled is done at once; it reads the tab's screen, so without a terminal driver that serves screens (or with the questions off) only the settled rule applies and every other tab keeps waiting; an idle tab raises no "waits for an hour" and the decision guide does not read it; `0` = off |
 | `person_name` | none | how Claude and Jev name you; without it they say "the user". With `flow.enabled`, a task whose next step names you is yours, not one that waits on others |
@@ -5108,7 +5109,7 @@ share or clean up.
 |---|---|---|
 | `token` | the key, kept across restarts until `new-token` (readable by you only) | no |
 | `server.json` | the running server: pid, port, version, never the key (readable by you only) | no |
-| `work-sync.jsonl` | the paths of a person's entries that wait to be committed and pushed (`serve --served` only) | no |
+| `work-sync.jsonl` | the paths of a person's entries that wait to be committed and pushed (`serve --served`, or `cockpit.sync_inbox`) | no |
 | `server.log` | errors, dated, never a key, cookie or request body; kept to one backup (`server.log.1`) | no |
 | `stdout.log` | what the process itself prints: the dated line of each start, and a crash before the server is up | no |
 | `audit.log` | one line per write action, question, route, Jev request and triage run | no: ids and counts only, though an inbox id carries a slug of its title |

@@ -267,3 +267,125 @@ def test_a_person_action_is_recorded_and_an_owner_action_is_not(tmp_path):
         assert world.app.work_sync.calls == ["before", ("after", "pat")]
     finally:
         world.close()
+
+
+# ------------------------------------------------------------ the owner's own computer (cockpit.sync_inbox)
+
+ITEM = "work/inbox/20261220-1000-a"
+YES = f"{ITEM}/events/20261220T100000Z-00-web-approve.yaml"
+
+
+def answered(world, *, item=True):
+    if item:
+        write(world.host / ITEM / "item.yaml", "summary: x\n")
+    write(world.host / YES, "verb: approve\n")
+
+
+def push_from_other(world, path, text):
+    write(world.other / path, text)
+    git(world.other, "add", "-A")
+    git(world.other, "commit", "-qm", "arm")
+    git(world.other, "push", "-q", "origin", BRANCH)
+
+
+def shared(world, *paths):
+    return world.sync(*(paths or (YES,)), actor="cockpit", extra=("--shared",))
+
+
+def test_an_answer_goes_out_with_its_item_and_nothing_else(world):
+    answered(world)
+    write(world.host / "scripts/tool.py", "somebody is at it\n")
+    git(world.host, "add", "scripts/tool.py")
+    write(world.host / "work/board.md", "open\n")
+    before = git(world.host, "status", "--porcelain", "--", "scripts", "work/board.md").stdout
+    assert shared(world).returncode == 0
+    assert world.on_origin(YES) == "verb: approve\n" and world.on_origin(f"{ITEM}/item.yaml")
+    assert world.on_origin("scripts/tool.py") == "x\n" and world.on_origin("work/board.md") == "board\n"
+    assert git(world.host, "status", "--porcelain", "--", "scripts", "work/board.md").stdout == before
+    assert git(world.host, "rev-parse", "HEAD").stdout == git(world.origin, "rev-parse", BRANCH).stdout
+
+
+def test_a_moved_upstream_is_no_reason_to_touch_the_checkout(world):
+    push_from_other(world, "work/tasks/a/STATUS.md", "arm\n")
+    write(world.host / "work/tasks/a/STATUS.md", "open here\n")
+    answered(world)
+    assert shared(world).returncode == 0
+    assert world.on_origin(YES) and world.on_origin("work/tasks/a/STATUS.md") == "arm\n", "theirs is kept"
+    assert (world.host / "work/tasks/a/STATUS.md").read_text() == "open here\n"
+    assert git(world.host, "stash", "list").stdout == ""
+    tip = git(world.origin, "rev-parse", BRANCH).stdout
+    assert shared(world).returncode == 0 and git(world.origin, "rev-parse", BRANCH).stdout == tip, "sent once"
+    git(world.host, "checkout", "--", "work/tasks/a/STATUS.md")
+    assert git(world.host, "merge", "--no-edit", "@{u}", check=False).returncode == 0, "the next merge is clean"
+
+
+def test_unfinished_commits_stay_home_while_the_answer_goes(world):
+    write(world.host / "scripts/tool.py", "half done\n")
+    git(world.host, "commit", "-qam", "unfinished")
+    write(world.host / ITEM / "item.yaml", "summary: x\n")
+    git(world.host, "add", "-A")
+    git(world.host, "commit", "-qm", "filed, never pushed")
+    answered(world, item=False)
+    assert shared(world).returncode == 0
+    assert world.on_origin(YES) and world.on_origin(f"{ITEM}/item.yaml"), "an answer without its item says nothing"
+    assert world.on_origin("scripts/tool.py") == "x\n"
+
+
+def test_what_changed_on_both_sides_is_left_to_a_person(world):
+    push_from_other(world, f"{ITEM}/item.yaml", "summary: theirs\n")
+    answered(world)
+    assert shared(world).returncode == 65
+    assert world.on_origin(f"{ITEM}/item.yaml") == "summary: theirs\n" and world.on_origin(YES)
+
+
+def test_an_answer_taken_back_leaves_the_upstream_too(world):
+    answered(world)
+    assert shared(world).returncode == 0
+    (world.host / YES).unlink()
+    assert shared(world).returncode == 0
+    assert "approve" not in git(world.origin, "ls-tree", "-r", "--name-only", BRANCH).stdout
+
+
+def test_a_merge_under_way_and_a_missing_network_wait(world):
+    answered(world)
+    head = git(world.host, "rev-parse", "HEAD").stdout
+    (world.host / ".git/MERGE_HEAD").write_text(head)
+    assert shared(world).returncode == 75 and git(world.host, "rev-parse", "HEAD").stdout == head
+    (world.host / ".git/MERGE_HEAD").unlink()
+    git(world.host, "remote", "set-url", "origin", str(world.origin) + ".gone")
+    assert shared(world).returncode == 75
+    git(world.host, "remote", "set-url", "origin", str(world.origin))
+    assert shared(world).returncode == 0 and world.on_origin(YES)
+
+
+@pytest.mark.parametrize("path", ["work/tasks/a/STATUS.md", "work/log.md", "work/inbox/loose.md", "work/inbox/../tasks/a/x"])
+def test_shared_takes_inbox_items_only(world, path):
+    assert shared(world, path).returncode == 2
+
+
+def test_the_owner_queue_takes_items_only_and_keeps_what_waits(world, tmp_path):
+    codes, notes = [75, 75, 0], []
+    sync = WorkSync(world.host, tmp_path / "state", lambda p, a: codes.pop(0), notes.append, shared=True)
+    before = sync.snapshot()
+    answered(world)
+    write(world.host / "work/tasks/a/STATUS.md", "two\n")
+    write(world.host / "work/inbox/loose.md", "x\n")
+    assert sync.after(before, "cockpit") == [YES, f"{ITEM}/item.yaml"]
+    assert sync.drain() is False and sync.drain() is False and len(sync.pending()) == 1
+    assert len(notes) == 1, "the same trouble is written down once"
+    assert sync.drain() is True and sync.pending() == []
+
+
+def test_the_switch_gives_the_owner_a_queue_and_records_their_answers(tmp_path):
+    from test_bridge_cockpit import World
+    world = World(tmp_path)
+    try:
+        world.app.cfg = dataclasses.replace(world.app.cfg, sync_inbox=True)
+        assert world.app.make_work_sync().shared is True
+        world.app.work_sync = Recorder()
+        world.app.actions.validate = lambda verb, args: {}
+        world.app.actions.v_note = lambda ctx: None
+        world.app.actions.execute("note", {})
+        assert world.app.work_sync.calls == ["before", ("after", "cockpit")]
+    finally:
+        world.close()

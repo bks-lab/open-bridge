@@ -128,6 +128,8 @@ class WebConfig:
     idle_minutes: float = 10      # a waiting tab still this long that asks nothing is done, not waiting (0 = off)
     # the triage sorts every task and inbox item once a day by itself (a model call): only when asked for
     triage_daily: bool = False
+    # an answer given on the page to an inbox item is committed and pushed at once (work_sync.py shared): opt-in
+    sync_inbox: bool = False
     # serve --served: this cockpit runs on another machine for the people of its workspaces (server.served_config)
     served: bool = False
     # cockpit.served.access: behind a sign-in gateway, a signed token says who a request is and there is no owner (signin.py)
@@ -460,7 +462,7 @@ BLOCK = {
     "tabs_seconds": ("int", "tabs_seconds", 5), "full_minutes": ("number", "full_minutes", 1),
     "snapshot_minutes": ("number", "snapshot_minutes", 0), "idle_minutes": ("number", "idle_minutes", 0),
     "voice": ("bool", "voice"),
-    "triage_daily": ("bool", "triage_daily"), "language": ("text", "language"),
+    "triage_daily": ("bool", "triage_daily"), "sync_inbox": ("bool", "sync_inbox"), "language": ("text", "language"),
     "chat_layout": ("choice", "chat_layout", CHAT_LAYOUTS), "chat_keep_hours": ("number", "chat_keep_hours", 0),
     "launch": ("block", {"target": ("choice", "target", TARGETS)}),
     "launch_model": ("launch_model",), "ticker": ("ticker",), "usage": ("usage",),
@@ -990,6 +992,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,
+                    sync_inbox=w.get("sync_inbox") is True,
                     chat_layout=w.get("chat_layout") if w.get("chat_layout") in CHAT_LAYOUTS else "classic",
                     chat_keep_hours=max(0, w["chat_keep_hours"]) if _is_number(w.get("chat_keep_hours")) else 24,
                     usage_clicks=_dict(w.get("usage")).get("clicks") is not False, served_access=served_access, served_ask=served_ask)
