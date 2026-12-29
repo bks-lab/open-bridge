@@ -55,6 +55,93 @@ def calls(monkeypatch):
     return seen
 
 
+# ------------------------------------------------------------ what a point says about itself
+
+BRIEF = {"goal": "The report is there again every morning.", "acceptance": ["It came today."], "name": "Morning report stopped",
+         "stand": "The report has not come since Sunday.", "ask": ["Start the job again", "Check the report of tomorrow"],
+         "verdict": "current", "to": "me", "by": "m-1", "at": "2026-12-21", "basis": "0" * 16, "edited": False}
+
+
+def said(root, pid, lang="en"):
+    """The point as the cockpit gets it: its row and its facts by label."""
+    b = block(root, lang=lang)
+    lay(b, [found(pid)])
+    row = next(r for r in b.rows() if r["id"] == pid)
+    return row, {f["label"]: f["text"] for f in row["facts"]}
+
+
+def test_an_inbox_point_is_told_by_its_brief(tmp_path):
+    raw = "job.sh ended with 3, see logs/morning/report.log on host-a"
+    row, facts = said(tmp_path, item(tmp_path, "20261220-1000-a", ("describe", {"brief": BRIEF}), summary=raw, detail="rc=3"))
+    assert row["title"] == "Morning report stopped", "a title with a path in it is no title"
+    assert row["why"] == "Was to rest until 6 Dec. The report has not come since Sunday.", "said without a click"
+    assert facts["What to do"] == "• Start the job again\n• Check the report of tomorrow"
+    assert (facts["Goal"], facts["As filed"], facts["More"]) == (BRIEF["goal"], raw, "rc=3"), "nothing that was filed is lost"
+    row, facts = said(tmp_path, item(tmp_path, "20261220-1001-b", ("describe", {"brief": BRIEF}), summary="Call the printer"))
+    assert row["title"] == "Call the printer" and "As filed" not in facts, "a title that reads well stays"
+
+
+def test_a_point_without_a_brief_or_with_a_broken_one_still_shows_what_was_filed(tmp_path):
+    for n, events in enumerate(((), (("describe", {"brief": {"ask": "no list"}}),))):
+        row, facts = said(tmp_path, item(tmp_path, f"20261220-100{n}-x", *events, summary="Logs in a/b/c", detail="line 1\nline 2"))
+        assert (row["title"], row["why"]) == ("Logs in a/b/c", "Was to rest until 6 Dec")
+        assert facts == {"More": "line 1\nline 2", "Filed": "2026-12-20"}
+
+
+def test_a_filed_text_keeps_its_lines_and_loses_its_marks(tmp_path):
+    long = "# Night run\n\n\n- build:   red\n  - deploy: skipped\n" + "x" * 900
+    _, facts = said(tmp_path, item(tmp_path, "20261220-1000-a", detail=long))
+    assert facts["More"].startswith("Night run\n- build: red\n- deploy: skipped\nxxx") and len(facts["More"]) <= 600
+
+
+def test_what_the_briefing_filed_explains_itself(tmp_path):
+    """The round trip: a command row with `facts`, filed by the briefing, read back by the block."""
+    import briefing
+    import inbox
+    own = [{"label": "What happened", "text": "The nightly copy did not run."}, {"label": "What it means", "text": "Since Sunday\nnothing is saved: two days."},
+           {"label": "Advice", "text": "You do it."}]
+    row = {"id": "backup/nightly", "title": "The backup is two days old", "raw_state": "red", "state": "blocked", "facts": own}
+    box = inbox.Inbox(tmp_path / "work/inbox", actor="t")
+    profile = {"id": "morning", "sections": [{"kind": "command", "id": "sys", "to_inbox": [{"when": {"state": "blocked"}, "urgency": "now"}]}]}
+    assert briefing.file_to_inbox(box, profile, {"sections": [{"id": "sys", "title": "Probes", "status": "ok", "items": [row]}]}) == (1, 0)
+    (it,) = box.open_items()
+    box.describe(it.id, BRIEF)
+    got = block(tmp_path).rows()[0]
+    assert (got["title"], got["why"]) == ("The backup is two days old", "Urgent, waits for you. The nightly copy did not run.")
+    assert [(f["label"], f["text"]) for f in got["facts"]][:2] == [("What it means", "Since Sunday nothing is saved: two days."), ("Advice", "You do it.")]
+    assert "What to do" not in {f["label"] for f in got["facts"]}, "said once, in the words of the source"
+
+
+def test_labelled_lines_of_another_filer_do_not_replace_the_brief(tmp_path):
+    row, facts = said(tmp_path, item(tmp_path, "20261220-1000-a", ("describe", {"brief": BRIEF}), detail="Run: 6aeb\nStep: letter", key="other:1"))
+    assert "Run" not in facts and facts["More"] == "Run: 6aeb\nStep: letter" and "What to do" in facts
+
+
+def test_a_task_says_where_it_stands(tmp_path):
+    row, _ = said(tmp_path, task(tmp_path, "a", "brief: {goal: A goal, stand: The draft is with the printer.}\n"))
+    assert row["why"] == "Was to rest until 6 Dec. The draft is with the printer."
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_every_answer_says_what_it_does(tmp_path, lang):
+    b = block(tmp_path, lang=lang)
+    pid = task(tmp_path, "a", "blocked_by: Ben\n")
+    lay(b, [found(pid), found(item(tmp_path, "20261220-1000-a", closer="reporter"))])
+    a, finding = (({s["id"]: s["does"] for s in r["actions"]}) for r in b.rows())
+    assert set(a) == {*m.STEPS, "text"} and all(a.values()) and not any("{" in x for x in a.values())
+    assert b.date(b.later()) in a["later"] and "Ben" in a["waiting"]
+    assert finding["done"] != a["done"], "a finding its reporter closes comes back while its cause is there"
+    answer = item(tmp_path, "20261220-1001-b", actions=["approve", "reject"])
+    assert {s["id"]: bool(s["does"]) for s in b.steps({"id": answer}, None)} == {"approve": True, "reject": True}
+
+
+def test_the_order_to_the_bridge_says_what_the_point_is_about(tmp_path, calls):
+    pid = item(tmp_path, "20261220-1000-a", ("describe", {"brief": BRIEF}))
+    lay(block(tmp_path), [found(pid)])
+    prompt = block(tmp_path).act(pid, "bridge")["launch"]["prompt"]
+    assert "The report has not come since Sunday." in prompt and "Start the job again" in prompt
+
+
 # ------------------------------------------------------------ what is stale
 
 def test_a_bare_number_needs_a_known_repository(tmp_path):
@@ -342,7 +429,8 @@ def reads(monkeypatch, **answer):
 def test_own_words_are_read_and_stand_in_the_record(tmp_path, calls, monkeypatch):
     a, b, c = (task(tmp_path, x, "blocked_by: Ben\n") for x in "abc")
     lay(block(tmp_path), [found(a), found(b), found(c)])
-    assert block(tmp_path).rows()[0]["actions"][-1] == {"id": "text", "label": "Something else …", "text": True}
+    assert block(tmp_path).rows()[0]["actions"][-1] == {"id": "text", "label": "Something else …", "text": True,
+                                                        "does": "Say in your own words what should happen."}
     reads(monkeypatch, step="waiting", who="Ana", until="2027-01-15")
     assert block(tmp_path).act(a, "text", "Ana has it, mid January")["did"] == "with Ana, from 15 Jan"
     assert calls[-2] == ("scripts/task.py", "wait", "a", "--until", "2027-01-15", "--on", "Ana")

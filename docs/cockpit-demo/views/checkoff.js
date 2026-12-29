@@ -6,7 +6,7 @@
 // The rules every component keeps stand at the head of components.js.
 
 import { html, useEffect, useState } from '../vendor/htm-preact-3.1.1.module.js'
-import { coAnswer, coAsks, coText, coParse, coPicks, coPoints, coSum, soloPoint } from '../logic.js'
+import { coAnswer, coAsks, coDoes, coText, coParse, coPicks, coPoints, coSum, soloPoint } from '../logic.js'
 import { T } from '../text.js'
 import { PointView, useSoloLoad } from './flowpoint.js'
 import { ChatThread } from './chat.js'
@@ -109,6 +109,7 @@ function Point({ p, n, s, c, state, open, busy, onOpen, onAnswer, onSkip, onReco
   const out = state.skip.includes(p.id)
   const picked = coAnswer(p, state)
   const own = coText(p, state)
+  const does = out ? '' : coDoes(p, state)
   return html`<li class=${`co-point${out ? ' is-out' : ''}`}>
     <span class="co-n mono" aria-hidden="true">${n}</span>
     <div class="co-text">
@@ -121,10 +122,11 @@ function Point({ p, n, s, c, state, open, busy, onOpen, onAnswer, onSkip, onReco
     </div>
     <div class="co-acts">
       <span class="co-answers" role="group" aria-label=${t.answers(p.title)}>${p.steps.map(a => html`<button type="button" key=${a.id}
-        class=${`co-answer${!out && picked === a.id ? ' is-on' : ''}`} aria-pressed=${String(!out && picked === a.id)} disabled=${busy || out}
+        class=${`co-answer${!out && picked === a.id ? ' is-on' : ''}`} aria-pressed=${String(!out && picked === a.id)} disabled=${busy || out} title=${a.does}
         onClick=${() => onAnswer(a.id)}>${a.label}</button>`)}
-        ${p.own ? html`<button type="button" class=${`co-answer${!out && own ? ' is-on' : ''}`} aria-pressed=${String(!out && !!own)} disabled=${busy || out}
+        ${p.own ? html`<button type="button" class=${`co-answer${!out && own ? ' is-on' : ''}`} aria-pressed=${String(!out && !!own)} disabled=${busy || out} title=${p.own.does}
           onClick=${() => { if (!open) onOpen(); setTimeout(() => globalThis.document?.getElementById?.(`co-bar-${p.index}`)?.focus?.(), 60) }}>${p.own.label}</button>` : null}</span>
+      ${does ? html`<span class="co-does" role="status">${does}</span>` : null}
       <span class="btn-row">
         ${p.record ? html`<${Btn} size="xs" variant="ghost" onClick=${onRecord}>${t.record}<//>` : null}
         <${Btn} size="xs" variant="ghost" disabled=${busy} pressed=${out} title=${t.skipTitle} onClick=${onSkip}>${out ? t.unskip : t.skip}<//>

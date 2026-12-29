@@ -3316,7 +3316,8 @@ def _page_row(kind: str, item: dict, entry: dict, now: dt.datetime, labels: dict
     if iid:      # the source's own id: the cockpit keys the row by it, the inbox item it files too
         row["id"] = iid[:200]
     # a command row's own steps (docs/briefings.md, actions_argv); the row id says which row they act on
-    steps = [{"id": a["id"], "label": a["label"].strip()[:40], **({"text": True} if a.get("text") is True and kind == "command" else {})}
+    steps = [{"id": a["id"], "label": a["label"].strip()[:40], **({"text": True} if a.get("text") is True and kind == "command" else {}),
+              **({"does": _text(a["does"]).strip()[:240]} if kind == "command" and isinstance(a.get("does"), str) and a["does"].strip() else {})}
              for a in item.get("actions") or []
              if isinstance(item.get("actions"), list) and isinstance(a, dict) and isinstance(a.get("id"), str)
              and ACTION_ID_RE.match(a["id"]) and isinstance(a.get("label"), str) and a["label"].strip()][:8]

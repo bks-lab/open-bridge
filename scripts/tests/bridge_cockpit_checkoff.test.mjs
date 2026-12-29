@@ -82,6 +82,17 @@ test('one button books every point but the ones left out, by row id, and offers 
   await waitFor(() => el.$$('.co-point').length === 3)
 })
 
+test('the picked answer says what it does, before anything is booked', async () => {
+  const steps = [{ id: 'done', label: 'Done', does: 'Closes it.' }, { id: 'later', label: 'Later' }]
+  const { el } = block([row(1, { actions: steps, check: { suggest: null, record: null, facts: [] } })])
+  assert.equal(el.$('.co-does'), null, 'nothing picked, nothing said')
+  assert.equal(el.$$('.co-answer')[0].getAttribute('title'), 'Closes it.')
+  el.$$('.co-answer')[0].click()
+  await waitFor(() => el.$('.co-does')?.text() === 'Closes it.')
+  el.$$('.co-answer')[1].click()
+  await waitFor(() => !el.$('.co-does'))
+})
+
 test('a point that could not be booked is said', async () => {
   const { el, btn } = block(rows(2), ['r2'])
   btn(text.T().checkoff.book(2, true)).click()

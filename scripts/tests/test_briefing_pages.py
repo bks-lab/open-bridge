@@ -1162,7 +1162,7 @@ def test_a_step_for_you_and_someone_else_is_yours_and_names_the_others():
 # ---------------------------------------------------------------- the check-off block (view: checkoff)
 
 def test_checkoff_is_a_view_and_its_rows_carry_suggestion_record_and_facts():
-    steps = [{"id": "done", "label": "Done"}, {"id": "later", "label": "Later"}]
+    steps = [{"id": "done", "label": "Done", "does": " Closes it. "}, {"id": "later", "label": "Later", "does": 3}]
     result = _result()
     result["sections"].append(_sec("block", "command", [
         {"id": "task:a", "title": "A", "actions": steps, "suggest": "done", "record": "task:a",
@@ -1174,6 +1174,7 @@ def test_checkoff_is_a_view_and_its_rows_carry_suggestion_record_and_facts():
     sec = _section(bv.pages(result, _profile(view)), "block")
     assert sec["view"] == "checkoff"
     a, b, c = sec["items"]
+    assert a["actions"] == [{"id": "done", "label": "Done", "does": "Closes it."}, {"id": "later", "label": "Later"}]
     assert a["check"] == {"suggest": "done", "record": "task:a", "facts": [{"label": "Goal", "text": "x"}]}
     assert b["check"] is None, "a step the row does not offer and a path that is no record are dropped"
     assert c["check"]["record"] == "file:apps/2026-11/x/STATUS.md"

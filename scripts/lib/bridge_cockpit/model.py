@@ -171,7 +171,8 @@ def parse_info(i: dict) -> dict:
             "group": as_text_or_null(i.get("group")), "icon": as_text_or_null(i.get("icon")),
             "tags": {k: v for k, v in _dict(i.get("tags")).items() if isinstance(k, str) and isinstance(v, str)} or None,
             "inbox": as_text_or_null(i.get("inbox")),
-            "actions": [{"id": a["id"], "label": a["label"], **({"text": True} if a.get("text") is True else {})}
+            "actions": [{"id": a["id"], "label": a["label"], **({"text": True} if a.get("text") is True else {}),
+                         **({"does": a["does"]} if isinstance(a.get("does"), str) and a["does"] else {})}
                         for a in _list(i.get("actions"))
                         if isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("label"), str)] or None,
             "row_id": as_text_or_null(i.get("row_id")),

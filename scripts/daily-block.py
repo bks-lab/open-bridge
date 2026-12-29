@@ -57,6 +57,7 @@ UNDO_DAYS = 14
 FULL = re.compile(r"(?:github\.com/)?([\w.-]+)/([\w.-]+)(?:/(?:issues|pull)/|#)(\d+)")
 BARE = re.compile(r"(?<![\w/&])([A-Za-z][\w.-]*)?\s?#(\d+)\b")
 ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+LABELLED = re.compile(r"^([^:\n]{1,40}): (.+)$")      # a line the briefing filed (briefing.py filed_detail)
 HEAD = re.compile(r"\A(?:#[^\n]*\n)*---\n(.*?)\n---\n", re.S)
 
 TEXT = {
@@ -73,6 +74,15 @@ TEXT = {
         "due_passed": "was due on {day}", "back_passed": "was to come back on {day}", "all_closed": "everything it names is closed: {refs}",
         "due_today": "due today", "due_tomorrow": "due tomorrow", "due_was": "was due on {day}", "urgent": "urgent, waits for you",
         "often": "Left out {n} times, can it go?", "no_step": "no next step", "misc": "Other",
+        "asked": "What to do", "wording": "As filed",
+        "does_done": "Closes the point as done.", "does_outdated": "Closes the point, nobody needs it any more.",
+        "does_later": "Rests until {day}, then it comes back.", "does_waiting": "Rests until {day}, then it asks whether {who} has answered.",
+        "does_bridge": "An agent takes it over in its own tab: it checks what is still open and takes the next step. It sends, merges, delivers and deletes only after your yes.",
+        "does_mine": "Stays open with you and leaves this block for {n} days.",
+        "does_text": "Say in your own words what should happen.",
+        "does_approve": "Says yes. It takes effect at once and cannot be taken back.",
+        "does_reject": "Says no. It takes effect at once and cannot be taken back.",
+        "does_again": "Closes the point. If the cause is still there, the next briefing files it again.",
         "filed": "Filed", "more": "More", "task": "Task", "goal": "Goal", "next_step": "Next step", "waits_on": "Waits on",
         "moved": "Last moved", "empty_title": "Today's block is done, {n} more are waiting",
         "empty_why": "The next one comes by itself tomorrow. You can also get it now.",
@@ -99,6 +109,15 @@ TEXT = {
         "due_passed": "war fällig am {day}", "back_passed": "sollte am {day} wieder dran sein", "all_closed": "alles Genannte ist zu: {refs}",
         "due_today": "heute fällig", "due_tomorrow": "morgen fällig", "due_was": "war am {day} fällig", "urgent": "wartet dringend auf dich",
         "often": "Schon {n}-mal ausgelassen, kann er weg?", "no_step": "ohne nächsten Schritt", "misc": "Sonstiges",
+        "asked": "Was zu tun ist", "wording": "Im Wortlaut",
+        "does_done": "Schließt den Punkt als erledigt.", "does_outdated": "Schließt den Punkt, niemand braucht ihn mehr.",
+        "does_later": "Ruht bis {day} und kommt dann wieder.", "does_waiting": "Ruht bis {day}, dann steht hier die Frage, ob {who} geantwortet hat.",
+        "does_bridge": "Ein Agent übernimmt in einem eigenen Tab: Er prüft, was noch offen ist, und macht den nächsten Schritt. Senden, mergen, ausliefern und löschen nur nach deinem Ja.",
+        "does_mine": "Bleibt offen bei dir und steht {n} Tage nicht mehr in diesem Block.",
+        "does_text": "Sag in eigenen Worten, was passieren soll.",
+        "does_approve": "Sagt ja. Das wirkt sofort und lässt sich nicht zurücknehmen.",
+        "does_reject": "Sagt nein. Das wirkt sofort und lässt sich nicht zurücknehmen.",
+        "does_again": "Schließt den Punkt. Besteht die Ursache noch, meldet ihn das nächste Briefing wieder.",
         "filed": "Eingetragen", "more": "Mehr dazu", "task": "Aufgabe", "goal": "Ziel", "next_step": "Nächster Schritt", "waits_on": "Wartet auf",
         "moved": "Zuletzt bewegt", "empty_title": "Der Block für heute ist durch, {n} Punkte warten noch",
         "empty_why": "Morgen kommt der nächste von selbst. Du kannst ihn auch jetzt holen.",
@@ -257,27 +276,59 @@ class Block:
             return None
         return None if not verdict_only(item.data) else "given" if item.state == "approved" else "open"
 
-    def facts(self, p: dict) -> tuple[str, list]:
+    def inbox_facts(self, name: str) -> tuple[str, list, str]:
+        """(title, facts, what it is about) of an inbox item, in words a person can decide by. What the briefing filed
+        explains itself (`filed_detail`: a line `Label: text` each). Any other item is told by its brief, and its own
+        text follows. A title that is a sentence, a path or an id gives way to the brief's name."""
+        import inbox
+        try:
+            item = inbox.Inbox(self.root / "work/inbox", actor="daily-block").get(name)
+            title, detail, brief = str(item.summary or name), str(item.detail or ""), as_map(item.brief)
+        except (KeyError, OSError, ValueError, yaml.YAMLError):
+            return name, [], ""
+        own = [m.groups() for m in map(LABELLED.match, detail.splitlines()) if m] if str(item.key or "").startswith("briefing:") else []
+        filed = [("filed", str(item.created or "")[:10])]
+        if own:
+            return clip(title, 300), [*({"label": label, "text": clip(text, 600)} for label, text in own[1:]),
+                                      *self.labelled(filed)], clip(own[0][1], 300)
+        rows = [("asked", self.lines(brief.get("ask"))), ("goal", brief.get("goal")), ("more", self.written(detail)), ("task", item.task), *filed]
+        if brief.get("name") and inbox.title_lint(title, self.lang):
+            title, rows = brief["name"], [*rows[:2], ("wording", title), *rows[2:]]
+        return clip(title, 300), self.labelled(rows), clip(brief.get("stand"), 300)
+
+    @staticmethod
+    def lines(texts) -> str:
+        """Several texts under one label, a line each."""
+        texts = [clip(x, 200) for x in texts if x] if isinstance(texts, list) else []
+        return texts[0] if len(texts) == 1 else "\n".join(f"• {x}" for x in texts)
+
+    @staticmethod
+    def written(text: str) -> str:
+        """A filed text as it was written, a line each, without empty lines and heading marks."""
+        rows = [" ".join(x.lstrip("# ").split()) for x in text.splitlines()]
+        text = "\n".join(x for x in rows if x)
+        return text if len(text) <= 600 else text[:599] + "…"
+
+    def labelled(self, rows) -> list:
+        """[(key, value)] as facts; line breaks survive only where `lines` or `written` set them."""
+        return [{"label": self.t(k), "text": v[:600] if k in ("asked", "more") else clip(v, 600)} for k, v in rows if v]
+
+    def told(self, p: dict) -> tuple[str, list, str]:
+        """(title, facts, one sentence on what the point is about, "" for none)"""
         kind, _, name = p["id"].partition(":")
         if kind == "inbox":
-            try:
-                d = as_map(yaml.safe_load(self.record(p["id"]).read_text(encoding="utf-8")))
-            except (AttributeError, OSError, ValueError, yaml.YAMLError):
-                d = {}
-            title = d.get("summary") or name
-            rows = [("filed", str(d.get("created") or "")[:10]), ("more", d.get("detail")), ("task", d.get("task"))]
-        elif kind == "task":
+            return self.inbox_facts(name)
+        if kind == "task":
             path = self.record(p["id"])
             d = frontmatter(path)
             head = re.search(r"^# (.+)$", HEAD.sub("", path.read_text(encoding="utf-8")), re.M)
             title = d.get("headline") or (head[1].strip() if head else name)
             rows = [("goal", as_map(d.get("brief")).get("goal")), ("next_step", next_of(d).get("what")),
                     ("waits_on", d.get("blocked_by")), ("moved", d.get("last_updated"))]
-        else:
-            row = as_map(p.get("row"))
-            own = [f for f in row.get("facts") or () if isinstance(f, dict) and f.get("label") and f.get("text")]
-            return clip(row.get("title") or name, 300), [{"label": clip(f["label"], 40), "text": clip(f["text"], 600)} for f in own[:8]]
-        return clip(title, 300), [{"label": self.t(k), "text": clip(v, 600)} for k, v in rows if v]
+            return clip(title, 300), self.labelled(rows), clip(as_map(d.get("brief")).get("stand"), 300)
+        row = as_map(p.get("row"))
+        own = [f for f in row.get("facts") or () if isinstance(f, dict) and f.get("label") and f.get("text")]
+        return clip(row.get("title") or name, 300), [{"label": clip(f["label"], 40), "text": clip(f["text"], 600)} for f in own[:8]], ""
 
     def held_by(self, pid: str) -> str | None:
         """The other person a point lies with; None when it is the person's, the Bridge's, or nobody is named."""
@@ -533,24 +584,39 @@ class Block:
     def open_points(self, st: dict) -> list:
         return [p for p in st["points"] if self.still_open(p)]
 
+    def refiled(self, pid: str) -> bool:
+        """Whether an inbox item closes by the job that filed it: closed too early, it comes back."""
+        path = self.record(pid) if pid.startswith("inbox:") else None
+        try:
+            return bool(path) and as_map(yaml.safe_load(path.read_text(encoding="utf-8"))).get("closer") == "reporter"
+        except (OSError, ValueError, yaml.YAMLError):
+            return False
+
+    def does(self, step: str, who: str | None, again: bool) -> str:
+        """What an answer does, in one or two sentences: said under the point once it is picked."""
+        return self.t("does_again" if again and step == "done" else f"does_{step}", who=who, day=self.date(self.later()),
+                      n=self.set["rest_days"])
+
     def steps(self, p: dict, who: str | None) -> list:
         if self.verdict(p["id"]):
-            return [{"id": s, "label": self.t(s)} for s in VERDICT]
+            return [{"id": s, "label": self.t(s), "does": self.t(f"does_{s}")} for s in VERDICT]
+        again = self.refiled(p["id"])
         labels = as_map(as_map(p.get("row")).get("labels"))       # a source may word a step its own way
         ids = [s for s in STEPS if s != "waiting" or who]
-        return [*({"id": s, "label": clip(labels.get(s), 40) or self.t(s, **({"who": who} if s == "waiting" else {}))} for s in ids),
-                {"id": "text", "label": self.t("text"), "text": True}]
+        return [*({"id": s, "label": clip(labels.get(s), 40) or self.t(s, **({"who": who} if s == "waiting" else {})),
+                   **({} if labels.get(s) else {"does": self.does(s, who, again)})} for s in ids),
+                {"id": "text", "label": self.t("text"), "text": True, "does": self.t("does_text")}]
 
     def rows(self) -> list:
         st, out = self.current(), []
         for p in self.open_points(st):
-            title, facts = self.facts(p)
+            title, facts, about = self.told(p)
             often = p.get("left", 0) >= OFTEN
             why = p["why"][:1].upper() + p["why"][1:]
             record = p["id"] if p["id"].partition(":")[0] in ("task", "inbox") else as_map(p.get("row")).get("record")
             steps = self.steps(p, self.held_by(p["id"]))
             suggest = p.get("suggest") if not often and p.get("suggest") in {a["id"] for a in steps} else None
-            out.append({"id": p["id"], "title": title, "why": why + (f". {self.t('often', n=p['left'])}" if often else ""),
+            out.append({"id": p["id"], "title": title, "why": why + (f". {self.t('often', n=p['left'])}" if often else "") + (f"{' ' if often else '. '}{about}" if about else ""),
                         "suggest": suggest, "facts": facts, "actions": steps, **({"record": record} if record else {})})
         if not out and st["rest"] > 0:
             out.append({"id": "next", "title": self.t("empty_title", n=st["rest"]), "why": self.t("empty_why"),
@@ -696,7 +762,7 @@ class Block:
         point = st["points"][at]
         if not self.still_open(point):
             raise BlockError(self.t("e_closed"))
-        title, facts = self.facts(point)
+        title, facts, about = self.told(point)
         until, named, words = None, False, clip(words, 500)
         if step == "text":
             if not words:
@@ -722,7 +788,7 @@ class Block:
             path = self.record(pid)
             record = path.relative_to(self.root).as_posix() if path else as_map(point.get("row")).get("path") or pid
             out["launch"] = {"summary": self.t("launch", title=title)[:200], "key": f"daily-block:{pid}"[:240],
-                             "prompt": self.t("order", title=title, record=record, why=point["why"])
+                             "prompt": self.t("order", title=title, record=record, why=point["why"] + (f". {about}" if about else ""))
                              + (self.t("words", text=words) if words else "")
                              + "".join(f"{f['label']}: {f['text']}\n" for f in facts) + self.t("rules")}
         return out

@@ -835,6 +835,82 @@ def test_to_inbox_files_matching_rows_and_closes_them_when_gone(tmp_path):
     assert box.open_items() == []
 
 
+def test_a_row_that_explains_itself_is_filed_with_its_own_words(tmp_path):
+    root = bridge(tmp_path)
+    facts = [{"label": "What happened:", "text": "The nightly\ncopy did not run."}, {"label": "Advice", "text": "Start it again."},
+             {"label": "", "text": "no label"}, {"label": "no text"}, "junk"]
+    rows = [{"id": "g/plain", "title": "The backup is two days old", "raw_state": "red", "facts": facts, "url": "https://example.org/x"},
+            {"id": "g/bare", "title": "Backup red", "raw_state": "red", "facts": "none"},
+            {"id": "g/untitled", "raw_state": "red", "facts": facts}]
+    profile = {"id": "p", "sections": [{"kind": "command", "id": "sys", "to_inbox": [{"when": {"raw_state": "red"}}]}]}
+    box = inbox.Inbox(root / "work" / "inbox", actor="t", clock=lambda: NOW)
+    bf.file_to_inbox(box, profile, {"sections": [{"id": "sys", "title": "Probes", "status": "ok", "items": rows}]})
+    got = {i.key.rsplit(":", 1)[-1]: (i.summary, i.detail) for i in box.open_items()}
+    assert got["g/plain"] == ("The backup is two days old",
+                              "What happened: The nightly copy did not run.\nAdvice: Start it again.\nhttps://example.org/x")
+    assert got["g/bare"] == ("Probes: Backup red (red)", None), "a row without its own words is filed as before"
+    assert got["g/untitled"][0] == "Probes: g/untitled (red)"
+
+
+def filed_by_a_briefing(tmp_path):
+    """(root, box, look): a finding this machine's last briefing filed at 08:50; look(...) is a later pass."""
+    root = bridge(tmp_path)
+    box = inbox.Inbox(root / "work" / "inbox", actor="t", clock=lambda: NOW)
+    section = {"kind": "command", "id": "sys", "to_inbox": [{"when": {"state": "blocked"}}]}
+    seen = {"profile": "morning", "collected_at": "2026-10-04T08:50", "sections": [
+        {"id": "sys", "title": "Probes", "status": "ok", "items": [{"id": "g/a", "title": "A", "state": "blocked"}]}]}
+    assert bf.file_to_inbox(box, {"id": "morning", "sections": [section]}, seen) == (1, 0)
+    bf.save_snapshot(root, seen)
+
+    def look(items=(), pid="cockpit", extends="morning", at="2026-10-04T09:20", **entry):
+        entry = {"id": "sys", "title": "Probes", "status": "ok", "items": list(items), **entry}
+        return bf.close_gone(box, root, {"id": pid, "extends": extends}, {"collected_at": at, "sections": [entry]})
+    return root, box, look
+
+
+def test_a_later_look_closes_what_was_settled_since(tmp_path):
+    root, box, look = filed_by_a_briefing(tmp_path)
+    assert look(items=[{"id": "g/a"}]) == 0, "still there"
+    assert look(status="error") == 0 and look(status="skipped") == 0 and look(stale={"reason": "x"}) == 0, "nobody looked"
+    assert look(cached_at="2026-10-04T08:41:00") == 0, "rows kept from before the briefing prove nothing"
+    assert look(pid="other", extends=None) == 0, "another profile's finding"
+    assert len(box.open_items()) == 1
+    assert look(cached_at="2026-10-04T09:12:00") == 1 and box.open_items() == []
+    assert look() == 0, "once"
+
+
+def test_what_a_look_closes_leaves_its_own_rows(tmp_path):
+    """The inbox and the daily block were read in the same pass, before the item closed."""
+    root, box, _ = filed_by_a_briefing(tmp_path)
+    (it,) = box.open_items()
+    result = {"collected_at": "2026-10-04T09:20", "sections": [
+        {"id": "sys", "title": "Probes", "status": "ok", "items": [], "all": []},
+        {"id": "inbox", "title": "Inbox", "status": "ok", "items": [{"id": it.id}, {"id": "other"}]},
+        {"id": "block", "title": "Block", "status": "ok", "items": [{"id": f"inbox:{it.id}"}], "all": [{"id": f"inbox:{it.id}"}, {"id": "task:x"}]}]}
+    assert bf.close_gone(box, root, {"id": "morning"}, result) == 1
+    assert [[i["id"] for i in s.get("all", s["items"])] for s in result["sections"]] == [[], ["other"], ["task:x"]]
+    assert result["sections"][2]["items"] == []
+
+
+def test_only_what_this_machine_saw_is_closed_by_a_look(tmp_path):
+    root, box, look = filed_by_a_briefing(tmp_path)
+    by_hand = box.add(source="cockpit", kind="finding", summary="x", key="briefing:morning:sys:g/a2", closer="person")
+    (root / ".bridge" / "briefings" / "morning.last.json").unlink()
+    assert look() == 0, "filed on another computer: a probe of this one says nothing about it"
+    assert {i.id for i in box.open_items()} >= {by_hand} and len(box.open_items()) == 2
+
+
+def test_collect_closes_only_when_asked(tmp_path, capsys):
+    root, box, _ = filed_by_a_briefing(tmp_path)
+    (root / "workflow" / "briefings").mkdir(parents=True, exist_ok=True)
+    (root / "workflow" / "briefings" / "morning.yaml").write_text(json.dumps({"schema_version": 1, "id": "morning", "title": "M", "sections": [
+        {"kind": "command", "id": "sys", "argv": [sys.executable, "-c", "print([])"]}]}), encoding="utf-8")
+    assert bf.main(["--root", str(root), "collect", "morning", "--json", "--no-save"]) == 0
+    assert len(box.open_items()) == 1
+    assert bf.main(["--root", str(root), "collect", "morning", "--json", "--no-save", "--close-gone"]) == 0
+    assert box.open_items() == []
+
+
 def test_to_inbox_rule_matches_lists_and_booleans(tmp_path):
     assert bf.rule_matches({"state": ["review", "blocked"], "assigned_to_me": True},
                            {"state": "review", "assigned_to_me": True})
