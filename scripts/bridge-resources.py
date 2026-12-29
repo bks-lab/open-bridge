@@ -3,7 +3,7 @@
 """What this Bridge owns and runs, as briefing rows: machines, workers, cloud accounts.
 
     bridge-resources.py overview  [--workloads SRC]   the state of each family in one gauge row each
-    bridge-resources.py machines                      infra/remotes/*.yaml, online from `tailscale status`
+    bridge-resources.py machines [--via HOST]         infra/remotes/*.yaml, online from `tailscale status`
     bridge-resources.py workloads --source SRC        the workers of a host that are not in order
     bridge-resources.py workers --source SRC          every worker from `workload view --json`, kept for the Workers tab
     bridge-resources.py accounts                      identity/accounts/*.yaml with their resources
@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from lib import bridge_language as bl  # noqa: E402  (path set above)
+HOST_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 RESOURCES = Path(".bridge") / "resources"     # what the dashboard showed last, under the Bridge root
 
 # a worker state as a tone, the same table as WORKER_TONE in scripts/web/logic.js; anything else is warn. Red is an
@@ -68,6 +69,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}\Z")
 TX = {
     "en": {
         "online": "online", "offline": "offline", "always_on": "always on", "no_tailscale": "tailscale not readable",
+        "unseen": "not visible from here",
         "seen": "last seen {when}", "verified": "checked {days} d ago", "never_verified": "never checked",
         "inactive": "status {status}", "portal": "portal",
         "res": {"subscriptions": "subscriptions", "resource_groups": "resource groups", "keyvaults": "key vaults",
@@ -111,6 +113,7 @@ TX = {
     },
     "de": {
         "online": "online", "offline": "offline", "always_on": "immer an", "no_tailscale": "tailscale nicht lesbar",
+        "unseen": "von hier nicht sichtbar",
         "seen": "zuletzt gesehen {when}", "verified": "geprüft vor {days} Tagen", "never_verified": "nie geprüft",
         "inactive": "Status {status}", "portal": "Portal",
         "res": {"subscriptions": "Subscriptions", "resource_groups": "Ressourcengruppen", "keyvaults": "Key Vaults",
@@ -235,13 +238,10 @@ def keep(root: Path, family: str, rows: list) -> None:
 
 # ---------------------------------------------------------------- machines
 
-def tailscale_peers(run=subprocess.run) -> dict | None:
-    """hostname (lower case) -> {online, last_seen}; None when tailscale is not there or does not answer."""
-    exe = shutil.which("tailscale") or ("/usr/local/bin/tailscale" if Path("/usr/local/bin/tailscale").exists() else None)
-    if not exe:
-        return None
+def _peers_of(argv: list[str], run, timeout: int) -> dict | None:
+    """hostname (lower case) -> {online, last_seen} from one `tailscale status --json`; None without an answer."""
     try:
-        res = run([exe, "status", "--json"], capture_output=True, text=True, timeout=8)
+        res = run(argv, capture_output=True, text=True, timeout=timeout)
         data = json.loads(res.stdout) if res.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -258,49 +258,79 @@ def tailscale_peers(run=subprocess.run) -> dict | None:
     return out
 
 
+def tailscale_peers(run=subprocess.run) -> dict | None:
+    """This machine's own view; None when tailscale is not there or does not answer."""
+    exe = shutil.which("tailscale") or ("/usr/local/bin/tailscale" if Path("/usr/local/bin/tailscale").exists() else None)
+    return _peers_of([exe, "status", "--json"], run, 8) if exe else None
+
+
+def tailscale_names(m: dict) -> list[str]:
+    """What a machine is called in the tailnet: its hostname, and `tailscale_names` where it boots several systems."""
+    net = m.get("network") if isinstance(m.get("network"), dict) else {}
+    more = net.get("tailscale_names") if isinstance(net.get("tailscale_names"), list) else []
+    first = net.get("tailscale_hostname") or m.get("name") or Path(m["_file"]).stem
+    return list(dict.fromkeys(str(n).lower() for n in [first, *more] if n))
+
+
+def machine_peers(root: Path, via: str | None = None, run=subprocess.run) -> dict | None:
+    """The own view, and for declared machines it does not know the view of `via`, asked over ssh. A laptop changes
+    between tailnets: a machine missing from the active one is not off, it only cannot be seen from there."""
+    peers = tailscale_peers(run)
+    if not via or not HOST_RE.fullmatch(via):
+        return peers
+    missing = {n for m in declarations(root, "infra/remotes") for n in tailscale_names(m)} - set(peers or {})
+    if not missing:
+        return peers
+    remote = "tailscale status --json 2>/dev/null || /Applications/Tailscale.app/Contents/MacOS/Tailscale status --json"
+    there = _peers_of(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", via, remote], run, 12)
+    if there is None:
+        return peers
+    return {**{n: there[n] for n in missing if n in there}, **(peers or {})}
+
+
 def machine_rows(root: Path, tx: dict, peers: dict | None) -> list[dict]:
     rows = []
     for m in declarations(root, "infra/remotes"):
         name = str(m.get("name") or Path(m["_file"]).stem)
-        net = m.get("network") if isinstance(m.get("network"), dict) else {}
-        ts = str(net.get("tailscale_hostname") or name).lower()
+        names = tailscale_names(m)
+        up = next((n for n in names if peers and peers.get(n, {}).get("online")), None)
+        # off only when every name it goes by is known and none is online
+        known = peers is not None and (up is not None or all(n in peers for n in names))
         caps = m.get("capabilities") if isinstance(m.get("capabilities"), list) else []
         always = "arm" in caps
-        parts = [str(x) for x in (m.get("type"), m.get("os")) if x]
+        # `os` describes the system behind the first name; running under another one, that name says it
+        parts = [str(x) for x in (m.get("type"), m.get("os") if up in (None, names[0]) else up) if x]
         tone = "none"
         if peers is None:
             # nothing live says it is up: grey like a machine outside the tailnet, never green
             parts.append(tx["no_tailscale"])
             tone = "dim"
-        elif ts in peers:
-            p = peers[ts]
-            parts.append(tx["online"] if p["online"] else tx["offline"])
-            if not p["online"]:
-                seen = _short_time(p.get("last_seen"))
-                if seen:
-                    parts.append(tx["seen"].format(when=seen))
-                tone = "bad" if always else "dim"
+        elif up:
+            parts.append(tx["online"])
+        elif known:
+            parts.append(tx["offline"])
+            seen = max(filter(None, (_seen_at(peers[n].get("last_seen")) for n in names)), default=None)
+            if seen:
+                parts.append(tx["seen"].format(when=seen.strftime("%d.%m. %H:%M")))
+            tone = "bad" if always else "dim"
         else:
+            parts.append(tx["unseen"])
             tone = "dim"
         if always:
             parts.append(tx["always_on"])
-        online = bool(peers and peers.get(ts, {}).get("online"))
-        known = peers is not None and ts in peers
-        group = tx["g_always"] if always else tx["g_online"] if online else tx["g_offline"] if known else tx["g_outside"]
-        rows.append(row(f"machine:{name}", name, " · ".join(parts), tone, live=known, online=online, always_on=always,
+        group = tx["g_always"] if always else tx["g_online"] if up else tx["g_offline"] if known else tx["g_outside"]
+        rows.append(row(f"machine:{name}", name, " · ".join(parts), tone, live=known, online=bool(up), always_on=always,
                         group=group, icon=str(m.get("type") or "device"), tags=tags(**{tx["tag_type"]: m.get("type")})))
     rows.sort(key=lambda r: (not r["always_on"], not r["online"], r["title"].lower()))
     return rows
 
 
-def _short_time(value) -> str | None:
+def _seen_at(value) -> dt.datetime | None:
     try:
         t = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    if t.year < 2000:
-        return None
-    return t.astimezone().strftime("%d.%m. %H:%M")
+    return t.astimezone() if t.year >= 2000 else None
 
 
 # ---------------------------------------------------------------- workers
@@ -857,7 +887,9 @@ def main(argv=None) -> int:
     ov = sub.add_parser("overview")
     ov.add_argument("--workloads")
     ov.add_argument("--stale-min", type=int, default=70)
-    sub.add_parser("machines")
+    ma = sub.add_parser("machines")
+    for p in (ov, ma):
+        p.add_argument("--via", help="an ssh host asked for the machines this tailnet does not know")
     wl = sub.add_parser("workloads")
     wl.add_argument("--source", required=True)
     wl.add_argument("--stale-min", type=int, default=70)
@@ -892,7 +924,7 @@ def main(argv=None) -> int:
     now = dt.datetime.now().astimezone()
     today = now.date()
     if args.what == "machines":
-        rows = machine_rows(root, tx, tailscale_peers())
+        rows = machine_rows(root, tx, machine_peers(root, args.via))
     elif args.what == "workloads":
         rows = worker_rows(tx, args.source, now, args.stale_min, every=args.all)
     elif args.what == "workers":
@@ -905,7 +937,7 @@ def main(argv=None) -> int:
         stale_h = args.stale_min / 60 if args.stale_min is not None else args.stale_h
         rows = cost_rows(root, tx, args.source, now, stale_h)
     else:
-        rows = overview_rows(root, tx, today, now, args.workloads, args.stale_min, tailscale_peers())
+        rows = overview_rows(root, tx, today, now, args.workloads, args.stale_min, machine_peers(root, args.via))
     keep(root, args.what, rows)
     json.dump(rows, sys.stdout, ensure_ascii=False)
     return 0

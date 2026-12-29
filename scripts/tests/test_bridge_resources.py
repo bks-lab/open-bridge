@@ -70,6 +70,61 @@ def test_tailscale_peers_reads_hostnames_and_self(monkeypatch):
     assert peers["devbox"]["online"] is True and peers["me"]["online"] is True
 
 
+def test_a_machine_outside_this_tailnet_says_so_and_is_never_called_offline(tmp_path):
+    root = bridge(tmp_path)
+    by = {r["title"]: r for r in br.machine_rows(root, TX, {"laptop": {"online": True, "last_seen": None}})}
+    for name in ("box", "printer"):
+        assert "not visible from here" in by[name]["raw_state"] and "offline" not in by[name]["raw_state"]
+        assert by[name]["tone"] == "dim" and by[name]["live"] is False
+
+
+def test_a_machine_with_two_systems_is_online_under_either_name(tmp_path):
+    root = bridge(tmp_path)
+    (root / "infra" / "remotes" / "dual.yaml").write_text(
+        "name: dual\ntype: windows\nos: Windows 11\nnetwork: {tailscale_hostname: dual, tailscale_names: [dual-linux]}\n")
+    off = {"online": False, "last_seen": None}
+    on = {"online": True, "last_seen": None}
+    row = lambda peers: next(r for r in br.machine_rows(root, TX, peers) if r["title"] == "dual")     # noqa: E731
+    linux = row({"dual": off, "dual-linux": on})
+    assert linux["online"] and "dual-linux" in linux["raw_state"] and "Windows 11" not in linux["raw_state"]
+    assert "Windows 11" in row({"dual": on, "dual-linux": off})["raw_state"]
+    assert "offline" in row({"dual": off, "dual-linux": off})["raw_state"]
+    # one name unknown here: the machine may run under it, so nothing says it is off
+    half = row({"dual": off})
+    assert "offline" not in half["raw_state"] and "not visible from here" in half["raw_state"]
+
+
+def test_names_this_tailnet_does_not_know_are_asked_from_another_machine(tmp_path, monkeypatch):
+    root = bridge(tmp_path)
+    monkeypatch.setattr(br.shutil, "which", lambda name: "/x/tailscale")
+    status = lambda **p: json.dumps({"Peer": {n: {"DNSName": f"{n}.t.ts.net.", "Online": on} for n, on in p.items()}})  # noqa: E731
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        out = status(box=True, laptop=False, stranger=True) if argv[0] == "ssh" else status(laptop=True)
+        return types.SimpleNamespace(returncode=0, stdout=out)
+    peers = br.machine_peers(root, "hub", run)
+    assert peers["box"]["online"] is True and peers["laptop"]["online"] is True      # its own view wins
+    assert "stranger" not in peers                                                    # only what was asked for
+    assert calls[1][0] == "ssh" and "hub" in calls[1]
+    calls.clear()
+    br.machine_peers(root, None, run)
+    br.machine_peers(root, "-oProxyCommand=x", run)
+    assert [c[0] for c in calls] == ["/x/tailscale", "/x/tailscale"]                  # none named, or no host name
+
+
+def test_a_silent_helper_leaves_the_own_view(tmp_path, monkeypatch):
+    root = bridge(tmp_path)
+    monkeypatch.setattr(br.shutil, "which", lambda name: "/x/tailscale")
+
+    def run(argv, **kw):
+        if argv[0] == "ssh":
+            raise br.subprocess.TimeoutExpired(argv, 12)
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Peer": {"l": {"DNSName": "laptop.t.", "Online": True}}}))
+    assert set(br.machine_peers(root, "hub", run)) == {"laptop"}
+
+
 def test_accounts_carry_provider_resources_age_and_a_safe_portal_link(tmp_path):
     rows = br.account_rows(bridge(tmp_path), TX, TODAY)
     by = {r["title"]: r for r in rows}

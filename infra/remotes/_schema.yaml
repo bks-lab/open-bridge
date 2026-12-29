@@ -127,6 +127,10 @@ properties:
     properties:
       tailscale_ip:       {type: string, pattern: "^(100\\.[0-9]+\\.[0-9]+\\.[0-9]+)?$", description: "100.x.y.z (VPN — works from anywhere)"}
       tailscale_hostname: {type: string, description: "Tailscale magic-DNS hostname"}
+      tailscale_names:
+        type: array
+        items: {type: string}
+        description: "Further tailnet names of the same machine, one per other system it boots (dual boot)"
       hostname:           {type: string, description: "mDNS / local hostname"}
       lan_ip:             {type: string, description: "192.168.x.x or 10.x.y.z (same-subnet only)"}
       mac_address:        {type: string, pattern: "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", description: "For wake-on-LAN"}
