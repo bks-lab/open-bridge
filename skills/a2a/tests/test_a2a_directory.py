@@ -767,3 +767,13 @@ def test_the_new_fields_are_in_the_schemas(folder):
         jsonschema.validate({**base, "environment": "test"}, schema)
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**base, "environment": "staging"}, schema)
+
+
+def test_a_source_can_say_that_a_peer_is_yours(root, clock):
+    """Your own Bridge behind a broker needs no peer file: its client names it. Only a real true counts."""
+    broker(root, "relay")
+    client = Client({"relay": [{"id": "me", "own": True}, {"id": "peer-b"}, {"id": "odd", "own": "yes"}]})
+    d = directory(root, clock, client)
+    want = {"relay/me": "own", "relay/peer-b": "others", "relay/odd": "others"}
+    assert {k: e["group"] for k, e in by_key(d.build()).items()} == want
+    assert {k: e["group"] for k, e in by_key(d.build("cached")).items()} == want, "the cache keeps it"

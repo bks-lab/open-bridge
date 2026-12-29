@@ -575,7 +575,7 @@ class Directory:
             pid = p.get("id") if isinstance(p, dict) else None
             if isinstance(pid, str) and PEER_RE.fullmatch(pid) and pid not in found and len(found) < MAX_PEERS:
                 found[pid] = {"id": pid, "summary": clean(p.get("summary"), SUMMARY_MAX)[0],
-                              "owner": clean(p.get("owner"), OWNER_MAX)[0]}
+                              "owner": clean(p.get("owner"), OWNER_MAX)[0], "own": p.get("own") is True}
         return {"peers": list(found.values())}
 
     def _card(self, route: dict) -> dict:
@@ -696,7 +696,7 @@ class Directory:
                 if isinstance(p, dict) and PEER_RE.fullmatch(str(p.get("id") or "")):
                     routes[f"{s['name']}/{p['id']}"] = {
                         "id": p["id"], "via": s["name"], "kind": "broker", "environment": s["environment"], "prefix": prefix,
-                        "summary": p.get("summary") or "", "owner": p.get("owner") or ""}
+                        "summary": p.get("summary") or "", "owner": p.get("owner") or "", "own": p.get("own") is True}
         for key, r in routes.items():
             r["key"] = key
         return routes
@@ -710,7 +710,7 @@ class Directory:
                     for i in instances}
         addresses = {name: one_each(keys) for name, keys in declared.items()}
         also: dict[str, list[str]] = {}
-        mine: set[str] = set()
+        mine = {k for k, r in routes.items() if r.get("own")}      # what a broker's client calls yours
         for pid, p in peers.items():
             key = f"{DIRECT}/{pid}"
             claims = also.setdefault(same.get(key, key), [])
