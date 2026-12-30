@@ -26,7 +26,7 @@ works with a terminal multiplexer, with another one, or with none at all.
     python3 scripts/workplace.py new-tab WS_REF [--kind agent|shell] [--title=T] [--text=S] [--json]   # a chat or a shell
     python3 scripts/workplace.py new-workspace --title=T [--kind agent|shell|none] [--color C] [--cwd=DIR] [--json]
     python3 scripts/workplace.py close-workspace WS_REF [--json]   # closes the workspace and what runs in it
-    python3 scripts/workplace.py tidy [--json] | tidy --yes --basis HEX | tidy --closed   # finished tabs, then empty workspaces
+    python3 scripts/workplace.py tidy [--here REF] [--json]   # finished tabs and empty workspaces; closes nothing
     python3 scripts/workplace.py drivers [--json]      # the drivers this Bridge has, configured, chosen, in effect
     python3 scripts/workplace.py driver (--set NAME | --clear) [--json]   # this machine's choice, over the config
     python3 scripts/workplace.py browser --url URL [--title=T]   # a page in a browser tab of the terminal
@@ -77,8 +77,6 @@ uses for owner approval:
                                               it only once a window shows it (after a restart of the app), so there is
                                               no screen yet; a state and no failure, whoever polls asks less often
     {"verb": "close", "tab": ref}                     -> {"report": [...]}
-                                              one tab, on a person's ask: `close`, or `tidy --yes`, one call per
-                                              tab it listed; a driver without it in caps is never asked to close
     {"verb": "workspaces"}                            -> {"workspaces": [{"ref", "title", "cwd", ...}]}  (read only)
     {"verb": "rename_workspace", "workspace": ws_ref, "title": "..."} -> {"report": [...]}
     {"verb": "move_tab", "tab": ref, "workspace": ws_ref, "index": n (optional)} -> {"report": [...]}
@@ -123,7 +121,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
-import hashlib
 import json
 import os
 import re
@@ -1192,8 +1189,8 @@ def open_spaces(root: Path, rows: list, listed: list | None) -> list:
 
 def place_by_topic(root: Path, cfg: dict, entries: list, spaces: list | None) -> list:
     """`launch --mode delegate --target auto`: each task goes into the open workspace that fits it (topic_fit), as an
-    `area` tab with that workspace's ws_ref, else into a workspace of its own. Two open workspaces of the fit's name
-    that no ref tells apart open nothing for the task (an error). spaces None (the driver gave no tab list): the
+    `area` tab with that workspace's ws_ref, else into a workspace of its own. A fit without a ws_ref, or two open
+    workspaces of the fit's name that no ref tells apart, open nothing for the task (an error). spaces None (the driver gave no tab list): the
     area rules decide, nothing gets its own workspace."""
     out = []
     for e in entries:
@@ -1202,13 +1199,24 @@ def place_by_topic(root: Path, cfg: dict, entries: list, spaces: list | None) ->
             if spaces is None:
                 e.update({"placed_by": "rules", "why": "open workspaces unknown, the area rules decide"})
             else:
-                fit, why = topic_fit(task_topic(root, e["item"]), spaces, cfg)
+                topic = task_topic(root, e["item"])
+                fit, why = topic_fit(topic, spaces, cfg)
+                # a workspace known only by a title its tabs name may be two of that name, and its tab count is
+                # theirs together: when such a one fits at all, full or not, it decides nothing
+                unbound = {**cfg, "limits": {**(cfg.get("limits") or {}), "max_tabs": 10 ** 6}}
+                blind = next((s for s in spaces if not s.get("ws_ref") and topic_fit(topic, [s], unbound)[0]), None)
+                fit = blind or fit
                 twins = [s for s in spaces if s is not fit and fit
                          and _title_fold(s.get("title")) == _title_fold(fit.get("title"))]
                 if fit and twins and not (fit.get("ws_ref") and all(t.get("ws_ref") for t in twins)):
                     e = {"item": e["item"], "kind": "task", "label": e.get("label"),
                          "error": f"two open workspaces are named {_shown(fit['title'])} and no ref tells them "
                                   "apart: opened nothing for it"}
+                elif fit and not fit.get("ws_ref"):
+                    # its tabs name no ref and the driver lists no workspace: two of that name look like one
+                    e = {"item": e["item"], "kind": "task", "label": e.get("label"),
+                         "error": f"the driver gives no ref for the workspace {_shown(fit['title'])}, so another one "
+                                  "of that name cannot be ruled out: opened nothing for it"}
                 elif fit:
                     ws = next((w for w in cfg.get("workspaces") or []
                                if _title_fold(fit["title"]) in {_title_fold(n) for n in [w.get("name"), *(w.get("aliases") or [])] if n}),
@@ -2099,7 +2107,6 @@ def drivers_cli(args, cfg: dict) -> int:
 
 # ---------------------------------------------------------------- tidy: finished tabs, then empty workspaces
 
-CLOSED_FILE = Path(".bridge") / "workplace-closed.jsonl"     # one record per tab tidy closed, with what brings it back
 GIT_TIMEOUT_SEC = 20
 GH_TIMEOUT_SEC = 20
 SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "pwsh", "elvish", "xonsh"}
@@ -2224,35 +2231,39 @@ def _claude_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
-def _transcript(session: str) -> Path | None:
-    if not SESSION_RE.fullmatch(session or ""):
+def _transcript(session: str, cwd: str) -> Path | None:
+    """The transcript of an agent session in the project folder Claude Code keeps for `cwd` (every character but
+    a letter or digit read as `-`), None when there is none: never one found in another project"""
+    if not SESSION_RE.fullmatch(session or "") or not cwd:
         return None
-    found = [p for p in (_claude_dir() / "projects").glob(f"*/{session}.jsonl") if p.is_file()]
-    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+    path = _claude_dir() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{session}.jsonl"
+    return path if path.is_file() and not path.is_symlink() else None
 
 
-def session_folder(session: str) -> str | None:
-    """The folder an agent session ran in, as its transcript records it (`cwd`), None when it says nothing"""
-    path = _transcript(session)
+def session_folder(session: str, cwd: str) -> str | None:
+    """The tab's cwd when the session's transcript in that folder's project records exactly that folder; None when
+    there is no such transcript or it records another folder or none (resume folder unknown)"""
+    path = _transcript(session, cwd)
     if path is None:
         return None
+    seen = set()
     try:
         with open(path, encoding="utf-8") as f:
             for _, line in zip(range(200), f):
                 try:
-                    cwd = json.loads(line).get("cwd")
+                    folder = json.loads(line).get("cwd")
                 except (ValueError, AttributeError):
                     continue
-                if isinstance(cwd, str) and cwd.startswith("/"):
-                    return cwd
+                if isinstance(folder, str) and folder:
+                    seen.add(str(Path(folder).resolve()))
     except OSError:
         return None
-    return None
+    return cwd if seen == {str(Path(cwd).resolve())} else None
 
 
 def _idle_days(tab: dict, session: str | None, now: dt.datetime) -> float | None:
     """Days since the tab was last active: the driver's `last_active` (ISO time), else the newest write to the
-    agent session's transcript; None when neither says"""
+    agent session's transcript in the project of the tab's own cwd; None when neither says"""
     seen = None
     raw = tab.get("last_active")
     if isinstance(raw, str):
@@ -2261,7 +2272,7 @@ def _idle_days(tab: dict, session: str | None, now: dt.datetime) -> float | None
             seen = seen if seen.tzinfo else seen.replace(tzinfo=dt.timezone.utc)
         except ValueError:
             seen = None
-    path = _transcript(session) if seen is None and session else None
+    path = _transcript(session, tab.get("cwd")) if seen is None and session else None
     if path is not None:
         seen = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc)
     return None if seen is None else (now - seen).total_seconds() / 86400
@@ -2326,6 +2337,8 @@ def finished_why(root: Path, row: dict, ctx: dict) -> tuple[bool, str]:
             return False, f"its shell runs {running.strip()[:60]}"
     if not isinstance(row.get("cwd"), str) or not row["cwd"].startswith("/"):
         return False, "cwd unknown"
+    if state == "waiting" and session_folder(session, row["cwd"]) is None:
+        return False, "resume folder unknown"
     own, parts = [], []
     if slug:
         own, parts, prs = _task_facts(root, slug)
@@ -2358,13 +2371,12 @@ def finished_why(root: Path, row: dict, ctx: dict) -> tuple[bool, str]:
 
 
 def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
-    """What `tidy` would close: {"close": [...], "kept": [...], "empty_workspaces": [...], "basis", "can_close",
-    "caller_known"}, each tab {ref, name, workspace, ws_ref, slug, item, cwd, session, why}; {"error"} when the
-    driver gave no tab list"""
+    """What a person could close by hand: {"finished": [...], "kept": [...], "empty_workspaces": [...]}, each tab
+    {ref, name, workspace, ws_ref, slug, item, cwd, session, why}, a finished one with `resume`, the line that
+    brings it back (None for a shell tab); {"error"} when the driver gave no tab list. It closes nothing."""
     rows = status_rows(root, cfg, driver)
     if rows is None:
         return {"error": getattr(driver, "error", "") or f"driver {driver.name} gave no tab list"}
-    caps = driver.caps() if rows else []
     sessions = (driver.sessions_or_none() or {}) if rows else {}
     try:
         open_states = set(_inbox_module().ACTIVE_STATES)
@@ -2374,35 +2386,29 @@ def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
            "stale_days": float({**DEFAULT_LIMITS, **(cfg.get("limits") or {})}["stale_days"]),
            "active": {t["slug"]: t["status"] for t in collect_tasks(root, include_all=True)},
            "done": {t["slug"] for t in done_tasks(root)}}
-    close, kept = [], []
+    finished, kept = [], []
     for r in rows:
         done, why = finished_why(root, r, ctx)
         entry = {k: r.get(k) for k in ("ref", "name", "workspace", "ws_ref", "slug", "item", "cwd")}
         entry["session"] = sessions.get(r.get("name")) or None
-        (close if done else kept).append({**entry, "why": why})
-    closing = {t["ref"] for t in close}
+        if done:
+            finished.append({**entry, "why": why, "resume": resume_command(cfg, entry)})
+        else:
+            kept.append({**entry, "why": why})
+    closing = {t["ref"] for t in finished}
     by_ws: dict = {}
     for r in rows:
         if r.get("ws_ref"):
             by_ws.setdefault(r["ws_ref"], {"title": r.get("workspace"), "refs": set()})["refs"].add(r.get("ref"))
     empty = [{"ws_ref": ref, "title": w["title"]} for ref, w in by_ws.items() if w["refs"] <= closing]
-    mark = json.dumps([sorted((t["ref"] or "", t["name"] or "", t["ws_ref"] or "", t["cwd"] or "",
-                               t["session"] or "") for t in close),
-                       sorted(w["ws_ref"] for w in empty)])
-    return {"close": close, "kept": kept, "empty_workspaces": empty, "can_close": "close" in caps,
-            # the caller is known when the driver marks it (is_self on every tab) or --here names it
-            "caller_known": bool(here) or (bool(rows) and all(isinstance(r.get("is_self"), bool) for r in rows)),
-            "basis": hashlib.sha256(mark.encode("utf-8")).hexdigest()[:16]}
+    return {"finished": finished, "kept": kept, "empty_workspaces": empty}
 
 
 def resume_command(cfg: dict, tab: dict) -> str | None:
-    """The command that brings a closed agent tab back: agent.resume on its session, in the folder the session ran
-    in (its transcript, else the tab's own cwd). Every value is quoted; None for a tab without a session."""
-    session = tab.get("session")
-    if not session or not SESSION_RE.fullmatch(str(session)):
-        return None
-    folder = session_folder(session) or tab.get("cwd")
-    if not folder:
+    """The command that brings a finished agent tab back: agent.resume on its session, in its own cwd (which its
+    transcript confirmed, finished_why). Every value is quoted; None for a tab without a session."""
+    session, folder = tab.get("session"), tab.get("cwd")
+    if not session or not SESSION_RE.fullmatch(str(session)) or not folder:
         return None
     agent = {**DEFAULT_AGENT, **(cfg.get("agent") or {})}
     slug = tab.get("slug") or (inbox_slug(tab["item"]) if tab.get("item") else "tab")
@@ -2410,63 +2416,9 @@ def resume_command(cfg: dict, tab: dict) -> str | None:
     return f"cd -- {shlex.quote(folder)} && export {TAB_ENV}={shlex.quote(slug)} && {run}"
 
 
-def _closed_path(root: Path) -> Path:
-    """The record file, refused when .bridge is a link or resolves outside the root (OSError)"""
-    folder = root / CLOSED_FILE.parent
-    if folder.is_symlink() or (folder.exists() and Path(root).resolve() not in folder.resolve().parents):
-        raise OSError(f"{folder} is a link or lies outside the Bridge")
-    return root / CLOSED_FILE
-
-
-def _open_closed(root: Path) -> int:
-    path = _closed_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-
-
-def _write_record(fd: int, record: dict) -> None:
-    os.write(fd, (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8"))
-
-
-def closed_records(root: Path) -> list:
-    """One entry per closed tab, its state the last one written: closing, closed or failed (with the report)"""
-    try:
-        path = _closed_path(root)
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    except OSError:
-        return []
-    with os.fdopen(fd, encoding="utf-8") as f:
-        lines = f.read().splitlines()
-    out: dict = {}
-    for line in lines:
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and isinstance(rec.get("id"), str):
-            out[rec["id"]] = {**out.get(rec["id"], {}), **rec}
-    return list(out.values())
-
-
-CANNOT_CLOSE = "this driver cannot close; close by hand"
-
-
 def tidy_cli(args, cfg: dict, driver) -> int:
-    """`tidy` lists, `tidy --yes --basis HEX` closes exactly that, `tidy --closed` lists what it closed. A refusal is
-    exit 2, a driver that failed or a record that cannot be written is exit 1."""
-    if args.closed:
-        rows = closed_records(args.root)
-        if args.json:
-            print(json.dumps(rows, ensure_ascii=False, indent=1))
-            return 0
-        if not rows:
-            print("tidy has closed no tab yet.")
-        for r in rows:
-            print(f"{_shown(r.get('at'))}  {_shown(r.get('state'))}  {_shown(r.get('workspace'))} / "
-                  f"{_shown(r.get('name'))}  session {_shown(r.get('session') or '-')}  "
-                  + _shown(r.get('resume') or "(nothing to resume: open it again by hand)")
-                  + (f"  ({_shown(r.get('report'))})" if r.get("state") == "failed" else ""))
-        return 0
+    """`tidy`: the finished tabs, each with its reason and the line that brings it back, the kept ones with theirs,
+    and the workspaces left empty. It never closes anything: the person closes in the terminal."""
     if isinstance(driver, NoneDriver):
         print("no terminal driver configured (workplace.driver): tidy has no tabs to look at", file=sys.stderr)
         return 2
@@ -2474,82 +2426,20 @@ def tidy_cli(args, cfg: dict, driver) -> int:
     if "error" in plan:
         print(plan["error"], file=sys.stderr)
         return 1
-    if not args.yes:
-        if args.json:
-            print(json.dumps(plan, ensure_ascii=False, indent=1))
-            return 0
-        for verb, rows in (("close", plan["close"]), ("kept", plan["kept"])):
-            for t in rows:
-                print(f"{verb}: {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}: {_shown(t['why'])}")
-        for w in plan["empty_workspaces"]:
-            print(f"empty afterwards: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
-        if not plan["close"]:
-            print("Nothing to tidy.")
-        elif not plan["can_close"]:
-            print(CANNOT_CLOSE)
-        else:
-            print(f"Dry run; to close these: python3 scripts/workplace.py tidy --yes --basis {plan['basis']}"
-                  + (f" --here {_shown(args.here)}" if args.here else ""))
+    if args.json:
+        print(json.dumps(plan, ensure_ascii=False, indent=1))
         return 0
-    if not args.basis:
-        print("refused: tidy --yes takes the --basis its dry run printed", file=sys.stderr)
-        return 2
-    if args.basis != plan["basis"]:
-        print(f"refused: the finished tabs changed since the dry run (basis {_shown(args.basis)}, now "
-              f"{plan['basis']}); run tidy again and look", file=sys.stderr)
-        return 2
-    if not plan["close"]:
-        print("Nothing to tidy.")
-        return 0
-    if not plan["caller_known"]:
-        print("refused: the driver does not say which is the calling tab; give it with --here REF",
-              file=sys.stderr)
-        return 2
-    if not plan["can_close"]:
-        print(CANNOT_CLOSE)
-        for t in plan["close"]:
-            print(f"  {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}")
-        return 2
-    try:
-        fd = _open_closed(args.root)
-    except OSError as exc:
-        print(f"refused: cannot write {CLOSED_FILE} ({exc.strerror or exc}), closed nothing", file=sys.stderr)
-        return 1
-    report, failed = [], False
-    try:
-        for t in plan["close"]:
-            rid = uuid.uuid4().hex
-            record = {"id": rid, "at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-                      "state": "closing", "name": t["name"], "workspace": t["workspace"], "ws_ref": t["ws_ref"],
-                      "ref": t["ref"], "slug": t["slug"], "item": t["item"], "cwd": t["cwd"],
-                      "session": t["session"], "resume": resume_command(cfg, t), "why": t["why"]}
-            _write_record(fd, record)                   # before the close: what brings it back is never lost
-            lines = driver.close(t["ref"])
-            report += lines
-            bad = getattr(driver, "failed", False) or any(line.startswith("ERROR") for line in lines)
-            _write_record(fd, {"id": rid, "state": "failed" if bad else "closed",
-                               **({"report": " ".join(lines)[:300]} if bad else {})})
-            if bad:
-                failed = True
-                report.append("stopped: the other tabs stay open")
-                break
-    except OSError as exc:
-        print(f"cannot write {CLOSED_FILE} ({exc.strerror or exc}), stopped", file=sys.stderr)
-        return 1
-    finally:
-        os.close(fd)
-    if not failed and plan["empty_workspaces"] and "close_workspace" in driver.caps():
-        # a workspace goes only when the terminal still lists it and no tab is left in it: nothing runs there
-        tabs = driver.tabs_or_none()
-        listed = driver.workspaces() if "workspaces" in driver.caps() else None
-        left = {t.get("ws_ref") for t in tabs or []}
-        for w in plan["empty_workspaces"]:
-            if tabs is not None and listed is not None and w["ws_ref"] not in left \
-                    and any(x.get("ref") == w["ws_ref"] for x in listed):
-                report += driver.close_workspace(w["ws_ref"])
-                failed = failed or getattr(driver, "failed", False)
-    print("\n".join(_shown(line) for line in report))
-    return 1 if failed else 0
+    for t in plan["finished"]:
+        print(f"finished: {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}: {_shown(t['why'])}")
+        if t.get("resume"):
+            print(f"  bring it back: {_shown(t['resume'])}")
+    for t in plan["kept"]:
+        print(f"kept: {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}: {_shown(t['why'])}")
+    for w in plan["empty_workspaces"]:
+        print(f"empty afterwards: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
+    print("Nothing finished." if not plan["finished"] else
+          "tidy never closes anything: close the finished tabs in the terminal yourself, after noting the lines above.")
+    return 0
 
 
 # ---------------------------------------------------------------- CLI
@@ -2665,12 +2555,9 @@ def main(argv=None) -> int:
                                                 "(only when you ask): close-workspace WS_REF")
     cw.add_argument("ws_ref")
     cw.add_argument("--json", action="store_true", help="the answer as JSON: ok and report")
-    ty = sub.add_parser("tidy", help="finished tabs and the workspaces they leave empty (dry run); --yes --basis HEX "
-                                     "closes exactly that; --closed lists what it closed and how to bring it back")
-    ty.add_argument("--yes", action="store_true", help="close what the dry run listed (needs its --basis)")
-    ty.add_argument("--basis", help="the mark the dry run printed; refused when the set changed since")
-    ty.add_argument("--closed", action="store_true", help="the tabs tidy closed, with the command that resumes each")
-    ty.add_argument("--here", help="driver ref of the calling tab, which is never closed")
+    ty = sub.add_parser("tidy", help="the finished tabs, each with why and the line that brings it back, and the "
+                                     "workspaces they leave empty; it never closes anything")
+    ty.add_argument("--here", help="driver ref of the calling tab, which never counts as finished")
     ty.add_argument("--json", action="store_true")
     sub.add_parser("caps", help="the verbs the configured driver serves").add_argument("--json", action="store_true")
     sub.add_parser("drivers", help="the drivers this Bridge has, the configured one, this machine's choice, the one "

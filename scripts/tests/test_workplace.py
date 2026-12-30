@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import os
 import re
 import sys
 import textwrap
@@ -2157,14 +2158,6 @@ def _file_driver(root: Path, tmp_path: Path, state: dict, cfg_extra: str = "") -
             print(json.dumps({{v: state.get(v, {{}} if v == "sessions" else [])}}))
         elif v == "launch":
             print(json.dumps({{"report": [f"{{req['target']}}: tab {{t['label']}} in {{t['workspace']}}" for t in req["tabs"]]}}))
-        elif v == "close" and req["tab"] in state.get("fail_close", []):
-            print(json.dumps({{"report": ["ERROR " + req["tab"] + " did not close"]}}))
-        elif v == "close":
-            state["tabs"] = [t for t in state.get("tabs", []) if t.get("ref") != req["tab"]]
-            json.dump(state, open({str(state_file)!r}, "w"))
-            print(json.dumps({{"report": ["closed " + req["tab"]]}}))
-        elif v == "close_workspace":
-            print(json.dumps({{"report": ["closed workspace " + req["workspace"]]}}))
         else:
             print(json.dumps({{"error": "unknown verb " + v}})); sys.exit(1)
         """))
@@ -2289,6 +2282,19 @@ def test_two_open_workspaces_with_one_title_and_no_refs_open_nothing(repo, tmp_p
     assert _requests(log, "launch") == []
 
 
+def test_tabs_of_one_title_without_refs_and_no_listing_open_nothing(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    # two workspaces both called Shop, tabs without a ws_ref, no workspace list: nothing tells them apart
+    a = {**SHOP_TAB, "ws_ref": None}
+    b = {"name": "Notes", "workspace": "Shop", "ref": "surface:5", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [a, b]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "no ref for the workspace Shop" in out and "opened nothing" in out
+    assert _requests(log, "launch") == []
+
+
 def test_a_title_fits_only_by_case_and_surrounding_space():
     tab = {"slug": "a", "repos": []}
     spaces = [_space("acme.shop", "ws:1", tab)]
@@ -2347,7 +2353,7 @@ def _done_task(root: Path, slug: str, extra: str = "") -> None:
 
 SID = "11111111-2222-3333-4444-555555555555"
 OLD = "2020-01-01T00:00:00+00:00"
-CAPS_ALL = ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces", "close_workspace"]
+CAPS_ALL = ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces"]
 
 
 def _agent(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
@@ -2360,16 +2366,37 @@ def _shell(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
             "running": "zsh", "last_active": OLD, "is_self": False, **kw}
 
 
-def _tidy(repo, tmp_path, tabs, sessions=None, done=(), caps=CAPS_ALL, **state):
+def _project_dir(cwd) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+
+
+def _transcript_of(session: str, cwd, recorded=None) -> Path:
+    """The transcript of a session in the project folder of `cwd`, recording `recorded` (default: cwd) as its folder"""
+    folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / _project_dir(cwd)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{session}.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": str(recorded or cwd)}) + "\n")
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _claude_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+
+
+def _tidy(repo, tmp_path, tabs, sessions=None, done=(), caps=CAPS_ALL, transcripts=True, **state):
     for slug in done:
         _done_task(repo, slug)
+    for t in tabs:
+        if transcripts and (sessions or {}).get(t["name"]) and t.get("cwd"):
+            _transcript_of(sessions[t["name"]], t["cwd"])
     _file_driver(repo, tmp_path, {"caps": caps, "tabs": tabs, "sessions": sessions or {}, **state})
 
 
 def _plan(repo, capsys, *extra) -> dict:
     assert wp.main(["--root", str(repo), "tidy", "--json", *extra]) == 0
     data = json.loads(capsys.readouterr().out)
-    data["closing"] = {t["ref"]: t["why"] for t in data["close"]}
+    data["closing"] = {t["ref"]: t["why"] for t in data["finished"]}
     data["keeping"] = {t["ref"]: t["why"] for t in data["kept"]}
     return data
 
@@ -2463,117 +2490,45 @@ def _tidy_two(repo, tmp_path, **state):
     return trees
 
 
-def test_tidy_lists_with_reasons_and_closes_exactly_that_with_the_dry_runs_mark(repo, tmp_path, capsys):
+def test_tidy_lists_finished_tabs_with_the_line_that_brings_each_back_and_closes_nothing(repo, tmp_path, capsys):
     trees = _tidy_two(repo, tmp_path)
     d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1", "surface:2"}
     assert d["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
-    assert re.fullmatch(r"[0-9a-f]{16}", d["basis"])
+    resume = {t["ref"]: t["resume"] for t in d["finished"]}
+    assert resume["surface:1"] == f"cd -- {trees['merged']} && export BRIDGE_TAB_SLUG=done-a && claude --resume {SID}"
+    assert resume["surface:2"] is None
     assert wp.main(["--root", str(repo), "tidy"]) == 0
     out = capsys.readouterr().out
-    assert "close: done-a (surface:1) in Shop: task done-a is done" in out
+    assert "finished: done-a (surface:1) in Shop: task done-a is done" in out
+    assert f"  bring it back: cd -- {trees['merged']} && " in out
     assert "kept: payments-incident (surface:3) in Bigcorp: it is the calling tab" in out
-    assert "empty afterwards: Shop (workspace:1)" in out and f"tidy --yes --basis {d['basis']}" in out
+    assert "empty afterwards: Shop (workspace:1)" in out
+    assert "tidy never closes anything" in out
     log = tmp_path / "driver-requests.jsonl"
-    assert wp.main(["--root", str(repo), "tidy", "--yes"]) == 2
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", "0" * 16]) == 2
-    assert "changed since" in capsys.readouterr().err and _requests(log, "close") == []
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
-    assert [r["tab"] for r in _requests(log, "close")] == ["surface:1", "surface:2"]
-    records = wp.closed_records(repo)
-    assert [(r["name"], r["state"]) for r in records] == [("done-a", "closed"), ("old shell", "closed")]
-    assert records[0]["session"] == SID and records[0]["cwd"] == str(trees["merged"])
-    assert records[0]["resume"] == f"cd -- {trees['merged']} && export BRIDGE_TAB_SLUG=done-a && claude --resume {SID}"
-    assert records[1]["resume"] is None
-    capsys.readouterr()
-    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
-    out = capsys.readouterr().out
-    assert "closed" in out and f"claude --resume {SID}" in out and "old shell" in out
+    assert not [r for r in map(json.loads, log.read_text().splitlines()) if r["verb"].startswith("close")]
+    assert not (repo / ".bridge").exists()
 
 
-def test_the_resume_line_goes_to_the_folder_the_session_ran_in(repo, tmp_path, capsys, monkeypatch):
-    trees = _tidy_two(repo, tmp_path)
-    claude = tmp_path / "claude-home"
-    (claude / "projects" / "p").mkdir(parents=True)
-    (claude / "projects" / "p" / f"{SID}.jsonl").write_text(
-        json.dumps({"type": "user", "cwd": str(trees["main"])}) + "\n")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+@pytest.mark.parametrize("flag", ["--yes", "--closed", "--basis"])
+def test_tidy_has_no_way_to_close(repo, flag):
+    with pytest.raises(SystemExit):
+        wp.main(["--root", str(repo), "tidy", flag, *(["x"] if flag == "--basis" else [])])
+    assert not hasattr(wp, "CLOSED_FILE")
+
+
+@pytest.mark.parametrize("make", ["missing", "elsewhere", "other-folder"])
+def test_the_resume_folder_comes_only_from_the_project_of_the_tabs_own_cwd(repo, tmp_path, capsys, make):
+    trees = _worktrees(tmp_path)
+    tab = _agent("done-a", "surface:1", trees["merged"])
+    _tidy(repo, tmp_path, [tab, _agent("me", "surface:9", tmp_path, is_self=True)], {"done-a": SID},
+          done=("done-a",), transcripts=False)
+    if make == "elsewhere":           # its own project folder records another folder
+        _transcript_of(SID, trees["merged"], recorded=trees["main"])
+    elif make == "other-folder":      # a transcript exists, but in the project of another folder
+        _transcript_of(SID, trees["main"])
     d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
-    assert wp.closed_records(repo)[0]["resume"].startswith(f"cd -- {trees['main']} && ")
-
-
-def test_tidy_refuses_when_the_finished_tabs_changed_since_the_dry_run(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path)
-    d = _plan(repo, capsys)
-    state_file = tmp_path / "driver-state.json"
-    state = json.loads(state_file.read_text())
-    state["tabs"] = [t for t in state["tabs"] if t["ref"] != "surface:2"]
-    state_file.write_text(json.dumps(state))
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
-    assert "changed since" in capsys.readouterr().err
-    assert _requests(tmp_path / "driver-requests.jsonl", "close") == [] and not wp.closed_records(repo)
-
-
-def test_tidy_closes_a_workspace_it_emptied_when_the_driver_still_lists_it(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path, workspaces=[{"ref": "workspace:1", "title": "Shop"},
-                                          {"ref": "workspace:2", "title": "Bigcorp"}])
-    d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
-    assert [r["workspace"] for r in _requests(tmp_path / "driver-requests.jsonl", "close_workspace")] == ["workspace:1"]
-
-
-def test_a_driver_that_cannot_close_closes_nothing(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path, caps=["tabs", "sessions", "open", "launch", "send", "rename"])
-    d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy"]) == 0
-    assert "this driver cannot close; close by hand" in capsys.readouterr().out
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
-    assert "this driver cannot close; close by hand" in capsys.readouterr().out
-    assert _requests(tmp_path / "driver-requests.jsonl", "close") == [] and not wp.closed_records(repo)
-
-
-def test_a_driver_failing_halfway_is_recorded_and_stops_the_rest(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path, fail_close=["surface:1"])
-    d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
-    assert [r["tab"] for r in _requests(tmp_path / "driver-requests.jsonl", "close")] == ["surface:1"]
-    (record,) = wp.closed_records(repo)
-    assert record["state"] == "failed" and "did not close" in record["report"]
-    capsys.readouterr()
-    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
-    assert "failed" in capsys.readouterr().out
-
-
-def test_the_closed_file_never_follows_a_symlink(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path)
-    d = _plan(repo, capsys)
-    elsewhere = tmp_path / "elsewhere.txt"
-    elsewhere.write_text("keep me\n")
-    (repo / ".bridge").mkdir()
-    (repo / wp.CLOSED_FILE).symlink_to(elsewhere)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
-    assert len(capsys.readouterr().err.strip().splitlines()) == 1
-    assert elsewhere.read_text() == "keep me\n" and _requests(tmp_path / "driver-requests.jsonl", "close") == []
-    (repo / wp.CLOSED_FILE).unlink()
-    (repo / ".bridge").rmdir()
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (repo / ".bridge").symlink_to(outside)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
-    assert list(outside.iterdir()) == [] and _requests(tmp_path / "driver-requests.jsonl", "close") == []
-
-
-def test_an_unwritable_closed_file_is_one_line_and_closes_nothing(repo, tmp_path, capsys):
-    _tidy_two(repo, tmp_path)
-    d = _plan(repo, capsys)
-    (repo / ".bridge").mkdir(mode=0o500)
-    try:
-        assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
-    finally:
-        (repo / ".bridge").chmod(0o700)
-    err = capsys.readouterr().err
-    assert len(err.strip().splitlines()) == 1 and "Traceback" not in err
-    assert _requests(tmp_path / "driver-requests.jsonl", "close") == []
+    assert d["keeping"]["surface:1"] == "resume folder unknown"
 
 
 def test_a_tab_name_never_becomes_shell_text_or_a_fake_line(repo, tmp_path, capsys):
@@ -2588,26 +2543,10 @@ def test_a_tab_name_never_becomes_shell_text_or_a_fake_line(repo, tmp_path, caps
     out = capsys.readouterr().out
     assert not [line for line in out.splitlines() if line.startswith("kept: fake")]
     d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
-    (record,) = wp.closed_records(repo)
-    assert record["name"] == evil                       # a JSON field, as it is
+    (finished,) = d["finished"]
     import subprocess
-    subprocess.run(["sh", "-c", record["resume"]], cwd=tmp_path, check=True, capture_output=True)
-    assert not list(tmp_path.rglob("PWNED*")) and not list(trees["merged"].rglob("PWNED*"))
-    capsys.readouterr()
-    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
-    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("kept: fake")]
-
-
-def test_tidy_yes_refuses_when_it_cannot_tell_the_calling_tab(repo, tmp_path, capsys):
-    trees = _worktrees(tmp_path)
-    tab = {k: v for k, v in _agent("done-a", "surface:1", trees["merged"]).items() if k != "is_self"}
-    _tidy(repo, tmp_path, [tab], {"done-a": SID}, done=("done-a",))
-    d = _plan(repo, capsys)
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
-    assert "calling tab" in capsys.readouterr().err
-    d = _plan(repo, capsys, "--here", "surface:7")
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"], "--here", "surface:7"]) == 0
+    subprocess.run(["sh", "-c", finished["resume"]], cwd=tmp_path, check=True, capture_output=True)
+    assert not list(tmp_path.rglob("PWNED*"))
 
 
 def test_tidy_without_a_terminal_driver_says_so(repo, capsys):
@@ -2615,7 +2554,7 @@ def test_tidy_without_a_terminal_driver_says_so(repo, capsys):
     assert "no terminal driver" in capsys.readouterr().err
 
 
-def test_tidy_with_a_failed_driver_closes_nothing_and_says_so(repo, capsys):
+def test_tidy_with_a_failed_driver_says_so(repo, capsys):
     (repo / "bridge-config.yaml").write_text("workplace:\n  driver: {command: ['/definitely/not/here']}\n")
     assert wp.main(["--root", str(repo), "tidy"]) == 1
     assert "failed" in capsys.readouterr().err
