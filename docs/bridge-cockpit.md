@@ -4075,9 +4075,13 @@ The page watches by itself; it sends nobody a message.
   has ended, or a listener of its coordinator (`inbox.py listen`) whose process is gone left its claim. `since_ms` is when
   that session was last seen alive. The card offers **Resume**, the same start as **Start the coordinator**
   (`coordinator_start`, `workplace.py launch --items <slug> --mode delegate`), and only a click starts it.
+- **The same process is the same coordinator**: after a `/clear` the process of a coordinator goes on under a new
+  session id. A live session with the process of the coordinator last seen is that coordinator: never "ended", never
+  Resume, and a start is refused as for one that is there.
 - **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): the project's coordinator was seen and is gone, and a live
-  session of this Bridge tied to no project (or only by a guess) that started after it was last seen is at work or in a
-  state nobody could read: a plain tab after a `/clear`, or a coordinator not tied yet. Any of them could be it, so the
+  session of this Bridge tied to no project (or only by a guess) that began after it was last seen is at work or in a
+  state nobody could read. When it began is its first transcript entry (`began_ms`), not the start of its process; one
+  whose own start cannot be told counts as a candidate: a plain tab after a `/clear`, or a coordinator not tied yet. Any of them could be it, so the
   card names them with a link to their tab instead of Resume. **Start anyway** beside them asks first with their names
   and then starts (`coordinator_start` with `anyway`, the mark of exactly those sessions, `anyway` on the card); a start
   without that confirmation is refused (`coordinator_unseen`). **Not this project** on one of them records that it is no

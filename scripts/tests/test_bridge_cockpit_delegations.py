@@ -1083,7 +1083,7 @@ def later(b, n, state="busy", minutes=2):
     """A session tied to nothing that started a while after now: after a coordinator last seen now"""
     b.world.clock.now += minutes * 60_000
     x = session(n, None, status=state)
-    x["started_ms"] = int(b.world.clock.now)
+    x["started_ms"] = x["began_ms"] = int(b.world.clock.now)
     return x
 
 
@@ -1112,7 +1112,8 @@ def test_an_untied_session_that_started_after_the_coordinator_ended_may_be_it(b,
 def test_a_session_that_rests_or_started_before_the_coordinator_was_last_seen_is_no_candidate(b):
     write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
     launcher(b)
-    early = session(2, None, status="busy")                # there already while the coordinator was
+    early = session(2, None, status="busy")                # there already while the coordinator was, by its own first entry
+    early["began_ms"] = 1
     b.sessions(session(1, "export", status="idle"), early)
     b.card()
     b.world.clock.now += 60_000
@@ -1121,6 +1122,33 @@ def test_a_session_that_rests_or_started_before_the_coordinator_was_last_seen_is
     assert card["gone"]["name"] == "session 1" and card["unseen"] is None and card["start"] is True
     b.sessions(early, later(b, 3, "idle"))                 # it rests: it could not be at work as a coordinator
     assert b.card()["unseen"] is None and b.card()["start"] is True
+
+
+def test_a_live_session_in_the_process_of_the_coordinator_is_the_coordinator_after_a_clear(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.world.clock.now += 60_000
+    cleared = session(5, None, status="busy")              # a /clear: a new id in the same process, which started long ago
+    cleared["pid"] = 1
+    b.sessions(cleared)
+    card = b.card()
+    assert card["gone"] is None and card["start"] is False and card["go_on"] is None and card["unseen"] is None
+    with pytest.raises(Exception) as refused:
+        b.world.act("coordinator_start", slug="export")
+    assert refused.value.code == "coordinator_there" and b.launched == []
+
+
+def test_a_session_whose_own_start_cannot_be_told_stays_a_candidate(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.world.clock.now += 60_000
+    b.sessions(session(2, None, status="busy"))            # another process, its process start long before, its own unknown
+    card = b.card()
+    assert [x["name"] for x in card["unseen"]] == ["session 2"] and card["gone"] is None and card["start"] is False and card["anyway"]
 
 
 def test_a_project_that_never_had_a_coordinator_is_never_blocked_by_a_busy_session_elsewhere(b):

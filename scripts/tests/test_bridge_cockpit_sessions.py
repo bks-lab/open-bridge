@@ -446,3 +446,12 @@ def test_a_session_of_another_bridge_is_no_session_of_this_one(flow, tmp_path):
     home.session(SID_B, other, said("task:demo-task", 5), pid=4101, surface=SURF_B)
     got = home.poll()
     assert SID in got and SID_B not in got
+
+
+def test_a_session_says_when_it_began_by_its_first_transcript_entry_not_by_its_process(flow):
+    w, home = flow
+    home.session(SID, w.root, said("after a /clear", 7), started_ms=ms(0))     # the process is older than this session
+    home.session(SID_B, w.root, pid=4101, surface=SURF_B)                    # nothing in it tells a time
+    got = home.poll()
+    assert (got[SID]["started_ms"], got[SID]["began_ms"]) == (ms(0), ms(7))
+    assert got[SID_B]["began_ms"] is None

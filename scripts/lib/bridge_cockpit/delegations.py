@@ -425,6 +425,7 @@ class Delegations:
         self.parts_seen: dict[str, tuple] = {}  # card key -> (what its parts say, since when they say it)
         self.bare_moved: dict[str, float] = {}  # card key -> when a tab of it that no session is known in was last at work
         self.last_seen: dict[str, float] = {}   # linked session -> when it was last seen alive, kept for once it has ended
+        self.last_pid: dict[str, int] = {}      # linked session -> its process when last seen: a /clear keeps the process
         self.rev = 0
 
     def start_thread(self, run: Callable[[], None]) -> None:
@@ -632,16 +633,28 @@ class Delegations:
             if (tie and not tie["weak"]) or (x.get("tab") or {}).get("is_control") or (self.recognised.of(x.get("sid") or "") or {}).get("headless") \
                     or slug in (refused.get(x.get("sid") or "") or {}):
                 continue
-            began = x.get("started_ms")
-            if isinstance(began, (int, float)) and began > gone["since_ms"] and not surely_idle(x):
+            # its own start (its first transcript entry) where known; where it cannot be told it may be the coordinator
+            began = x.get("began_ms")
+            if (not isinstance(began, (int, float)) or began > gone["since_ms"]) and not surely_idle(x):
                 out.append({"id": x["id"], "sid": x.get("sid"), "name": x["name"], "tab": tab_of([x])})
         return out
 
     def unheld(self, slug: str, ties: dict | None = None) -> bool:
-        """Nobody listens and nobody works on the task or on an item of it, as far as the ties go"""
+        """Nobody listens and nobody works on the task or on an item of it, as far as the ties go, and no live session
+        runs in the process of its coordinator last seen"""
         with self.lock:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
-        return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items), ties=ties)
+        return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) \
+            and not self.works(slug, *(i.get("id") for i in items), ties=ties) and not self.same_process(slug)
+
+    def same_process(self, slug: str) -> list[dict]:
+        """The live sessions in the process of a coordinator of `slug` that has ended: after a /clear the same process
+        goes on under a new session id, and it is that coordinator, never one that ended"""
+        links = self.app.store.session_links()
+        sessions = self.app.sessions.state()
+        live = {x.get("sid") for x in sessions}
+        pids = {self.last_pid[sid] for sid, link in links.items() if link.get("task") == slug and sid not in live and sid in self.last_pid}
+        return [x for x in sessions if x.get("pid") in pids] if pids else []
 
     def nobody(self, slug: str, ties: dict | None = None) -> bool:
         """Certainly no coordinator: unheld, and no session tied to nothing is at work that could be it"""
@@ -803,6 +816,9 @@ class Delegations:
         free_moved = max((self.app.sessions.moved_ms(x["sid"]) for x in free), default=0)
         live = {x.get("sid") for x in self.app.sessions.state()}
         self.last_seen = {**{sid: at for sid, at in self.last_seen.items() if sid in self.app.store.session_links()}, **{sid: now for sid in live if sid}}
+        links = self.app.store.session_links()
+        self.last_pid = {**{sid: pid for sid, pid in self.last_pid.items() if sid in links},
+                         **{x["sid"]: x["pid"] for x in self.app.sessions.state() if x.get("sid") in links and isinstance(x.get("pid"), int)}}
         self.tied = {**{sid: s for sid, s in self.tied.items() if sid in live}, **{x["sid"]: key.split("/", 1)[1] for key, v in own.items() for x in v}}
         cards = []
         rest: dict[str, list] = {}              # card -> its tabs at their prompt while certainly nobody works
