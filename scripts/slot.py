@@ -22,10 +22,10 @@ in the line (``status`` shows it) and leaves it when it is granted, gives up at
 ``--wait``, or ends. A caller that does not wait never enters the line and never
 jumps it: a free slot with somebody waiting goes to the first in line.
 
-NOBODY BLOCKS ALONE. A holder whose process (``--pid``, default the parent of
-the caller, which is the agent behind the shell) is gone, or who holds longer
-than the maximum (build 60 minutes, merge 30, ``--hold`` per take), is passed
-over by the next caller, with one line on stderr saying so. A waiter whose own
+NOBODY BLOCKS ALONE. A holder whose process is gone (``--pid``, default the
+parent of the caller past any shell, which is the agent behind the shell), or
+who holds longer than the maximum (build 60 minutes, merge 30, ``--hold`` per
+take), is passed over by the next caller, with one line on stderr saying so. A waiter whose own
 process is gone, or that has not been seen for a while, is dropped from the line.
 
 SETTLE. ``free --settle <minutes>`` keeps the slot closed for that long, so the
@@ -50,6 +50,7 @@ import os
 import re
 import secrets
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -132,6 +133,44 @@ def pid_alive(pid: int) -> bool:
     except OSError:
         return True
     return True
+
+
+#: process names that are a shell between the agent and this script, never the holder itself
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "tcsh", "csh", "ash"})
+
+
+def _proc(pid: int) -> tuple[int, str] | None:
+    """(parent pid, command name) of a process, or None when it cannot be read."""
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        text = stat.read_text()
+        name = text[text.index("(") + 1:text.rindex(")")]
+        return int(text[text.rindex(")") + 2:].split()[1]), name
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        out = subprocess.run(["ps", "-o", "ppid=", "-o", "comm=", "-p", str(pid)], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+        ppid, _, name = out.partition(" ")
+        return int(ppid), name.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def default_pid() -> int:
+    """The agent behind the caller: the parent, past any shell, since a shell tool starts one per call."""
+    pid = os.getppid()
+    if os.name == "nt":
+        return pid
+    for _ in range(8):
+        info = _proc(pid)
+        if info is None:
+            return pid
+        ppid, name = info
+        if os.path.basename(name).lstrip("-") not in SHELLS or ppid <= 1:
+            return pid
+        pid = ppid
+    return pid
 
 
 def _minutes(seconds: float) -> str:
@@ -441,7 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--wait", type=_minutes_arg(positive=False), default=0.0,
                    help="minutes to wait in line (default 0: answer at once)")
     t.add_argument("--pid", type=int, default=None,
-                   help="process whose end frees the slot (default: the parent of this call)")
+                   help="process whose end frees the slot (default: the parent of this call, past any shell)")
     t.add_argument("--hold", type=_minutes_arg(positive=True), default=None,
                    help="maximum minutes to hold (default: build 60, merge 30)")
 
@@ -471,7 +510,7 @@ def main(argv=None) -> int:
         if args.cmd != "status" and not args.by.strip():
             raise UsageError("--by must name somebody")
         if args.cmd == "take":
-            pid = args.pid if args.pid is not None else os.getppid()
+            pid = args.pid if args.pid is not None else default_pid()
             if pid <= 0:
                 raise UsageError(f"--pid {pid} is not a process")
             hold = args.hold if args.hold is not None else DEFAULT_HOLD[args.kind]

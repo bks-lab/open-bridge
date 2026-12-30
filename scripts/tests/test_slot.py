@@ -108,6 +108,16 @@ def test_pid_defaults_to_the_parent_of_the_caller(env):
     assert slot_of(env)["holder"]["pid"] == os.getpid()   # this test process started the script
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no POSIX shell")
+def test_pid_default_skips_the_shell_and_takes_the_agent_behind_it(env):
+    # an agent's shell tool starts one shell per call and it ends with the call; the slot must
+    # belong to the agent that started the shell. `; true` keeps sh from exec-ing python directly.
+    cmd = f"{sys.executable} {SCRIPT} take {KEY} --kind build --by agent-a; true"
+    r = subprocess.run(["/bin/sh", "-c", cmd], env=env, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert slot_of(env)["holder"]["pid"] == os.getpid()
+
+
 def test_second_caller_without_wait_gets_exit_3_naming_holder_since_and_place(env):
     assert run(env, "take", KEY, "--kind", "build", "--by", "agent-a").returncode == 0
     r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")

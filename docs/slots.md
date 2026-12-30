@@ -74,8 +74,11 @@ slot: example-org/widget (build) not granted within 5 min: held by session-3 (pi
 
 **Nobody blocks alone.** The next caller passes over a holder
 
-- whose process is gone: `--pid`, by default the parent of the call, which is the
-  agent behind the shell, so a session that ends frees its slot; or
+- whose process is gone: `--pid`, by default the parent of the call past any shell
+  (`sh`, `bash`, `zsh` and the like), which is the agent behind the shell. An agent's
+  shell tool usually starts one shell per call, and that shell ends with the call;
+  the agent lives on. So a session that ends frees its slot, and one that is still
+  working keeps it; or
 - who holds longer than the maximum: build 60 minutes, merge 30, `--hold` per take.
 
 Passing over prints one line on stderr (`slot: passed over session-3 on ...: pid
