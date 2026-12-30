@@ -444,7 +444,7 @@ def test_the_parts_go_out_as_they_stand_with_what_can_start(tmp_path):
     # the address of its pull request comes from here: a served page file holds none
     assert out["list"][0]["url"] == "https://github.com/acme/app/pull/7"
     assert {k: v for k, v in out.items() if k != "list"} == {"done": 1, "total": 2, "can_start": ["page"], "waits_for_you": [],
-                                                             "problem": None}
+                                                             "ci_running": [], "problem": None}
 
 
 @pytest.mark.parametrize("block,says", [
