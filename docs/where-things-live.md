@@ -120,6 +120,7 @@ searches again.
 | What still keeps my cockpit from working well, and which features can I still switch on? | the cockpit's Settings, Setup: [`docs/bridge-cockpit.md`](bridge-cockpit.md) "The Setup page" (`scripts/bridge-setup.py`) |
 | What is in `mods/`, and how do I install or test a mod? | [`mods/README.md`](../mods/README.md) |
 | How do the day's agent tabs get planned and steered, with or without a terminal tool? | [`docs/workplace.md`](workplace.md) |
+| Which session may build or merge in a repository now, and how long do I wait for it? | [`docs/slots.md`](slots.md) (`scripts/slot.py`) |
 | How does a machine that is always on become the arm of my Bridge? | [`docs/always-on-machine.md`](always-on-machine.md) |
 | How do I close a task? | [`docs/work-system.md`](work-system.md#3-step-close) |
 | Which task, open or closed, mentioned a word, and in which file? | [`docs/work-system.md`](work-system.md#finding-work) (`scripts/work-find.py`), in the cockpit the search of [the files view](cockpit-files.md) |
