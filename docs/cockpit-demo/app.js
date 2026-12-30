@@ -242,6 +242,7 @@ const store = createStore({
     roundOpen: /^r-[0-9a-f]{16}$/.test(params.get('round') ?? '') ? params.get('round') : null, roundPane: params.get('round') ? 'rounds' : 'ask', roundTests: false, roundFind: '', roundsEarlier: false,
     // Projects: tiles or flow, kept in this browser, and the part that is open ("tasks/<slug>/<part>")
     projectView: load('bridge-cockpit.projectView', 'tiles') === 'flow' ? 'flow' : 'tiles', projectPart: null,
+    projectFinished: load('bridge-cockpit.projectFinished', 'closed') === 'open',
     // the form of that page: which one is open ('new' or the id of a session), and what was typed into each
     projectForm: null, projectDrafts: {}, projectMade: null,
     coreConv: null, coreBrief: false, focusKey: null, picked: [], expanded: {}, sent: [],

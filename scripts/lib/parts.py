@@ -179,7 +179,8 @@ def line_words(line: dict) -> str:
              else f"waits for a slot: {w['slot']}" if w["on"] == "slot" else None)
     who = None if line["who"] is None else ", ".join(x["name"] for x in line["who"]) or "nobody"
     tail = " · ".join(x for x in (line.get("pr") or line.get("branch"), who and f"who: {who}", waits) if x)
-    return f"{line['word']:<9} {line['id']}  {line['what']}{f'  ({tail})' if tail else ''}"
+    word = {"ci_wait": "checked", "decision": "decision"}.get(line["word"], line["word"])
+    return f"{word:<9} {line['id']}  {line['what']}{f'  ({tail})' if tail else ''}"
 
 
 def live_notes(parts: list[dict], states: dict, heads: dict | None = None) -> list[str]:

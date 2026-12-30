@@ -11,6 +11,7 @@ import { jumpToTab, pageTitleOf } from './home.js'
 import { TAB_MSG_MAX, WORKERS_PAGE } from './nav.js'
 import { Btn, Dot, Icon, Spinner } from './parts.js'
 import { AskLine, TabReply } from './reply.js'
+import { Lines } from './delegations-lines.js'
 
 // the marks of the states, 16 by 16; the word always stands beside them
 const MARKS = {
@@ -29,7 +30,7 @@ const SHIFT_MS = 500                            // a button that moved this shor
 const NAMED = 6                                 // so many are named, the rest is counted
 const BAR = ['done', 'stuck', 'decision', 'answered', 'ci_wait', 'checking', 'building', 'open']
 
-const Mark = ({ of }) => html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"
+export const Mark = ({ of }) => html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"
   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d=${MARKS[of]} stroke-dasharray=${of === 'open' ? '2.2 2.6' : undefined} />${of === 'building' ? html`<path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" stroke="none" />` : null}</svg>`
 export const State = ({ of }) => html`<span class=${`dlg-state is-${of}`}><${Mark} of=${of} />${T().delegations.state[of]}</span>`
 
@@ -40,7 +41,7 @@ export const isolated = x => html`<bdi>${x}</bdi>`
 export function Said({ words, put }) {
   return words.split(/(\{\w+\})/).map((w, i) => html`<${Keep} key=${i}>${put[w.slice(1, -1)] ?? w}<//>`)
 }
-const Keep = ({ children }) => children
+export const Keep = ({ children }) => children
 export const bold = x => html`<b>${isolated(x)}</b>`
 export const Dots = ({ list }) => list.filter(Boolean).map((x, i) => html`<${Keep} key=${i}>${i ? ' · ' : ''}${x}<//>`)
 
@@ -286,7 +287,7 @@ export function useSteps(data, c, root) {
 }
 
 // how an open pull request's words are marked; what needs nobody has no dot
-const PULL_DOT = { conflict: 'danger', failing: 'danger', cancelled: 'warning', not_started: 'warning' }
+export const PULL_DOT = { conflict: 'danger', failing: 'danger', cancelled: 'warning', not_started: 'warning' }
 
 /** What the open pull request of a part says, in plain words: [kind, words], a conflict with its target first, then its
  *  CI where the state does not say it already, then how far it is behind its target */
@@ -399,23 +400,13 @@ function Unsplit({ card, c, row }) {
     ${card.unsplit === 'unaware' ? html`<div class="dlg-say-it"><code>${say}</code><${Btn} icon="copy" u="project-copy" onClick=${() => c.copy(say)}>${u.copy}<//></div>` : null}`
 }
 
-/** The parts of a project: the bar, the finished ones as one line that opens, and what is open or at work. `whole`: an
- *  opened row with nothing left to do shows them at once. The flow draws all of them, the finished ones too */
-function Parts({ card, s, c, h, whole = false }) {
-  const d = T().delegations
-  const over = card.parts.filter(p => ['done', 'dropped'].includes(p.shown))
-  const rest = card.parts.filter(p => !over.includes(p))
-  const all = whole && !rest.length
-  const fold = `parts/${card.key}`
-  const shown = all || h.open[fold]
+/** The parts of a project: the bar, then one line per open part; the flow draws all of them, the finished ones too */
+function Parts({ card, s, c }) {
   const picked = card.parts.find(p => `${card.key}/${p.id}` === s.ui.projectPart)?.id ?? null
   const tile = p => html`<${Tile} key=${p.id} p=${p} at=${`${card.key}/${p.id}`} open=${picked === p.id} c=${c} />`
-  const tiles = (list, words) => (list.length ? html`<div class="dlg-tiles" role="group" aria-label=${words}>${list.map(tile)}</div>` : null)
   const flow = flowOf(card, s)
   return html`<div class="dlg-bar" aria-hidden="true">${BAR.flatMap(st => card.parts.filter(p => p.shown === st).map(p => html`<i key=${p.id} class=${`is-${st}`}></i>`))}</div>
-    ${over.length && !all && !flow ? html`<button type="button" class="dlg-fold" data-u="project-fold" aria-expanded=${shown ? 'true' : 'false'} onClick=${e => h.flip(fold, e)}><${Turn} />${d.folded(over.filter(p => p.shown === 'done').length, over.filter(p => p.shown === 'dropped').length)}</button>` : null}
-    ${flow ? html`<${Flow} card=${flow} open=${picked} tile=${tile} />`
-      : html`${shown ? tiles(over, d.parts(card.title)) : null}${tiles(rest, d.parts(card.title))}`}`
+    ${flow ? html`<p class="dlg-count small">${T().delegations.done(card.lines?.done ?? card.done, card.lines?.total ?? card.total)}</p><${Flow} card=${flow} open=${picked} tile=${tile} />` : html`<${Lines} card=${card} s=${s} c=${c} />`}`
 }
 
 /** What the flow draws: every part, so its lines show what came of what; null where no part needs another */
@@ -496,7 +487,7 @@ function Card({ card, s, c, h, place }) {
   const count = st => card.parts.filter(p => p.shown === st).length
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
   const asks = staysOpen(card).length > 0
-  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : card.waits_you?.length ? d.asksHere(card.waits_you.length) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
+  const meta = [card.asks ? d.asksHere(card.asks) : card.waits_you?.length ? d.asksHere(card.waits_you.length) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null, movedWord(card.quiet_since_ms, s)]
   return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
     <div class="dlg-card-head"><div><h4 class="dlg-title" id=${titleId(card)} tabindex="-1" data-head=${card.key}>${isolated(card.title)}</h4><p class="muted small"><${Dots} list=${meta} /></p></div>
@@ -572,7 +563,7 @@ const titleId = card => `dlg-${card.key.replace('/', '-')}`
 /** What a card and an opened row hold: why the list cannot be read, that there is none yet, or the parts */
 function Inside({ card, s, c, h, row = false }) {
   if (card.problem) return html`<p class="dlg-broken" role="note">${T().delegations.broken} ${isolated(card.problem)}</p>`
-  return card.unsplit ? html`<${Unsplit} card=${card} c=${c} row=${row} />` : html`<${Parts} card=${card} s=${s} c=${c} h=${h} whole=${row} />`
+  return card.unsplit ? html`<${Unsplit} card=${card} c=${c} row=${row} />` : html`<${Parts} card=${card} s=${s} c=${c} />`
 }
 
 const Warn = ({ children }) => html`<span class="dlg-state is-decision"><${Mark} of="stuck" /><span>${children}</span></span>`
@@ -727,8 +718,18 @@ export function Bands({ data, s, c, h }) {
       ${data.also.length ? html`<p class="muted small dlg-else">${d.also} ${data.also.map((x, i) => html`<${Keep} key=${x.id}>${i ? ', ' : ''}${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-also-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(foundName(x))}</button>`
         : isolated(foundName(x))}${x.tab?.workspace ?? x.workspace ? html` (${isolated(x.tab?.workspace ?? x.workspace)})` : null}<//>`)}</p>` : null}<//>
     ${inResting.length || ended ? html`<${Band} id="resting"><ul class="panel dlg-rows">${inResting}<${Ended} key="ended" list=${data.ended} reading=${reading} s=${s} c=${c} h=${h} /></ul><//>` : null}
-    ${inFinished.length || together ? html`<${Band} id="finished" act=${many ? html`<${Btn} variant="ghost" u="project-close-all" onClick=${e => h.closeAll(still, e)}>${d.close.all}<//>` : null}>
+    ${inFinished.length || together ? html`<${Finished} n=${finished.cards.filter(x => !h.left[x.key]).length} open=${!!s.ui.projectFinished || together} flip=${() => c.projectFinished(!s.ui.projectFinished)}
+      act=${many ? html`<${Btn} variant="ghost" u="project-close-all" onClick=${e => h.closeAll(still, e)}>${d.close.all}<//>` : null}>
       <ul class="panel dlg-rows"><${Together} key="all" h=${h} cards=${finished.cards} />${inFinished}</ul><//>` : null}`
+}
+
+/** What is finished stays off the main list: one toggle with its count opens it, kept like the view (projectFinished).
+ *  While a "Close all" says what it did it stays open, so its Undo is in reach */
+function Finished({ n, open, flip, act, children }) {
+  const d = T().delegations
+  return html`<section class="dlg-sec" data-band="finished" aria-labelledby="dlg-sec-finished"><div class="dlg-sec-head" data-spot="band/finished">
+    <h3 class="dlg-sec-h" id="dlg-sec-finished"><button type="button" class="dlg-finished-open" data-head="band/finished" data-u="project-finished" aria-expanded=${open ? 'true' : 'false'} onClick=${flip}><${Turn} /><span>${d.band.finished} (${n})</span></button></h3>
+    ${open ? act : null}</div>${open ? children : null}</section>`
 }
 
 /** Whether somebody is at it, or a coordinator is on its way */

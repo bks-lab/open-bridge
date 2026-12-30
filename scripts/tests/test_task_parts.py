@@ -475,3 +475,15 @@ def test_parts_prints_one_line_per_open_part_with_the_question_from_the_inbox(re
     assert re.search(r"decision\s+c\s+third.*waits for you: Which tone\?", said)
     said = ok(repo, "parts", "alpha")          # the real inbox of this Bridge: empty, so the decision waits for you without a question
     assert re.search(r"decision\s+c\s+third.*waits for you", said)
+
+
+def test_parts_says_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_you(repo):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "Kim ran it", "--pr", "acme/app#7")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--state", "decision")
+    out = task.parts_state(repo, "alpha", run=Asked("PENDING"), inbox=lambda: [])
+    said = P.render(out["parts"], out["live"], out["ci"], out["lines"])
+    line_a = next(x for x in said.splitlines() if " a  first" in x)
+    assert "waits for you" not in line_a and "decision" not in line_a and "checked, CI running" in line_a, said
+    assert "waits for you: b" in said and "waits for you: a" not in said and "checked, CI running: a" in said
+    assert out["waits_for_you"] == ["b"] and out["ci_running"] == ["a"]
