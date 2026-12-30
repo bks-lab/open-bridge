@@ -7,10 +7,12 @@ The plan (which task, which workspace, new or resumed) belongs to CORE
 in whatever terminal app runs it (iTerm, Terminal, Ghostty, VS Code). It speaks
 the CORE JSON protocol: one request on stdin, one answer on stdout.
 
-    {"verb": "tabs"}       -> {"tabs": [{"name", "workspace", "ref", "ws_ref", "state", "last", "id", "is_self"}]}
+    {"verb": "tabs"}       -> {"tabs": [{"name", "workspace", "ref", "ws_ref", "state", "last", "id", "is_self",
+                                         "cwd", "running" (both only for a window of one pane; running is the
+                                         bare shell's name only when it has no child process)}]}
     {"verb": "sessions"}   -> {"sessions": {"<window name>": "<agent session id>"}}
     {"verb": "open", "plan": {...}, "only": [...] | null, "resume": bool, "here": ref | null}
-    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}],
+    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases", "ws_ref" (optional)}],
      "target": "tab" | "workspace" | "area", "here": ref | null}
     {"verb": "send", "tab": ref, "text": "..."}
     {"verb": "rename", "tab": ref, "title": "..."}
@@ -174,6 +176,28 @@ def parse_ps(text: str) -> dict[int, tuple[int, str]]:
     return procs
 
 
+def pane_running(tree: list[str]) -> str:
+    """What a pane runs, from the args of its process and everything below it (descendants): the bare shell's name
+    only when the pane's process is a shell with no argument but flags and has no child at all; a pane that runs
+    something else gives its own command line (`bash long.sh`), a shell with a child gives that child (a background
+    `sleep 600 &` too). A shell that only wraps the command (`sh -c <command>`, as tmux starts a pane on Linux) is
+    looked past: its child when it has one, else the command it was given. tmux's pane_current_command names the
+    shell in all of these cases."""
+    words = tree[0].split()
+    is_shell_proc = bool(words) and Path(words[0]).name in SHELLS
+    wrap = next((i for i, w in enumerate(words[1:], 1)
+                 if w.startswith("-") and not w.startswith("--") and "c" in w[1:]), None) if is_shell_proc else None
+    if wrap is not None and all(w.startswith("-") for w in words[1:wrap]):
+        if len(tree) > 1:
+            return pane_running(tree[1:])
+        command = " ".join(words[wrap + 1:])
+        return pane_running([command]) if command else Path(words[0]).name.lstrip("-")
+    bare = is_shell_proc and all(w.startswith("-") for w in words[1:])
+    if not bare:
+        return tree[0][:200]
+    return (tree[1] if len(tree) > 1 else Path(words[0]).name.lstrip("-") or words[0])[:200]
+
+
 def descendants(pid: int, procs: dict[int, tuple[int, str]]) -> list[str]:
     """Args of pid and every process below it, the pane's shell first."""
     children: dict[int, list[int]] = {}
@@ -252,7 +276,7 @@ def tmux(*args: str, check: bool = True) -> str:
 
 
 PANE_FIELDS = ["session_name", "session_id", "window_id", "window_name", "window_index", "pane_id", "pane_active",
-               "pane_current_command", "pane_pid", "window_active"]
+               "pane_current_command", "pane_pid", "window_active", "pane_current_path"]
 
 
 def split_row(line: str, maxsplit: int = -1) -> list[str]:
@@ -355,9 +379,15 @@ def tabs() -> list[dict]:
         tree = descendants(int(p["pane_pid"]), procs) if p["pane_pid"].isdigit() else []
         agent = any(is_agent_args(a) for a in tree) or (
             not is_shell(p["pane_current_command"]) and screen_shows_agent(screen))
-        out.append({"name": w["name"], "workspace": w["session"], "ref": p["pane_id"], "ws_ref": w["session_id"],
-                    "state": classify_state(screen, agent), "last": last_line(screen),
-                    "id": p["pane_id"], "is_self": bool(own) and own in w["panes"]})
+        tab = {"name": w["name"], "workspace": w["session"], "ref": p["pane_id"], "ws_ref": w["session_id"],
+               "state": classify_state(screen, agent), "last": last_line(screen),
+               "id": p["pane_id"], "is_self": bool(own) and own in w["panes"]}
+        if len(w["panes"]) == 1 and tree:
+            # one pane, one foreground: its folder and what runs in it (workplace.py tidy). A split window has
+            # several, and a pane whose processes ps cannot list says nothing: neither is reported, which a
+            # reader takes as unknown
+            tab.update({"cwd": p["pane_current_path"] or None, "running": pane_running(tree)})
+        out.append(tab)
     return out
 
 
@@ -588,6 +618,15 @@ def launch(req: dict) -> list[str]:
                     ref = new_session(name, root, label, t["command"])
                     existing.append(name)
                     report.append(f"workspace {name} ({ref})")
+                continue
+            if target == "area" and t.get("ws_ref"):
+                # the workspace the caller chose by its ref: never another one of a similar name
+                sid = str(t["ws_ref"])
+                if sid not in {w["session_id"] for w in wins} or not re.fullmatch(r"\$\d+", sid):
+                    report.append(f"ERROR tab {label}: no open workspace {sid}, not opened")
+                    continue
+                ref = new_window(sid, root, label, t["command"], by_id=True)
+                report.append(f"tab {label} ({ref}) in {sid}")
                 continue
             if target == "area":
                 area = t.get("workspace")

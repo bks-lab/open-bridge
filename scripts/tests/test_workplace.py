@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import os
 import re
 import sys
 import textwrap
@@ -2078,3 +2079,527 @@ def test_delegate_beside_an_open_tab_is_no_success(lrepo, monkeypatch, capsys):
     assert wp.main([*base, "--mode", "delegate"]) == 1
     assert "ERROR no coordinator started, already open" in capsys.readouterr().out
     assert wp.main([*base, "--mode", "go"]) == 0
+
+
+# ---------------------------------------------------------------- a project goes where its topic is open already
+
+TOPIC_CFG = {
+    "workspaces": [
+        {"name": "Bigcorp", "contexts": ["bigcorp"], "aliases": ["bc"]},
+        {"name": "Platform", "slugs": ["platform-*"]},
+        {"name": "Misc", "default": True},
+    ],
+    "limits": {"max_tabs": 2, "stale_days": 10},
+}
+
+
+def _space(title, ws_ref, *topics):
+    return {"title": title, "ws_ref": ws_ref, "tabs": [{"topic": t} for t in topics]}
+
+
+@pytest.mark.parametrize("task_topic, spaces, want, reason", [
+    # (a) the area names an open workspace, by name or alias, whatever its case
+    ({"slug": "x", "area": "bigcorp"}, [_space("BC", "ws:1")], "BC", "its area bigcorp names it"),
+    # (b) the rules of workplace.workspaces map it to an open workspace: a slug pattern, a context
+    ({"slug": "platform-db"}, [_space("Platform", "ws:2")], "Platform", "slug rule platform-*"),
+    ({"slug": "y", "context": "bigcorp"}, [_space("Bigcorp", "ws:1")], "Bigcorp", "context rule bigcorp"),
+    # (c) it holds a tab on the same repository, or of the same context
+    ({"slug": "shop-checkout", "repos": ["acme/shop"]},
+     [_space("Misc", "ws:3"), _space("Shop", "ws:4", {"slug": "shop-cart", "repos": ["Acme/Shop"]})],
+     "Shop", "it holds a tab on acme/shop"),
+    ({"slug": "z", "context": "harbor"}, [_space("Docks", "ws:5", {"slug": "q", "context": "harbor"})],
+     "Docks", "it holds a tab of the context harbor"),
+])
+def test_an_open_workspace_fits_by_area_rules_repository_or_context(task_topic, spaces, want, reason):
+    fit, why = wp.topic_fit(task_topic, spaces, TOPIC_CFG)
+    assert fit is not None and fit["title"] == want
+    assert why == f"fits: {reason}"
+
+
+def test_nothing_open_fits_a_new_customer_and_the_catch_all_is_no_fit():
+    fit, why = wp.topic_fit({"slug": "newco-onboarding", "context": "newco", "repos": ["newco/site"]},
+                            [_space("Misc", "ws:3"), _space("Shop", "ws:4", {"slug": "a", "repos": ["acme/shop"]})],
+                            TOPIC_CFG)
+    assert fit is None and why == "nothing open fits"
+
+
+def test_a_fitting_workspace_that_is_full_gives_a_new_one():
+    tab = {"slug": "shop-cart", "repos": ["acme/shop"]}
+    fit, why = wp.topic_fit({"slug": "shop-checkout", "repos": ["acme/shop"]},
+                            [_space("Shop", "ws:4", tab, tab)], TOPIC_CFG)
+    assert fit is None
+    assert why == "Shop fits (it holds a tab on acme/shop) but is full (2 of 2 tabs)"
+
+
+def _topic_repo(root: Path) -> None:
+    task(root, "shop-cart", context="acme")
+    task(root, "shop-checkout")
+    task(root, "newco-onboarding", context="newco")
+    for slug, repo_name in (("shop-cart", "acme/shop"), ("shop-checkout", "acme/shop")):
+        status = root / "work" / "tasks" / slug / "STATUS.md"
+        status.write_text(status.read_text().replace("---\n\n#", f"sync:\n  github: {{repo: {repo_name}}}\n---\n\n#", 1))
+
+
+def _file_driver(root: Path, tmp_path: Path, state: dict, cfg_extra: str = "") -> tuple[Path, Path]:
+    """A fake driver that answers from a JSON file (tabs, sessions, caps, workspaces) and logs every request"""
+    state_file, log = tmp_path / "driver-state.json", tmp_path / "driver-requests.jsonl"
+    state_file.write_text(json.dumps(state))
+    script = tmp_path / "file_driver.py"
+    script.write_text(textwrap.dedent(f"""\
+        import json, sys
+        req = json.load(sys.stdin)
+        state = json.load(open({str(state_file)!r}))
+        with open({str(log)!r}, "a") as f:
+            f.write(json.dumps(req) + "\\n")
+        v = req["verb"]
+        if v == "caps":
+            print(json.dumps({{"caps": state.get("caps", ["tabs", "sessions", "open", "launch", "send", "rename"])}}))
+        elif v in ("tabs", "sessions", "workspaces"):
+            print(json.dumps({{v: state.get(v, {{}} if v == "sessions" else [])}}))
+        elif v == "launch":
+            print(json.dumps({{"report": [f"{{req['target']}}: tab {{t['label']}} in {{t['workspace']}}" for t in req["tabs"]]}}))
+        else:
+            print(json.dumps({{"error": "unknown verb " + v}})); sys.exit(1)
+        """))
+    (root / "bridge-config.yaml").write_text(
+        f"workplace:\n  driver: {{command: ['{sys.executable}', '{script}']}}\n"
+        "  workspaces:\n    - {name: Bigcorp, contexts: [bigcorp]}\n    - {name: Misc, default: true}\n"
+        "  limits: {max_tabs: 2, stale_days: 10}\n" + cfg_extra)
+    return state_file, log
+
+
+SHOP_TAB = {"name": "shop-cart", "workspace": "Shop", "ref": "surface:1", "ws_ref": "workspace:1", "state": "waiting"}
+
+
+def test_a_delegate_auto_dry_run_shows_the_open_workspace_that_fits_and_why(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout,newco-onboarding",
+                    "--mode", "delegate", "--target", "auto"]) == 0
+    out = capsys.readouterr().out
+    assert "Shop Checkout -> Shop (fits: it holds a tab on acme/shop)" in out
+    assert "Newco Onboarding -> new workspace (nothing open fits)" in out
+    assert _requests(log, "launch") == []
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--json"]) == 0
+    (item,) = json.loads(capsys.readouterr().out)["items"]
+    assert item["placed_by"] == "topic" and item["own"] is False and item["workspace"] == "Shop"
+    assert item["why"] == "fits: it holds a tab on acme/shop"
+
+
+def test_a_delegate_auto_launch_puts_the_project_into_the_fitting_workspace(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout,newco-onboarding",
+                    "--mode", "delegate", "--target", "auto", "--yes"]) == 0
+    out = capsys.readouterr().out
+    calls = {r["target"]: [(t["label"], t["workspace"]) for t in r["tabs"]] for r in _requests(log, "launch")}
+    assert calls == {"area": [("Shop Checkout", "Shop")], "workspace": [("Newco Onboarding", "Misc")]}
+    assert "Shop Checkout -> Shop (fits: it holds a tab on acme/shop)" in out
+
+
+def test_a_full_fitting_workspace_or_an_own_one_asked_for_gives_a_new_workspace(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    second = {**SHOP_TAB, "name": "Notes", "ref": "surface:2"}
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB, second]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+    assert ("Shop Checkout -> new workspace (Shop fits (it holds a tab on acme/shop) but is full (2 of 2 tabs))"
+            in capsys.readouterr().out)
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace"]) == 0
+    assert "Shop Checkout -> new workspace (workspace)" in capsys.readouterr().out
+
+
+def test_a_delegate_auto_launch_asks_no_router(repo, tmp_path, monkeypatch, capsys):
+    _topic_repo(repo)
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    monkeypatch.setattr(wp, "_ask_router", lambda *a, **k: pytest.fail("the topic rule decides a project"))
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+
+
+# ---------------------------------------------------------------- a coordinator without released words is warned about
+
+def test_a_delegate_launch_warns_once_when_the_task_has_no_released_words(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": []})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace", "--yes"]) == 0
+    err = capsys.readouterr().err
+    assert len([line for line in err.splitlines() if line.startswith("warning:")]) == 1
+    assert "shop-checkout" in err and "released:" in err and "every merge" in err
+    assert len(_requests(log, "launch")) == 1          # a warning only: it still starts
+
+
+def test_a_delegate_launch_with_released_words_has_no_warning(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    status = repo / "work" / "tasks" / "shop-checkout" / "STATUS.md"
+    status.write_text(status.read_text().replace(
+        "---\n\n#", 'released:\n  - {date: "2026-10-01", words: "merge into dev when CI is green"}\n---\n\n#', 1))
+    _file_driver(repo, tmp_path, {"tabs": []})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace"]) == 0
+    assert "warning" not in capsys.readouterr().err
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-cart", "--mode", "go"]) == 0
+    assert "warning" not in capsys.readouterr().err      # only a coordinator needs them
+
+
+# ---------------------------------------------------------------- placement: refs, duplicates, exact titles
+
+def test_tabs_without_a_ws_ref_and_the_listed_workspace_are_one_workspace_and_full_counts(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    tabs = [{**SHOP_TAB, "ws_ref": None}, {**SHOP_TAB, "name": "Notes", "ref": "surface:2", "ws_ref": None}]
+    _file_driver(repo, tmp_path, {"caps": ["tabs", "sessions", "launch", "workspaces"], "tabs": tabs,
+                                  "workspaces": [{"ref": "workspace:1", "title": "Shop"}]})
+    spaces = wp.open_spaces(repo, wp.status_rows(repo, {}, wp.current_driver(repo, wp.load_cfg(repo))),
+                            [{"ref": "workspace:1", "title": "Shop"}])
+    assert [(s["title"], s["ws_ref"], len(s["tabs"])) for s in spaces] == [("Shop", "workspace:1", 2)]
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+    assert "but is full (2 of 2 tabs)" in capsys.readouterr().out
+
+
+def test_the_fit_goes_to_the_driver_by_its_ws_ref(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    other = {"name": "Notes", "workspace": "Shop", "ref": "surface:5", "ws_ref": "workspace:9", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB, other]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 0
+    (call,) = _requests(log, "launch")
+    assert call["target"] == "area" and call["tabs"][0]["ws_ref"] == "workspace:1"
+
+
+def test_two_open_workspaces_with_one_title_and_no_refs_open_nothing(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    a = {**SHOP_TAB, "ws_ref": None}
+    b = {"name": "Notes", "workspace": "Shop ", "ref": "surface:5", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [a, b]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    assert "two open workspaces are named Shop" in capsys.readouterr().out
+    assert _requests(log, "launch") == []
+
+
+def test_tabs_of_one_title_without_refs_and_no_listing_open_nothing(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    # two workspaces both called Shop, tabs without a ws_ref, no workspace list: nothing tells them apart
+    a = {**SHOP_TAB, "ws_ref": None}
+    b = {"name": "Notes", "workspace": "Shop", "ref": "surface:5", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [a, b]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "no ref for the workspace Shop" in out and "opened nothing" in out
+    assert _requests(log, "launch") == []
+
+
+def test_a_title_fits_only_by_case_and_surrounding_space():
+    tab = {"slug": "a", "repos": []}
+    spaces = [_space("acme.shop", "ws:1", tab)]
+    assert wp.topic_fit({"slug": "x", "area": "acme_shop"}, spaces, {})[0] is None
+    assert wp.topic_fit({"slug": "x", "area": " ACME.shop "}, spaces, {})[0]["ws_ref"] == "ws:1"
+
+
+# ---------------------------------------------------------------- tidy: closes only what is positively known
+
+def _git(cwd: Path, *args: str) -> str:
+    import subprocess
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+                               "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(cwd), "PATH": "/usr/bin:/bin"}).stdout
+
+
+def _commit(cwd: Path, name: str) -> None:
+    (cwd / name).write_text(name + "\n")
+    _git(cwd, "add", name)
+    _git(cwd, "commit", "-q", "-m", name)
+
+
+def _worktrees(tmp_path: Path) -> dict:
+    """A repository `code` pushed to a bare origin (origin/HEAD is main) and worktrees: merged and clean, dirty,
+    not merged, detached with a commit on no branch; plus one without origin"""
+    origin, main = tmp_path / "origin.git", tmp_path / "code"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    main.mkdir()
+    _git(main, "init", "-q", "-b", "main")
+    _commit(main, "a.txt")
+    _git(main, "remote", "add", "origin", str(origin))
+    _git(main, "push", "-q", "-u", "origin", "main")
+    _git(main, "remote", "set-head", "origin", "main")
+    out = {"main": main}
+    for name in ("merged", "dirty", "open"):
+        _git(main, "worktree", "add", "-q", "-b", f"feat/{name}", str(tmp_path / name))
+        out[name] = tmp_path / name
+    _commit(out["open"], "b.txt")
+    (out["dirty"] / "a.txt").write_text("changed\n")
+    _git(main, "worktree", "add", "-q", "--detach", str(tmp_path / "detached"))
+    out["detached"] = tmp_path / "detached"
+    _commit(out["detached"], "c.txt")
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    _git(lone, "init", "-q", "-b", "main")
+    _commit(lone, "a.txt")
+    out["lone"] = lone
+    return out
+
+
+def _done_task(root: Path, slug: str, extra: str = "") -> None:
+    d = root / "work" / "done" / "2026-10" / slug
+    d.mkdir(parents=True)
+    (d / "STATUS.md").write_text(f"---\nslug: {slug}\nstatus: done\n{extra}---\n\n# {slug}\n", encoding="utf-8")
+
+
+SID = "11111111-2222-3333-4444-555555555555"
+OLD = "2020-01-01T00:00:00+00:00"
+CAPS_ALL = ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces"]
+
+
+def _agent(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
+    return {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref, "state": "waiting", "cwd": str(cwd),
+            "agents": 0, "running": "claude", "is_self": False, **kw}
+
+
+def _shell(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
+    return {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref, "state": "shell", "cwd": str(cwd),
+            "running": "zsh", "last_active": OLD, "is_self": False, **kw}
+
+
+def _project_dir(cwd) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+
+
+def _transcript_of(session: str, cwd, recorded=None) -> Path:
+    """The transcript of a session in the project folder of `cwd`, recording `recorded` (default: cwd) as its folder"""
+    folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / _project_dir(cwd)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{session}.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": str(recorded or cwd)}) + "\n")
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _claude_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+
+
+def _tidy(repo, tmp_path, tabs, sessions=None, done=(), caps=CAPS_ALL, transcripts=True, **state):
+    for slug in done:
+        _done_task(repo, slug)
+    for t in tabs:
+        if transcripts and (sessions or {}).get(t["name"]) and t.get("cwd"):
+            _transcript_of(sessions[t["name"]], t["cwd"])
+    _file_driver(repo, tmp_path, {"caps": caps, "tabs": tabs, "sessions": sessions or {}, **state})
+
+
+def _plan(repo, capsys, *extra) -> dict:
+    assert wp.main(["--root", str(repo), "tidy", "--json", *extra]) == 0
+    data = json.loads(capsys.readouterr().out)
+    data["closing"] = {t["ref"]: t["why"] for t in data["finished"]}
+    data["keeping"] = {t["ref"]: t["why"] for t in data["kept"]}
+    return data
+
+
+def test_tidy_closes_a_tab_only_when_every_fact_is_known(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    tabs = [_agent("done-a", "surface:1", trees["merged"]),
+            _shell("old shell", "surface:2", tmp_path),
+            _agent("done-b", "surface:3", trees["merged"]),                      # its cwd goes below: never the Bridge's
+            {k: v for k, v in _agent("done-c", "surface:4", trees["merged"]).items() if k != "agents"},
+            {k: v for k, v in _shell("quiet", "surface:5", tmp_path).items() if k != "running"},
+            _shell("editor", "surface:6", tmp_path, running="vim"),
+            _agent("done-d", "surface:7", trees["merged"], agents=2),
+            _agent("done-e", "surface:8", trees["merged"]),                       # no session id
+            _agent("payments-incident", "surface:9", trees["merged"], ws="Bigcorp", ws_ref="workspace:2"),
+            _agent("me", "surface:10", tmp_path, ws="Bigcorp", ws_ref="workspace:2", is_self=True)]
+    tabs[2] = {k: v for k, v in tabs[2].items() if k != "cwd"}
+    _tidy(repo, tmp_path, tabs, {n: SID for n in ("done-a", "done-b", "done-c", "done-d")},
+          done=("done-a", "done-b", "done-c", "done-d", "done-e"))
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1", "surface:2"}
+    assert d["closing"]["surface:1"] == "task done-a is done" and "no task, idle" in d["closing"]["surface:2"]
+    assert d["keeping"]["surface:3"] == "cwd unknown"
+    assert d["keeping"]["surface:4"] == "agents unknown"
+    assert d["keeping"]["surface:5"] == "running unknown"
+    assert d["keeping"]["surface:6"] == "its shell runs vim"
+    assert d["keeping"]["surface:7"] == "it runs 2 agents"
+    assert d["keeping"]["surface:8"] == "session id unknown"
+    assert d["keeping"]["surface:9"] == "task payments-incident is doing"
+    assert d["keeping"]["surface:10"] == "it is the calling tab"
+    assert d["empty_workspaces"] == []          # surface:3 to :8 stay in Shop
+
+
+def test_tidy_keeps_work_that_exists_nowhere_else(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    _commit(trees["main"], "unpushed.txt")
+    names = ("merged", "dirty", "open", "detached", "main", "lone")
+    tabs = [_agent(f"done-{n}", f"surface:{i}", trees[n]) for i, n in enumerate(names, 1)]
+    _tidy(repo, tmp_path, tabs, {f"done-{n}": SID for n in names}, done=[f"done-{n}" for n in names])
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1"}
+    assert d["keeping"]["surface:2"].startswith("uncommitted changes in")
+    assert d["keeping"]["surface:3"] == "its branch feat/open is not merged into origin/main"
+    assert d["keeping"]["surface:4"] == "HEAD has commits on no remote branch"
+    assert d["keeping"]["surface:5"] == "HEAD has commits on no remote branch"
+    assert d["keeping"]["surface:6"] == "origin's default branch unknown"
+
+
+def test_tidy_looks_at_the_worktrees_of_a_delegated_tasks_parts(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    part = lambda branch, repo_name="code": (f"parts:\n  - {{id: p1, what: x, state: done, repo: {repo_name}, "
+                                             f"branch: {branch}}}\n")
+    _done_task(repo, "done-dirty-part", part("feat/dirty"))
+    _done_task(repo, "done-merged-part", part("feat/merged"))
+    _done_task(repo, "done-elsewhere", part("feat/x", "acme/other"))
+    tabs = [_agent("done-dirty-part", "surface:1", trees["main"]), _agent("done-merged-part", "surface:2", trees["main"]),
+            _agent("done-elsewhere", "surface:3", trees["main"])]
+    _tidy(repo, tmp_path, tabs, {t["name"]: SID for t in tabs})
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:2"}
+    assert d["keeping"]["surface:1"].startswith("part p1: uncommitted changes in")
+    assert d["keeping"]["surface:3"] == "part p1 works in acme/other, its worktree is not visible here"
+
+
+@pytest.mark.parametrize("pr_answer, closed", [("MERGED", True), ("CLOSED", True), ("OPEN", False), (None, False)])
+def test_tidy_keeps_a_done_task_whose_pull_request_is_open_or_unreadable(repo, tmp_path, capsys, monkeypatch,
+                                                                         pr_answer, closed):
+    trees = _worktrees(tmp_path)
+    _done_task(repo, "done-pr", "sync:\n  github: {repo: acme/shop, pull_requests: [7]}\n")
+    _done_task(repo, "done-part-pr", "parts:\n  - {id: p1, what: x, state: done, pr: 'acme/shop#3'}\n")
+    asked = []
+    monkeypatch.setattr(wp, "pr_state", lambda repo_name, number: asked.append((repo_name, number)) or pr_answer)
+    tabs = [_agent("done-pr", "surface:1", trees["merged"]), _agent("done-part-pr", "surface:2", trees["merged"])]
+    _tidy(repo, tmp_path, tabs, {t["name"]: SID for t in tabs})
+    d = _plan(repo, capsys)
+    assert sorted(asked) == [("acme/shop", 3), ("acme/shop", 7)]
+    if closed:
+        assert set(d["closing"]) == {"surface:1", "surface:2"}
+    else:
+        want = "is open" if pr_answer == "OPEN" else "cannot be read"
+        assert "acme/shop#7" in d["keeping"]["surface:1"] and want in d["keeping"]["surface:1"]
+        assert "acme/shop#3" in d["keeping"]["surface:2"]
+
+
+def _tidy_two(repo, tmp_path, **state):
+    trees = _worktrees(tmp_path)
+    tabs = [_agent("done-a", "surface:1", trees["merged"]), _shell("old shell", "surface:2", tmp_path),
+            _agent("payments-incident", "surface:3", trees["merged"], ws="Bigcorp", ws_ref="workspace:2",
+                   is_self=True)]
+    _tidy(repo, tmp_path, tabs, {"done-a": SID}, done=("done-a",), **state)
+    return trees
+
+
+def test_tidy_lists_finished_tabs_with_the_line_that_brings_each_back_and_closes_nothing(repo, tmp_path, capsys):
+    trees = _tidy_two(repo, tmp_path)
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1", "surface:2"}
+    assert d["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
+    resume = {t["ref"]: t["resume"] for t in d["finished"]}
+    assert resume["surface:1"] == f"cd -- {trees['merged']} && export BRIDGE_TAB_SLUG=done-a && claude --resume {SID}"
+    assert resume["surface:2"] is None
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "finished: done-a (surface:1) in Shop: task done-a is done" in out
+    assert f"  bring it back: cd -- {trees['merged']} && " in out
+    assert "kept: payments-incident (surface:3) in Bigcorp: it is the calling tab" in out
+    assert "empty afterwards: Shop (workspace:1)" in out
+    assert "tidy never closes anything" in out
+    log = tmp_path / "driver-requests.jsonl"
+    assert not [r for r in map(json.loads, log.read_text().splitlines()) if r["verb"].startswith("close")]
+    assert not (repo / ".bridge").exists()
+
+
+@pytest.mark.parametrize("flag", ["--yes", "--closed", "--basis"])
+def test_tidy_has_no_way_to_close(repo, flag):
+    with pytest.raises(SystemExit):
+        wp.main(["--root", str(repo), "tidy", flag, *(["x"] if flag == "--basis" else [])])
+    assert not hasattr(wp, "CLOSED_FILE")
+
+
+@pytest.mark.parametrize("make", ["missing", "elsewhere", "other-folder"])
+def test_the_resume_folder_comes_only_from_the_project_of_the_tabs_own_cwd(repo, tmp_path, capsys, make):
+    trees = _worktrees(tmp_path)
+    tab = _agent("done-a", "surface:1", trees["merged"])
+    _tidy(repo, tmp_path, [tab, _agent("me", "surface:9", tmp_path, is_self=True)], {"done-a": SID},
+          done=("done-a",), transcripts=False)
+    if make == "elsewhere":           # its own project folder records another folder
+        _transcript_of(SID, trees["merged"], recorded=trees["main"])
+    elif make == "other-folder":      # a transcript exists, but in the project of another folder
+        _transcript_of(SID, trees["main"])
+    d = _plan(repo, capsys)
+    assert d["keeping"]["surface:1"] == "resume folder unknown"
+
+
+def test_a_tab_name_never_becomes_shell_text_or_a_fake_line(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    evil = "$(touch PWNED)`touch PWNED2`\nkept: fake (surface:99) in X: forged"
+    tabs = [_agent(evil, "surface:1", trees["merged"], last_active=OLD),
+            _agent("payments-incident", "surface:2", trees["merged"], ws="Bigcorp", ws_ref="workspace:2", is_self=True)]
+    _tidy(repo, tmp_path, tabs, {evil: SID})
+    (repo / "bridge-config.yaml").write_text((repo / "bridge-config.yaml").read_text()
+                                            + "  agent: {resume: 'echo {session} {slug}'}\n")
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert not [line for line in out.splitlines() if line.startswith("kept: fake")]
+    d = _plan(repo, capsys)
+    (finished,) = d["finished"]
+    import subprocess
+    subprocess.run(["sh", "-c", finished["resume"]], cwd=tmp_path, check=True, capture_output=True)
+    assert not list(tmp_path.rglob("PWNED*"))
+
+
+def test_tidy_without_a_terminal_driver_says_so(repo, capsys):
+    assert wp.main(["--root", str(repo), "tidy"]) == 2
+    assert "no terminal driver" in capsys.readouterr().err
+
+
+def test_tidy_with_a_failed_driver_says_so(repo, capsys):
+    (repo / "bridge-config.yaml").write_text("workplace:\n  driver: {command: ['/definitely/not/here']}\n")
+    assert wp.main(["--root", str(repo), "tidy"]) == 1
+    assert "failed" in capsys.readouterr().err
+
+
+def test_more_than_one_open_workspace_fitting_on_the_same_reason_opens_nothing(repo, tmp_path, capsys):
+    task(repo, "ops-cleanup", area="ops")
+    tabs = [{"name": "x", "workspace": "ops", "ref": "surface:1", "ws_ref": "workspace:9", "state": "waiting"},
+            {"name": "y", "workspace": "Ops", "ref": "surface:2", "ws_ref": "workspace:1", "state": "waiting"}]
+    _, log = _file_driver(repo, tmp_path, {"tabs": tabs})
+    assert wp.main(["--root", str(repo), "launch", "--items", "ops-cleanup", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "more than one open workspace fits (its area ops names it): " in out
+    assert "ops (workspace:9)" in out and "Ops (workspace:1)" in out
+    assert "set area:" in out and _requests(log, "launch") == []
+    fit, why = wp.topic_fit({"slug": "ops-cleanup", "area": "ops"},
+                            [_space("ops", "workspace:9"), _space("Ops", "workspace:1")], {})
+    assert fit is None and why.startswith(wp.AMBIGUOUS)
+
+
+def test_tidy_names_a_listed_workspace_that_is_empty_now(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path, workspaces=[{"ref": "workspace:1", "title": "Shop"},
+                                          {"ref": "workspace:2", "title": "Bigcorp"},
+                                          {"ref": "workspace:7", "title": "Old notes"}])
+    d = _plan(repo, capsys)
+    assert d["empty_now"] == [{"ws_ref": "workspace:7", "title": "Old notes"}]
+    assert d["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "empty now: Old notes (workspace:7)" in out and "empty afterwards: Shop (workspace:1)" in out
+
+
+def test_empty_now_counts_tabs_by_title_when_they_carry_no_ws_ref(repo, tmp_path, capsys):
+    tabs = [{"name": "a", "workspace": "Shop", "ref": "surface:1", "state": "working"},
+            {"name": "b", "workspace": "Ops", "ref": "surface:2", "state": "working"}]
+    _file_driver(repo, tmp_path, {"caps": CAPS_ALL, "tabs": tabs,
+                                  "workspaces": [{"ref": "workspace:1", "title": "Shop"},
+                                                 {"ref": "workspace:2", "title": "Ops"},
+                                                 {"ref": "workspace:3", "title": "Ops"},
+                                                 {"ref": "workspace:7", "title": "Old notes"}]})
+    d = _plan(repo, capsys)
+    assert d["empty_now"] == [{"ws_ref": "workspace:7", "title": "Old notes"}]
+    assert d["empty_unknown"] == [{"ws_ref": "workspace:2", "title": "Ops"}, {"ws_ref": "workspace:3", "title": "Ops"}]
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "empty now: Old notes (workspace:7)" in out and "empty now: Shop" not in out
+    assert "empty now: unknown (tabs carry no workspace ref): Ops (workspace:2)" in out

@@ -1152,3 +1152,13 @@ def test_socket_tabs_mark_the_tab_in_front():
     tree = {"active": {"surface_ref": "surface:2"}, "windows": [{"workspaces": [{"ref": "workspace:1", "title": "W", "panes": [
         {"surfaces": [{"ref": "surface:1", "type": "terminal", "title": "a"}, {"ref": "surface:2", "type": "terminal", "title": "b"}]}]}]}]}
     assert [t["front"] for t in drv.socket_tabs(tree)] == [False, True]
+
+
+def test_launch_area_target_takes_the_workspace_by_its_ref_before_its_name(fake):
+    tabs = [{**LAUNCH_TABS[0], "workspace": "Customer A", "ws_ref": "workspace:5"},
+            {**LAUNCH_TABS[1], "workspace": "Customer A", "ws_ref": "workspace:999"}]
+    report = fake.answer({"verb": "launch", "tabs": tabs, "target": "area", "here": None})["report"]
+    new = [a for a in fake.argv() if a[0] == "new-surface"]
+    assert [a[a.index("--workspace") + 1] for a in new] == ["workspace:5"]
+    assert any(line.startswith("ERROR") and "workspace:999" in line for line in report)
+    assert not [a for a in fake.argv() if a[:2] == ["workspace", "create"]]

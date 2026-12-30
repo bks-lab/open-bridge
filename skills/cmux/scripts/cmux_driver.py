@@ -10,7 +10,7 @@ workspace. It speaks the CORE JSON protocol: one request on stdin, one answer on
     {"verb": "tabs"}       -> {"tabs": [{"name", "workspace", "ref", "ws_ref", "state", "state_source", "last"}]}
     {"verb": "sessions"}   -> {"sessions": {"<tab title>": "<agent session id>"}}
     {"verb": "open", "plan": {...}, "only": [...] | null, "resume": bool, "here": ref | null}
-    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}],
+    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases", "ws_ref" (optional)}],
      "target": "tab" | "workspace" | "area", "here": ref | null}
     {"verb": "send", "tab": ref, "text": "..."}
     {"verb": "rename", "tab": ref, "title": "..."}
@@ -647,7 +647,15 @@ def launch(req: dict) -> list[str]:
     titles = {ref: title for title, ref in workspace_index(tree).items()}
     for t in tabs:
         area = t.get("workspace") if target == "area" else None
-        ws_ref = resolve_workspace({"name": area, "aliases": t.get("aliases")}, areas) if area else caller
+        if area and t.get("ws_ref"):
+            # the workspace the caller chose by its ref: never another one of the same name
+            if t["ws_ref"] not in {w.get("ref") for w in _tree_workspaces(tree)}:
+                report.append(f"ERROR tab {t['label']}: no open workspace {t['ws_ref']}, not opened")
+                continue
+            ws_ref = t["ws_ref"]
+            titles.setdefault(ws_ref, area)
+        else:
+            ws_ref = resolve_workspace({"name": area, "aliases": t.get("aliases")}, areas) if area else caller
         try:
             line, marker = _launch_line(t)
             if area and not ws_ref:

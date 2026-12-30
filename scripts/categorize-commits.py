@@ -443,6 +443,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/worklog.py",
     "scripts/workplace.py",
     "scripts/task.py",           # STATUS.md writes for the workplace launch (priority, note)
+    "scripts/slot.py",           # one build slot and one merge order per repository, machine-wide
+    "scripts/tests/test_slot.py",
     "scripts/tests/test-bridge-config.sh",
     "scripts/tests/test-doc-routes.sh",
     "scripts/tests/test-measure-context.sh",
