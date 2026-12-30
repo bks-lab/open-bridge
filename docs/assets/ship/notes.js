@@ -57,7 +57,7 @@ export const NOTE = {
   'skills/dashboard': ['Zeigt den Stand eines einzelnen Projekts.', 'Shows the state of a single project.'],
   'skills/debrief': ['Macht aus Besprechungen Protokolle und Aufgaben.', 'Turns meetings into minutes and tasks.'],
   'skills/delegate': ['Teilt ein großes Ziel auf mehrere Agenten auf.', 'Splits a big goal among several agents.'],
-  'skills/tower': ['Plant und ordnet mehrere Projekte, die sich etwas teilen.', 'Plans and orders several projects that share something.'],
+  'skills/tower': ['Findet für jedes Ziel den passenden Arbeitsweg und steuert Agenten und Projekte.', 'Finds the fitting way of working for any goal and steers agents and projects.'],
   'skills/doc-system': ['Sortiert Dokumente dorthin, wo sie hingehören.', 'Files documents where they belong.'],
   'skills/github-projects-manager': ['Der einzige Weg, auf dem ein Board geändert wird.', 'The only way a board gets changed.'],
   'skills/html-canvas': ['Baut Erklärseiten.', 'Builds explainer pages.'],
