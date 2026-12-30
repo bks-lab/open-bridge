@@ -520,8 +520,22 @@ function Card({ card, s, c, h, place }) {
 /** Nobody tied is there, but a session tied to nothing works and may be the coordinator: no start, the way to its tab */
 function Unseen({ card, s, c }) {
   const d = T().delegations
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [why, setWhy] = useState(null)
+  const names = card.unseen.map(x => x.name).join(', ')
+  const go = async () => {          // "Start anyway", confirmed with exactly these names (actions_work.py v_coordinator_start anyway)
+    setBusy(true)
+    const res = (await c.projectCoordinator(card.slug, card.next_said ?? '', card.anyway)) ?? {}
+    setBusy(false); setSure(false); setWhy(res.ok ? null : res.why ?? null)
+  }
   return html`<div class="dlg-there dlg-unseen small" role="status" data-spot=${`unseen/${card.key}`}><p><${Warn}>${d.lost.unseen}<//> <span class="muted">${d.lost.maybe}</span></p>
-    <ul>${card.unseen.map(x => html`<li key=${x.id}>${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-unseen-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(x.name)}</button>` : html`<span>${isolated(x.name)}</span>`}</li>`)}</ul></div>`
+    <ul>${card.unseen.map(x => html`<li key=${x.id}>${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-unseen-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(x.name)}</button>` : html`<span>${isolated(x.name)}</span>`}
+      <${Btn} size="sm" variant="ghost" u="project-unseen-not" onClick=${() => c.act('session_unlink', { session: x.sid, slug: card.slug })}>${d.lost.notThis}<//></li>`)}</ul>
+    ${card.anyway && !sure ? html`<div class="btn-row"><${Btn} size="sm" variant="secondary" u="project-anyway" onClick=${() => setSure(true)}>${d.lost.anyway}<//></div>` : null}
+    ${card.anyway && sure ? html`<div class="dlg-sure" role="alert"><p>${d.lost.sure(names)}</p><div class="btn-row">
+      <${Btn} variant="primary" busy=${busy} u="project-anyway-sure" onClick=${go}>${d.lost.go}<//><${Btn} variant="ghost" onClick=${() => setSure(false)}>${d.cancel}<//></div></div>` : null}
+    ${why ? html`<p class="dlg-said">${why}</p>` : null}</div>`
 }
 
 /** The time of the day it was, today; the day before that */

@@ -303,6 +303,13 @@ def answer_of(item: dict, given: dict | None, now: float) -> dict | None:
     return {"kind": kind, "fresh": fresh, "how": given["verb"], "text": NOTE_RE.sub("", given["text"] or "").strip()[:DETAIL_MAX]} if kind else None
 
 
+def anyway_of(candidates: list[dict] | None) -> str | None:
+    """The mark of the sessions a "Start anyway" was confirmed beside; another set by now is no confirmation"""
+    if not candidates:
+        return None
+    return hashlib.sha256(json.dumps(sorted(str(x.get("sid") or x.get("id")) for x in candidates)).encode("utf-8")).hexdigest()[:16]
+
+
 def saw_of(item: dict) -> str:
     """The mark of an item's whole command: a yes carries the one of the command the page showed"""
     return hashlib.sha256(json.dumps(item["action"]["argv"], default=str).encode("utf-8")).hexdigest()[:16]
@@ -608,19 +615,25 @@ class Delegations:
         with self.lock:
             return {s for s, at in self.started.items() if 0 <= now - at < START_GRACE_S * 1000}
 
-    def candidates(self, slug: str, ties: dict | None = None) -> list[dict]:
-        """The live sessions of this Bridge that could be the coordinator of `slug` nobody tied yet: tied to no task
-        (or only weakly), at work or in a state nobody could read; never the control tab, a run of a program, or one the
-        person said is not this task. {id, sid, name, tab}"""
+    def candidates(self, slug: str, ties: dict | None = None, gone: dict | None = None) -> list[dict]:
+        """The live sessions of this Bridge that could be the coordinator of `slug` nobody tied yet. Only for a project
+        whose coordinator was seen and is gone (`gone`, gone_of; looked up when not given), and only sessions that
+        started after it was last seen: tied to no task (or only weakly), at work or in a state nobody could read; never
+        the control tab, a run of a program, or one the person said is not this task. {id, sid, name, tab}"""
         ties = self.ties() if ties is None else ties
+        sessions = self.app.sessions.state()
+        gone = self.gone_of(slug, {x.get("sid") for x in sessions}) if gone is None else gone
+        if not gone:
+            return []
         refused = self.app.store.session_refused()
         out = []
-        for x in self.app.sessions.state():
+        for x in sessions:
             tie = ties.get(x.get("sid") or "")
             if (tie and not tie["weak"]) or (x.get("tab") or {}).get("is_control") or (self.recognised.of(x.get("sid") or "") or {}).get("headless") \
                     or slug in (refused.get(x.get("sid") or "") or {}):
                 continue
-            if not surely_idle(x):
+            began = x.get("started_ms")
+            if isinstance(began, (int, float)) and began > gone["since_ms"] and not surely_idle(x):
                 out.append({"id": x["id"], "sid": x.get("sid"), "name": x["name"], "tab": tab_of([x])})
         return out
 
@@ -853,15 +866,17 @@ class Delegations:
             card["unsplit"] = self.on_it(card["slug"], own[card["key"]], works) if whole else None
             idle = card["band"] == "resting" and bool(card["next"])      # it rests, and something in it could go on
             held_by_none = self.unheld(card["slug"], works)
-            maybe_it = self.candidates(card["slug"], works) if held_by_none else []
-            empty = held_by_none and not maybe_it
-            alone = can and empty
             # its coordinator was there and ended, with something still open: Resume, on a click only. Where a session
-            # tied to nothing works, it may be the coordinator: not seen, and nothing to start beside it
+            # tied to nothing works that started after it was last seen, it may be the coordinator: not seen, and a
+            # start beside it only as "Start anyway", confirmed with their names
             left = not card["parts"] or any(p["state"] not in ("done", "dropped") for p in card["parts"])
             ended = self.gone_of(card["slug"], live) if held_by_none and left and card["band"] != "finished" else None
+            maybe_it = self.candidates(card["slug"], works, ended) if ended else []
+            empty = held_by_none and not maybe_it
+            alone = can and empty
             card["gone"] = ended if empty else None
-            card["unseen"] = maybe_it if held_by_none and maybe_it and card["band"] != "finished" and (ended or asks_one or whole or idle) else None
+            card["unseen"] = maybe_it or None
+            card["anyway"] = anyway_of(maybe_it) if maybe_it and can else None
             if card["gone"] or card["unseen"]:
                 card["still"] = None                # that it ended, or who may be it, says more
             card["start"] = alone and (asks_one or whole or idle or bool(card["gone"]))

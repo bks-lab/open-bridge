@@ -384,9 +384,10 @@ export function delegationsActions({ get, set, setUi, save, read, act, undo, pro
     },
     projectSeen() { setUi({ projectMade: null }) },
     /** The coordinator of a task again (actions_work.py v_coordinator_start); `saw`: its note on what comes next as shown.
+     *  `anyway`: "Start anyway" confirmed beside the sessions that may be its coordinator (their mark).
      *  {ok, why}: a refusal, to be said in its place; why a start failed stands on the card */
-    async projectCoordinator(slug, saw) {
-      const res = await act('coordinator_start', { slug, saw }, { own: true })
+    async projectCoordinator(slug, saw, anyway) {
+      const res = await act('coordinator_start', anyway ? { slug, saw, anyway } : { slug, saw }, { own: true })
       await acts.loadDelegations({ fresh: true })
       const code = res?.error?.code
       return { ok: !!res?.ok, why: code === 'point_moved' ? T().delegations.go.moved : code ? problem(res.error) : null }

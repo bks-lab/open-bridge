@@ -328,8 +328,7 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     put(b, parts=[part("a")], updated=72 * HOUR)
     path = c.session(1, [5], prompt="Take over the project export and go on", status="busy")
     c.scan()
-    # at work and tied to nothing: it may be the coordinator, so nothing is started beside it
-    assert b.card()["go_on"] is None and [x["name"] for x in b.card()["unseen"]] == ["work 1"] and b.app.session_tasks() == {}
+    assert b.card()["go_on"] == {"how": "start"} and b.app.session_tasks() == {}       # it never had a coordinator: never blocked
     add(path, uses("Bash", command=command))
     c.scan()
     card = b.card()
@@ -343,7 +342,7 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     add(path, *[uses("Bash", command="ls")] * rec.RECENT)
     c.scan()
     # a mention ends with time, work does not: a long run does not name its task again and again
-    assert b.card()["go_on"] is None and b.card()["at_work"] is at_it            # still at work, so it may still be it
+    assert b.card()["go_on"] == (None if at_it else {"how": "start"}) and b.card()["at_work"] is at_it
 
 
 def test_a_session_is_at_the_task_it_worked_on_last_and_may_go_back_to_any_other(c):

@@ -4075,11 +4075,15 @@ The page watches by itself; it sends nobody a message.
   has ended, or a listener of its coordinator (`inbox.py listen`) whose process is gone left its claim. `since_ms` is when
   that session was last seen alive. The card offers **Resume**, the same start as **Start the coordinator**
   (`coordinator_start`, `workplace.py launch --items <slug> --mode delegate`), and only a click starts it.
-- **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): no session is tied to the project, but a live session of
-  this Bridge tied to no project (or only by a guess) is at work or in a state nobody could read: a plain tab after a
-  `/clear`, or a coordinator not tied yet. Any of them could be it, so the card names them with a link to their tab and
-  offers no start; a click on a start that came anyway is refused (`coordinator_unseen`). The control tab, a run of a
-  program and a session the person marked "Not this task" are never such a candidate.
+- **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): the project's coordinator was seen and is gone, and a live
+  session of this Bridge tied to no project (or only by a guess) that started after it was last seen is at work or in a
+  state nobody could read: a plain tab after a `/clear`, or a coordinator not tied yet. Any of them could be it, so the
+  card names them with a link to their tab instead of Resume. **Start anyway** beside them asks first with their names
+  and then starts (`coordinator_start` with `anyway`, the mark of exactly those sessions, `anyway` on the card); a start
+  without that confirmation is refused (`coordinator_unseen`). **Not this project** on one of them records that it is no
+  coordinator of this project, the same mark as "Not this task", and it is no candidate there any more. A project that
+  never had a coordinator is never held up this way. The control tab, a run of a program and a session the person
+  marked "Not this task" are never such a candidate.
 - **A start on its way**: a start this page made that answered "started" counts as starting for five minutes, or until
   a session ties to the project, so the card offers no second start while its tab opens.
 - **Stands still since ...** (`still {since_ms, waits}`): nothing of the project moved for `cockpit.projects.still_minutes`

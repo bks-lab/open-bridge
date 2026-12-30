@@ -1079,29 +1079,79 @@ def launcher(b):
     b.world.runner.handlers["workplace.launch"] = lambda argv: b.launched.append(argv) or ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
 
 
+def later(b, n, state="busy", minutes=2):
+    """A session tied to nothing that started a while after now: after a coordinator last seen now"""
+    b.world.clock.now += minutes * 60_000
+    x = session(n, None, status=state)
+    x["started_ms"] = int(b.world.clock.now)
+    return x
+
+
 @pytest.mark.parametrize("state", ["busy", "unknown", "shell"])
-def test_an_untied_session_at_work_may_be_the_coordinator_so_it_is_not_seen_and_nothing_is_resumed(b, state):
+def test_an_untied_session_that_started_after_the_coordinator_ended_may_be_it(b, state):
     write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
     launcher(b)
     b.sessions(session(1, "export", status="idle"))
-    plain = session(2, None, status=state)                 # a plain tab, nothing read of it yet: a /clear, or a coordinator not tied yet
+    b.card()
+    plain = later(b, 2, state)                             # a plain tab, nothing read of it yet: a /clear, or a coordinator not tied yet
     b.sessions(plain)
     card = b.card()
     assert card["gone"] is None and card["start"] is False and card["go_on"] is None
     assert card["unseen"] == [{"id": "s2", "sid": SID.format(2), "name": "session 2", "tab": {"ref": "surface:2", "name": "tab 2", "workspace": "Export", "state": "working"}}]
-    with pytest.raises(Exception) as refused:
+    assert card["anyway"] == dg.anyway_of(card["unseen"])
+    with pytest.raises(Exception) as refused:              # no confirmation: refused, naming who may be it
         b.world.act("coordinator_start", slug="export")
     assert refused.value.code == "coordinator_unseen" and "session 2" in str(refused.value) and b.launched == []
-    b.sessions(session(2, None, status="idle"))            # it rests: it could not be at work as a coordinator
+    with pytest.raises(Exception) as refused:              # a confirmation of other names than these is none
+        b.world.act("coordinator_start", slug="export", anyway="0" * 16)
+    assert refused.value.code == "coordinator_unseen" and b.launched == []
+    b.world.act("coordinator_start", slug="export", anyway=card["anyway"])    # Start anyway, confirmed
+    assert len(b.launched) == 1
+
+
+def test_a_session_that_rests_or_started_before_the_coordinator_was_last_seen_is_no_candidate(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    early = session(2, None, status="busy")                # there already while the coordinator was
+    b.sessions(session(1, "export", status="idle"), early)
+    b.card()
+    b.world.clock.now += 60_000
+    b.sessions(early)
     card = b.card()
     assert card["gone"]["name"] == "session 1" and card["unseen"] is None and card["start"] is True
+    b.sessions(early, later(b, 3, "idle"))                 # it rests: it could not be at work as a coordinator
+    assert b.card()["unseen"] is None and b.card()["start"] is True
+
+
+def test_a_project_that_never_had_a_coordinator_is_never_blocked_by_a_busy_session_elsewhere(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(later(b, 2))
+    card = b.card()
+    assert card["gone"] is None and card["unseen"] is None and card["anyway"] is None
+    b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+
+
+def test_not_this_task_on_a_candidate_marks_it_no_coordinator_of_this_project(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.sessions(later(b, 2))
+    assert [x["name"] for x in b.card()["unseen"]] == ["session 2"]
+    b.world.act("session_unlink", session=SID.format(2), slug="export")
+    assert b.app.store.session_refused()[SID.format(2)].keys() == {"export"}
+    card = b.card()
+    assert card["unseen"] is None and card["gone"]["name"] == "session 1" and card["start"] is True
 
 
 def test_the_control_tab_and_a_run_of_a_program_are_no_candidates(b):
     write_task(b.root, "export", [part("api", "building")])
     launcher(b)
     b.sessions(session(1, "export", status="idle"))
-    control = session(3, None)
+    b.card()
+    control = later(b, 3)
     control["tab"]["is_control"] = True
     b.sessions(control)
     assert b.card()["gone"] is not None and b.card()["unseen"] is None

@@ -1468,6 +1468,28 @@ test('a session tied to nothing that works may be the coordinator: not seen, nam
   assert.ok(row.text().includes('Coordinator not seen') && !row.button('Resume'))
 })
 
+test('Start anyway beside a session that may be the coordinator asks first with its names, and Not this task marks it', async () => {
+  const calls = []
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? (slug, saw, anyway) => { calls.push(['start', slug, anyway]); return { ok: true } }
+    : name === 'act' ? (verb, args) => { calls.push([verb, args]); return { ok: true } } : () => {}) })
+  const unseen = [{ id: 's2', sid: 'sid-2', name: 'session 2', tab: { ref: 'surface:2', name: 'tab 2', workspace: 'Export', state: 'working' } }]
+  let el = page(state({ cards: [card({ unseen, anyway: 'abcdef0123456789', gone: null, start: false })] }), c)
+  el.$('.dlg-unseen').button('Start anyway').click()
+  await settle()
+  assert.deepEqual(calls, [], 'never on the first click')
+  const sure = el.$('.dlg-unseen [role="alert"]')
+  assert.ok(sure.text().includes('session 2') && sure.text().includes('second coordinator'), sure.text())
+  sure.button('Start the coordinator anyway').click()
+  await settle()
+  assert.deepEqual(calls, [['start', 'export', 'abcdef0123456789']])
+  calls.length = 0
+  el = page(state({ cards: [card({ unseen, anyway: 'abcdef0123456789', gone: null, start: false })] }), c)
+  el.$('.dlg-unseen').button('Not this project').click()
+  await settle()
+  assert.deepEqual(calls, [['session_unlink', { session: 'sid-2', slug: 'export' }]])
+  assert.equal(page(state({ cards: [card({ unseen, anyway: null, start: false })] })).$('.dlg-unseen').button('Start anyway'), null, 'no terminal: only the words')
+})
+
 test('green whose required checks could not be read says so, and a part that waits for you is counted on the card', () => {
   const el = page(state({ cards: [card({ waits_you: ['api'], parts: [part('api', 'decision', { github: 'open', ci: 'passed', required_unknown: true })] })] }))
   assert.ok(el.$('[data-pull="passed"]').text().includes('CI is green, required checks unknown'))
