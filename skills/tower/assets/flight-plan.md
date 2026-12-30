@@ -4,6 +4,9 @@ Copy the first block into the flight's STATUS.md, the second goes to the person.
 Every number has a source or is marked as an estimate.
 
 ```markdown
+> Run by the skill `tower`. The parts of this task are projects with coordinators of their own: do not split, hand out
+> or build them. Read `skills/tower/SKILL.md` first.
+
 ## Flight plan
 
 As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which machine>. By: <time, or none>.
@@ -24,6 +27,10 @@ As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which 
 Sum: 2 landings x 27 min x 2 = 108 min, there are 180 min.
 Falls out if it gets tight: <what>.
 
+## Permissions
+
+- <date>: "<the line as asked>" / answer: "<their words>" (only the lines the Tower acts on itself)
+
 ## Opened
 
 - workspace <stable id> for <project>, worktree <path>
@@ -43,14 +50,15 @@ Falls out if it gets tight: <what>.
 ```text
 Permissions for <projects>, until <date and time>. Yes, no or your own words per line:
 
-1. Merge into <branch> of <repository> when <all checks are green on that head>. Recommended: yes
-2. Use <machine> for tests when it is free, CI goes first. Recommended: yes
-3. Checks: small = tests, normal = one checker, risky = two. Recommended: yes
-4. Remove what we opened ourselves once it is merged and empty. Recommended: yes
-5. After the last merge build it and install it on <machine>, restart only after a word from you. Recommended: yes
-6. Use your screen for a test between <from> and <to>. Without a window: no screen test.
-7. Start a coordinator again when its session ended. Recommended: yes
+1. Start one session for each of: <projects>. Recommended: yes
+2. Merge into <branch> of <repository>, alone or together with other parts in one pull request, when all checks are
+   green on that head. Recommended: yes
+3. Start a coordinator again when its session ended. Recommended: yes
+4. Use <machine> for tests when it is free, CI goes first. Recommended: yes
+5. Remove what we opened ourselves (worktrees, tabs, workspaces) once it is merged and empty. Recommended: yes
+6. After the last merge build it and install it on <machine>, restart only after a word from you. Recommended: yes
+7. Use your screen for a test between <from> and <to>. Without a window: no screen test.
 
-Without an answer: everything is built and checked, nothing is merged or installed.
+A line without an answer counts as no. Without line 1 nothing starts.
 We still ask you about: a change of the goal, somebody else's work, losing data, anything outside.
 ```
