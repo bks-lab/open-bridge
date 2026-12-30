@@ -2078,3 +2078,325 @@ def test_delegate_beside_an_open_tab_is_no_success(lrepo, monkeypatch, capsys):
     assert wp.main([*base, "--mode", "delegate"]) == 1
     assert "ERROR no coordinator started, already open" in capsys.readouterr().out
     assert wp.main([*base, "--mode", "go"]) == 0
+
+
+# ---------------------------------------------------------------- a project goes where its topic is open already
+
+TOPIC_CFG = {
+    "workspaces": [
+        {"name": "Bigcorp", "contexts": ["bigcorp"], "aliases": ["bc"]},
+        {"name": "Platform", "slugs": ["platform-*"]},
+        {"name": "Misc", "default": True},
+    ],
+    "limits": {"max_tabs": 2, "stale_days": 10},
+}
+
+
+def _space(title, ws_ref, *topics):
+    return {"title": title, "ws_ref": ws_ref, "tabs": [{"topic": t} for t in topics]}
+
+
+@pytest.mark.parametrize("task_topic, spaces, want, reason", [
+    # (a) the area names an open workspace, by name or alias, whatever its case
+    ({"slug": "x", "area": "bigcorp"}, [_space("BC", "ws:1")], "BC", "its area bigcorp names it"),
+    # (b) the rules of workplace.workspaces map it to an open workspace: a slug pattern, a context
+    ({"slug": "platform-db"}, [_space("Platform", "ws:2")], "Platform", "slug rule platform-*"),
+    ({"slug": "y", "context": "bigcorp"}, [_space("Bigcorp", "ws:1")], "Bigcorp", "context rule bigcorp"),
+    # (c) it holds a tab on the same repository, or of the same context
+    ({"slug": "shop-checkout", "repos": ["acme/shop"]},
+     [_space("Misc", "ws:3"), _space("Shop", "ws:4", {"slug": "shop-cart", "repos": ["Acme/Shop"]})],
+     "Shop", "it holds a tab on acme/shop"),
+    ({"slug": "z", "context": "harbor"}, [_space("Docks", "ws:5", {"slug": "q", "context": "harbor"})],
+     "Docks", "it holds a tab of the context harbor"),
+])
+def test_an_open_workspace_fits_by_area_rules_repository_or_context(task_topic, spaces, want, reason):
+    fit, why = wp.topic_fit(task_topic, spaces, TOPIC_CFG)
+    assert fit is not None and fit["title"] == want
+    assert why == f"fits: {reason}"
+
+
+def test_nothing_open_fits_a_new_customer_and_the_catch_all_is_no_fit():
+    fit, why = wp.topic_fit({"slug": "newco-onboarding", "context": "newco", "repos": ["newco/site"]},
+                            [_space("Misc", "ws:3"), _space("Shop", "ws:4", {"slug": "a", "repos": ["acme/shop"]})],
+                            TOPIC_CFG)
+    assert fit is None and why == "nothing open fits"
+
+
+def test_a_fitting_workspace_that_is_full_gives_a_new_one():
+    tab = {"slug": "shop-cart", "repos": ["acme/shop"]}
+    fit, why = wp.topic_fit({"slug": "shop-checkout", "repos": ["acme/shop"]},
+                            [_space("Shop", "ws:4", tab, tab)], TOPIC_CFG)
+    assert fit is None
+    assert why == "Shop fits (it holds a tab on acme/shop) but is full (2 of 2 tabs)"
+
+
+def _topic_repo(root: Path) -> None:
+    task(root, "shop-cart", context="acme")
+    task(root, "shop-checkout")
+    task(root, "newco-onboarding", context="newco")
+    for slug, repo_name in (("shop-cart", "acme/shop"), ("shop-checkout", "acme/shop")):
+        status = root / "work" / "tasks" / slug / "STATUS.md"
+        status.write_text(status.read_text().replace("---\n\n#", f"sync:\n  github: {{repo: {repo_name}}}\n---\n\n#", 1))
+
+
+def _file_driver(root: Path, tmp_path: Path, state: dict, cfg_extra: str = "") -> tuple[Path, Path]:
+    """A fake driver that answers from a JSON file (tabs, sessions, caps, workspaces) and logs every request"""
+    state_file, log = tmp_path / "driver-state.json", tmp_path / "driver-requests.jsonl"
+    state_file.write_text(json.dumps(state))
+    script = tmp_path / "file_driver.py"
+    script.write_text(textwrap.dedent(f"""\
+        import json, sys
+        req = json.load(sys.stdin)
+        state = json.load(open({str(state_file)!r}))
+        with open({str(log)!r}, "a") as f:
+            f.write(json.dumps(req) + "\\n")
+        v = req["verb"]
+        if v == "caps":
+            print(json.dumps({{"caps": state.get("caps", ["tabs", "sessions", "open", "launch", "send", "rename"])}}))
+        elif v in ("tabs", "sessions", "workspaces"):
+            print(json.dumps({{v: state.get(v, {{}} if v == "sessions" else [])}}))
+        elif v == "launch":
+            print(json.dumps({{"report": [f"{{req['target']}}: tab {{t['label']}} in {{t['workspace']}}" for t in req["tabs"]]}}))
+        elif v == "close":
+            state["tabs"] = [t for t in state.get("tabs", []) if t.get("ref") != req["tab"]]
+            json.dump(state, open({str(state_file)!r}, "w"))
+            print(json.dumps({{"report": ["closed " + req["tab"]]}}))
+        elif v == "close_workspace":
+            print(json.dumps({{"report": ["closed workspace " + req["workspace"]]}}))
+        else:
+            print(json.dumps({{"error": "unknown verb " + v}})); sys.exit(1)
+        """))
+    (root / "bridge-config.yaml").write_text(
+        f"workplace:\n  driver: {{command: ['{sys.executable}', '{script}']}}\n"
+        "  workspaces:\n    - {name: Bigcorp, contexts: [bigcorp]}\n    - {name: Misc, default: true}\n"
+        "  limits: {max_tabs: 2, stale_days: 10}\n" + cfg_extra)
+    return state_file, log
+
+
+SHOP_TAB = {"name": "shop-cart", "workspace": "Shop", "ref": "surface:1", "ws_ref": "workspace:1", "state": "waiting"}
+
+
+def test_a_delegate_auto_dry_run_shows_the_open_workspace_that_fits_and_why(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout,newco-onboarding",
+                    "--mode", "delegate", "--target", "auto"]) == 0
+    out = capsys.readouterr().out
+    assert "Shop Checkout -> Shop (fits: it holds a tab on acme/shop)" in out
+    assert "Newco Onboarding -> new workspace (nothing open fits)" in out
+    assert _requests(log, "launch") == []
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--json"]) == 0
+    (item,) = json.loads(capsys.readouterr().out)["items"]
+    assert item["placed_by"] == "topic" and item["own"] is False and item["workspace"] == "Shop"
+    assert item["why"] == "fits: it holds a tab on acme/shop"
+
+
+def test_a_delegate_auto_launch_puts_the_project_into_the_fitting_workspace(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout,newco-onboarding",
+                    "--mode", "delegate", "--target", "auto", "--yes"]) == 0
+    out = capsys.readouterr().out
+    calls = {r["target"]: [(t["label"], t["workspace"]) for t in r["tabs"]] for r in _requests(log, "launch")}
+    assert calls == {"area": [("Shop Checkout", "Shop")], "workspace": [("Newco Onboarding", "Misc")]}
+    assert "Shop Checkout -> Shop (fits: it holds a tab on acme/shop)" in out
+
+
+def test_a_full_fitting_workspace_or_an_own_one_asked_for_gives_a_new_workspace(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    second = {**SHOP_TAB, "name": "Notes", "ref": "surface:2"}
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB, second]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+    assert ("Shop Checkout -> new workspace (Shop fits (it holds a tab on acme/shop) but is full (2 of 2 tabs))"
+            in capsys.readouterr().out)
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace"]) == 0
+    assert "Shop Checkout -> new workspace (workspace)" in capsys.readouterr().out
+
+
+def test_a_delegate_auto_launch_asks_no_router(repo, tmp_path, monkeypatch, capsys):
+    _topic_repo(repo)
+    _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB]})
+    monkeypatch.setattr(wp, "_ask_router", lambda *a, **k: pytest.fail("the topic rule decides a project"))
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+
+
+# ---------------------------------------------------------------- a coordinator without released words is warned about
+
+def test_a_delegate_launch_warns_once_when_the_task_has_no_released_words(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    _, log = _file_driver(repo, tmp_path, {"tabs": []})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace", "--yes"]) == 0
+    err = capsys.readouterr().err
+    assert len([line for line in err.splitlines() if line.startswith("warning:")]) == 1
+    assert "shop-checkout" in err and "released:" in err and "every merge" in err
+    assert len(_requests(log, "launch")) == 1          # a warning only: it still starts
+
+
+def test_a_delegate_launch_with_released_words_has_no_warning(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    status = repo / "work" / "tasks" / "shop-checkout" / "STATUS.md"
+    status.write_text(status.read_text().replace(
+        "---\n\n#", 'released:\n  - {date: "2026-10-01", words: "merge into dev when CI is green"}\n---\n\n#', 1))
+    _file_driver(repo, tmp_path, {"tabs": []})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "workspace"]) == 0
+    assert "warning" not in capsys.readouterr().err
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-cart", "--mode", "go"]) == 0
+    assert "warning" not in capsys.readouterr().err      # only a coordinator needs them
+
+
+# ---------------------------------------------------------------- tidy: finished tabs, then empty workspaces
+
+def _git(cwd: Path, *args: str) -> str:
+    import subprocess
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+                               "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(cwd), "PATH": "/usr/bin:/bin"}).stdout
+
+
+def _worktrees(tmp_path: Path) -> dict:
+    """A repository with a main branch and three worktrees: merged and clean, dirty, not merged"""
+    main = tmp_path / "code"
+    main.mkdir()
+    _git(main, "init", "-q", "-b", "main")
+    (main / "a.txt").write_text("a\n")
+    _git(main, "add", "a.txt")
+    _git(main, "commit", "-q", "-m", "a")
+    out = {}
+    for name in ("merged", "dirty", "open"):
+        _git(main, "worktree", "add", "-q", "-b", f"feat/{name}", str(tmp_path / name))
+        out[name] = tmp_path / name
+    (out["open"] / "b.txt").write_text("b\n")
+    _git(out["open"], "add", "b.txt")
+    _git(out["open"], "commit", "-q", "-m", "b")
+    (out["dirty"] / "a.txt").write_text("changed\n")
+    return out
+
+
+def _done_task(root: Path, slug: str) -> None:
+    d = root / "work" / "done" / "2026-10" / slug
+    d.mkdir(parents=True)
+    (d / "STATUS.md").write_text(f"---\nslug: {slug}\nstatus: done\n---\n\n# {slug}\n", encoding="utf-8")
+
+
+def _tidy_state(repo: Path, tmp_path: Path) -> dict:
+    trees = _worktrees(tmp_path)
+    for slug in ("shop-cart-done", "shop-dirty-done", "shop-open-done", "shop-busy-done", "shop-agents-done"):
+        _done_task(repo, slug)
+    old, new = "2020-01-01T00:00:00+00:00", dt.datetime.now(dt.timezone.utc).isoformat()
+    tab = lambda name, ref, ws, ws_ref, **kw: {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref,
+                                               "state": "waiting", **kw}
+    return {"caps": ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces", "close_workspace"],
+            "sessions": {"shop-cart-done": "11111111-2222-3333-4444-555555555555"},
+            "tabs": [
+                tab("shop-cart-done", "surface:1", "Shop", "workspace:1", cwd=str(trees["merged"])),
+                tab("old shell", "surface:2", "Shop", "workspace:1", state="shell", last_active=old,
+                    cwd=str(tmp_path)),
+                tab("payments-incident", "surface:3", "Bigcorp", "workspace:2"),
+                tab("shop-dirty-done", "surface:4", "Bigcorp", "workspace:2", cwd=str(trees["dirty"])),
+                tab("shop-open-done", "surface:5", "Bigcorp", "workspace:2", cwd=str(trees["open"])),
+                tab("shop-busy-done", "surface:6", "Bigcorp", "workspace:2", state="working"),
+                tab("shop-agents-done", "surface:7", "Bigcorp", "workspace:2", agents=2),
+                tab("fresh shell", "surface:8", "Bigcorp", "workspace:2", state="shell", last_active=new,
+                    cwd=str(tmp_path)),
+                tab("unknown shell", "surface:9", "Bigcorp", "workspace:2", state="shell", cwd=str(tmp_path)),
+                tab("me", "surface:10", "Bigcorp", "workspace:2", is_self=True),
+            ]}
+
+
+def test_tidy_lists_finished_tabs_with_their_reason_and_keeps_the_rest(repo, tmp_path, capsys):
+    _file_driver(repo, tmp_path, _tidy_state(repo, tmp_path))
+    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    close = {t["ref"]: t["why"] for t in data["close"]}
+    kept = {t["ref"]: t["why"] for t in data["kept"]}
+    assert set(close) == {"surface:1", "surface:2"}
+    assert "task shop-cart-done is done" in close["surface:1"]
+    assert "no task, idle" in close["surface:2"]
+    assert "payments-incident is doing" in kept["surface:3"]
+    assert "uncommitted changes" in kept["surface:4"]
+    assert "feat/open is not merged" in kept["surface:5"]
+    assert "working" in kept["surface:6"]
+    assert "2 agents" in kept["surface:7"]
+    assert "active" in kept["surface:8"]
+    assert "idle time unknown" in kept["surface:9"]
+    assert "calling tab" in kept["surface:10"]
+    assert data["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
+    assert re.fullmatch(r"[0-9a-f]{16}", data["basis"])
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "close: shop-cart-done (surface:1) in Shop: task shop-cart-done is done" in out
+    assert "kept: payments-incident (surface:3) in Bigcorp: task payments-incident is doing" in out
+    assert "empty afterwards: Shop (workspace:1)" in out
+    assert f"tidy --yes --basis {data['basis']}" in out
+
+
+def test_tidy_yes_closes_exactly_what_the_dry_run_listed_and_writes_how_to_bring_them_back(repo, tmp_path, capsys):
+    state_file, log = _file_driver(repo, tmp_path, _tidy_state(repo, tmp_path))
+    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+    basis = json.loads(capsys.readouterr().out)["basis"]
+    assert wp.main(["--root", str(repo), "tidy", "--yes"]) == 2            # never without the dry run's mark
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", "0" * 16]) == 2
+    assert "changed since" in capsys.readouterr().err
+    assert _requests(log, "close") == []
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 0
+    assert [r["tab"] for r in _requests(log, "close")] == ["surface:1", "surface:2"]
+    # the driver still lists the workspace with no tab in it: it is closed too, nothing runs there
+    assert _requests(log, "close_workspace") == []
+    lines = [json.loads(x) for x in (repo / wp.CLOSED_FILE).read_text().splitlines()]
+    assert [(x["name"], x["workspace"]) for x in lines] == [("shop-cart-done", "Shop"), ("old shell", "Shop")]
+    assert lines[0]["session"] == "11111111-2222-3333-4444-555555555555"
+    assert "claude --resume 11111111-2222-3333-4444-555555555555" in lines[0]["resume"]
+    assert lines[1]["session"] is None and lines[1]["resume"] is None
+    capsys.readouterr()
+    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
+    out = capsys.readouterr().out
+    assert "shop-cart-done" in out and "claude --resume 11111111" in out and "old shell" in out
+
+
+def test_tidy_yes_closes_a_workspace_it_emptied_when_the_driver_still_lists_it(repo, tmp_path, capsys):
+    state = _tidy_state(repo, tmp_path)
+    state["workspaces"] = [{"ref": "workspace:1", "title": "Shop"}, {"ref": "workspace:2", "title": "Bigcorp"}]
+    _, log = _file_driver(repo, tmp_path, state)
+    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+    basis = json.loads(capsys.readouterr().out)["basis"]
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 0
+    # the fake terminal drops a closed tab; the workspace stays listed with nothing in it, so it goes too
+    assert [r["workspace"] for r in _requests(log, "close_workspace")] == ["workspace:1"]
+
+
+def test_tidy_yes_refuses_when_the_finished_tabs_changed_since_the_dry_run(repo, tmp_path, capsys):
+    state = _tidy_state(repo, tmp_path)
+    state_file, log = _file_driver(repo, tmp_path, state)
+    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+    basis = json.loads(capsys.readouterr().out)["basis"]
+    state["tabs"] = [t for t in state["tabs"] if t["ref"] != "surface:2"]
+    state_file.write_text(json.dumps(state))
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 2
+    assert "changed since" in capsys.readouterr().err
+    assert _requests(log, "close") == [] and not (repo / wp.CLOSED_FILE).exists()
+
+
+def test_a_driver_that_cannot_close_closes_nothing(repo, tmp_path, capsys):
+    state = _tidy_state(repo, tmp_path)
+    state["caps"] = ["tabs", "sessions", "open", "launch", "send", "rename"]
+    _, log = _file_driver(repo, tmp_path, state)
+    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+    basis = json.loads(capsys.readouterr().out)["basis"]
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    assert "this driver cannot close; close by hand" in capsys.readouterr().out
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 2
+    assert "this driver cannot close; close by hand" in capsys.readouterr().out
+    assert _requests(log, "close") == [] and not (repo / wp.CLOSED_FILE).exists()
+
+
+def test_tidy_with_a_failed_driver_closes_nothing_and_says_so(repo, capsys):
+    (repo / "bridge-config.yaml").write_text("workplace:\n  driver: {command: ['/definitely/not/here']}\n")
+    assert wp.main(["--root", str(repo), "tidy"]) == 1
+    assert "failed" in capsys.readouterr().err

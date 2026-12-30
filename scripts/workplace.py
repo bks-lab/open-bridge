@@ -1077,6 +1077,131 @@ def _resolve(box, name: str) -> str | None:
         return None
 
 
+# ---------------------------------------------------------------- a project goes where its topic is open (delegate, auto)
+
+def _task_status(root: Path, slug: str) -> Path | None:
+    """The STATUS.md of an active task, else of one closed in the last DONE_MONTHS month folders of work/done/"""
+    task_dir = _task_dir(root, slug)
+    if task_dir is None:
+        months = sorted((p for p in (root / "work" / "done").glob("*") if p.is_dir()), reverse=True)[:DONE_MONTHS]
+        task_dir = next((m / slug for m in months if (m / slug / "STATUS.md").is_file()), None)
+    status = task_dir / "STATUS.md" if task_dir else None
+    return status if status and status.is_file() else None
+
+
+def task_topic(root: Path, slug: str) -> dict:
+    """What the topic rule compares: slug, area, context and the repositories (sync.github.repo and the repo of each
+    part, casefolded) of a task, active or closed lately; a slug without a STATUS.md has only its slug"""
+    status = _task_status(root, slug)
+    fm = frontmatter(status.read_text(encoding="utf-8")) if status else {}
+    github = (fm.get("sync") or {}).get("github") if isinstance(fm.get("sync"), dict) else None
+    repos = [github.get("repo")] if isinstance(github, dict) else []
+    repos += [p.get("repo") for p in fm.get("parts") or [] if isinstance(p, dict)]
+    return {"slug": slug, "area": fm.get("area"), "context": fm.get("context"),
+            "repos": sorted({str(r).strip().casefold() for r in repos if isinstance(r, str) and r.strip()})}
+
+
+def topic_fit(task: dict, spaces: list, cfg: dict) -> tuple:
+    """THE TOPIC RULE, a proposal the person sees in every dry run: which open workspace a new project fits.
+
+    task: task_topic's shape. spaces: the open workspaces, [{"title", "ws_ref", "tabs": [{"topic": task_topic or
+    None}, ...]}]. An open workspace fits when (a) the task's `area:` names it (a configured name or alias, or its
+    title), (b) the rules of workplace.workspaces (slugs, then contexts; never the default) give the task that
+    workspace, or (c) it holds a tab on the same repository or of the same context. The first fit in that order
+    with room wins; a workspace is full at limits.max_tabs tabs. Returns (space, "fits: <why>"), or (None, why a
+    new workspace is right)."""
+    max_tabs = int({**DEFAULT_LIMITS, **(cfg.get("limits") or {})}["max_tabs"])
+    configured = cfg.get("workspaces") or []
+
+    def names(ws: dict) -> set:
+        return {_ws_fold(n) for n in [ws.get("name"), *(ws.get("aliases") or [])] if n}
+
+    def open_as(ws: dict) -> list:
+        return [s for s in spaces if _ws_fold(s.get("title")) in names(ws)]
+
+    fits = []
+    area = str(task.get("area") or "").strip()
+    if area:
+        named = named_workspace(area, cfg)
+        for s in open_as(named) if named else [s for s in spaces if _ws_fold(s.get("title")) == _ws_fold(area)]:
+            fits.append((s, f"its area {area} names it"))
+    for ws in configured:
+        pattern = next((p for p in ws.get("slugs") or [] if fnmatch.fnmatch(task["slug"], p)), None)
+        if pattern:
+            fits += [(s, f"slug rule {pattern}") for s in open_as(ws)]
+    for ws in configured:
+        if task.get("context") and task["context"] in (ws.get("contexts") or []):
+            fits += [(s, f"context rule {task['context']}") for s in open_as(ws)]
+    def fold(topic: dict) -> set:
+        return {str(r).casefold() for r in topic.get("repos") or []}
+    repos = fold(task)
+    for s in spaces:
+        for tab in s.get("tabs") or []:
+            topic = tab.get("topic") or {}
+            same = sorted(repos & fold(topic))
+            if same:
+                fits.append((s, f"it holds a tab on {same[0]}"))
+            elif task.get("context") and topic.get("context") == task["context"]:
+                fits.append((s, f"it holds a tab of the context {task['context']}"))
+    if not fits:
+        return None, "nothing open fits"
+    for s, why in fits:
+        if len(s.get("tabs") or []) < max_tabs:
+            return s, f"fits: {why}"
+    s, why = fits[0]
+    return None, f"{s['title']} fits ({why}) but is full ({len(s.get('tabs') or [])} of {max_tabs} tabs)"
+
+
+def open_spaces(root: Path, rows: list, listed: list | None) -> list:
+    """The open workspaces for topic_fit: those the tabs name (status_rows), and those the driver lists, empty too"""
+    spaces: dict = {}
+    for r in rows:
+        key = r.get("ws_ref") or r.get("workspace")
+        if not key:
+            continue
+        space = spaces.setdefault(key, {"title": r.get("workspace") or key, "ws_ref": r.get("ws_ref"), "tabs": []})
+        space["tabs"].append({"ref": r.get("ref"), "topic": task_topic(root, r["slug"]) if r.get("slug") else None})
+    for w in listed or []:
+        if w.get("ref") not in spaces:
+            spaces[w["ref"]] = {"title": w.get("title") or w["ref"], "ws_ref": w["ref"], "tabs": []}
+    return list(spaces.values())
+
+
+def place_by_topic(root: Path, cfg: dict, entries: list, spaces: list | None) -> list:
+    """`launch --mode delegate --target auto`: each task goes into the open workspace that fits it (topic_fit), as an
+    `area` tab, else into a workspace of its own. spaces None (the driver gave no tab list): the area rules decide,
+    nothing gets its own workspace."""
+    out = []
+    for e in entries:
+        e = {**e, "own": False}
+        if "command" in e and e.get("kind") == "task":
+            if spaces is None:
+                e.update({"placed_by": "rules", "why": "open workspaces unknown, the area rules decide"})
+            else:
+                fit, why = topic_fit(task_topic(root, e["item"]), spaces, cfg)
+                if fit:
+                    ws = next((w for w in cfg.get("workspaces") or []
+                               if _ws_fold(fit["title"]) in {_ws_fold(n) for n in [w.get("name"), *(w.get("aliases") or [])] if n}),
+                              None)
+                    e.update({"workspace": ws["name"] if ws else fit["title"],
+                              "aliases": sorted({*(ws.get("aliases") or []), fit["title"]} - {ws["name"]}) if ws else [],
+                              "placed_by": "topic", "why": why})
+                else:
+                    e.update({"own": True, "placed_by": "topic", "why": why})
+        out.append(e)
+    return out
+
+
+def released_warning(root: Path, slug: str) -> str | None:
+    """One line when a coordinator's task has no `released:` words in its frontmatter: it would ask for every merge"""
+    status = _task_status(root, slug)
+    released = frontmatter(status.read_text(encoding="utf-8")).get("released") if status else None
+    if isinstance(released, list) and any(isinstance(r, dict) and str(r.get("words") or "").strip() for r in released):
+        return None
+    return (f"warning: {slug} has no released: in its STATUS.md, so the coordinator asks for every merge "
+            "(write the person's own words there first, skill delegate)")
+
+
 # ---------------------------------------------------------------- the plan
 
 def propose(tasks: list, cfg: dict, mentions: dict, sessions: dict, open_tabs: dict,
@@ -1882,6 +2007,8 @@ def _destination(entry: dict, target: str) -> str:
         where = "new workspace"
     else:
         where = entry.get("workspace") or "the default workspace"
+    if target == "auto" and entry.get("placed_by") in ("topic", "rules") and entry.get("why"):
+        return f"{where} ({entry['why']})"
     return f"{where} (router: {entry['why']})" if target == "auto" and entry.get("why") else f"{where} ({target})"
 
 
@@ -2175,7 +2302,20 @@ def main(argv=None) -> int:
         good = [e for e in entries if "command" in e]
         report: list = []
         failed = any("error" in e for e in entries)
-        if args.target == "auto":
+        if args.mode == "delegate":
+            for e in good:
+                warning = released_warning(args.root, e["item"])
+                if warning:
+                    e["warning"] = warning
+                    print(warning, file=sys.stderr)
+        if args.target == "auto" and args.mode == "delegate":
+            # a project goes into the open workspace its topic fits (topic_fit), no router is asked
+            rows = status_rows(args.root, cfg, driver) if good else []
+            listed = driver.workspaces() if rows is not None and good and "workspaces" in driver.caps() else None
+            entries = place_by_topic(args.root, cfg, entries,
+                                     None if rows is None else open_spaces(args.root, rows, listed))
+            good = [e for e in entries if "command" in e]
+        elif args.target == "auto":
             entries = route(args.root, cfg, entries)
             good = [e for e in entries if "command" in e]
             if args.yes:
@@ -2200,6 +2340,8 @@ def main(argv=None) -> int:
         if args.yes and good:
             groups = ([("workspace", [e for e in good if e["own"]]), ("area", [e for e in good if not e["own"]])]
                       if args.target == "auto" else [(args.target, good)])
+            if args.target == "auto" and args.mode == "delegate":
+                report += [f"{e['label']} -> {_destination(e, args.target)}" for e in good]
             for target, batch in groups:
                 if batch:
                     report += driver.launch(batch, target, args.here)
