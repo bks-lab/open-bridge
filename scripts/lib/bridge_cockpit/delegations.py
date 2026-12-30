@@ -425,7 +425,7 @@ class Delegations:
         self.parts_seen: dict[str, tuple] = {}  # card key -> (what its parts say, since when they say it)
         self.bare_moved: dict[str, float] = {}  # card key -> when a tab of it that no session is known in was last at work
         self.last_seen: dict[str, float] = {}   # linked session -> when it was last seen alive, kept for once it has ended
-        self.last_pid: dict[str, int] = {}      # linked session -> its process when last seen: a /clear keeps the process
+        self.last_pid: dict[str, tuple] = {}    # linked session -> (pid, process start) when last seen: a /clear keeps both
         self.rev = 0
 
     def start_thread(self, run: Callable[[], None]) -> None:
@@ -649,12 +649,13 @@ class Delegations:
 
     def same_process(self, slug: str) -> list[dict]:
         """The live sessions in the process of a coordinator of `slug` that has ended: after a /clear the same process
-        goes on under a new session id, and it is that coordinator, never one that ended"""
+        goes on under a new session id, and it is that coordinator, never one that ended. The same process is the same
+        pid AND the same process start: a pid the system gave to a later process is a new one"""
         links = self.app.store.session_links()
         sessions = self.app.sessions.state()
         live = {x.get("sid") for x in sessions}
-        pids = {self.last_pid[sid] for sid, link in links.items() if link.get("task") == slug and sid not in live and sid in self.last_pid}
-        return [x for x in sessions if x.get("pid") in pids] if pids else []
+        procs = {self.last_pid[sid] for sid, link in links.items() if link.get("task") == slug and sid not in live and sid in self.last_pid}
+        return [x for x in sessions if (x.get("pid"), x.get("started_ms")) in procs] if procs else []
 
     def nobody(self, slug: str, ties: dict | None = None) -> bool:
         """Certainly no coordinator: unheld, and no session tied to nothing is at work that could be it"""
@@ -818,7 +819,7 @@ class Delegations:
         self.last_seen = {**{sid: at for sid, at in self.last_seen.items() if sid in self.app.store.session_links()}, **{sid: now for sid in live if sid}}
         links = self.app.store.session_links()
         self.last_pid = {**{sid: pid for sid, pid in self.last_pid.items() if sid in links},
-                         **{x["sid"]: x["pid"] for x in self.app.sessions.state() if x.get("sid") in links and isinstance(x.get("pid"), int)}}
+                         **{x["sid"]: (x["pid"], x.get("started_ms")) for x in self.app.sessions.state() if x.get("sid") in links and isinstance(x.get("pid"), int)}}
         self.tied = {**{sid: s for sid, s in self.tied.items() if sid in live}, **{x["sid"]: key.split("/", 1)[1] for key, v in own.items() for x in v}}
         cards = []
         rest: dict[str, list] = {}              # card -> its tabs at their prompt while certainly nobody works
@@ -866,7 +867,8 @@ class Delegations:
             moved_last = self.activity_of(t, one, mine, pulls, now)
             # a part that waits for the person, with or without a question in the inbox, is waiting, not standing still
             one["waits_you"] = [p["id"] for p in one["parts"] if waits_you(p)]
-            calm = not (asked or one["waits_you"] or held[key] or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
+            # a session counted as its coordinator (the same process after a /clear) that works moves the project
+            calm = not (asked or one["waits_you"] or held[key] or any(not surely_idle(x) for x in self.same_process(t["slug"])) or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
             one["still"] = {"since_ms": int(moved_last), "waits": still_waits(one, t)} if calm and now - moved_last >= self.app.cfg.projects_still_min * 60_000 else None
             if one["band"] == "finished":           # nothing is started there, so a session that only looked is no news
                 one["there"] = [x for x in one["there"] if x["id"] not in {y["id"] for y, weak in tied if weak}]

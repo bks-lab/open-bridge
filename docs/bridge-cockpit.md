@@ -4076,8 +4076,9 @@ The page watches by itself; it sends nobody a message.
   that session was last seen alive. The card offers **Resume**, the same start as **Start the coordinator**
   (`coordinator_start`, `workplace.py launch --items <slug> --mode delegate`), and only a click starts it.
 - **The same process is the same coordinator**: after a `/clear` the process of a coordinator goes on under a new
-  session id. A live session with the process of the coordinator last seen is that coordinator: never "ended", never
-  Resume, and a start is refused as for one that is there.
+  session id. A live session with the process of the coordinator last seen (the same pid and the same process start;
+  a pid given to a later process is a new one) is that coordinator: never "ended", never Resume, a start is refused as
+  for one that is there, and while it works the project never stands still.
 - **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): the project's coordinator was seen and is gone, and a live
   session of this Bridge tied to no project (or only by a guess) that began after it was last seen is at work or in a
   state nobody could read. When it began is its first transcript entry (`began_ms`), not the start of its process; one

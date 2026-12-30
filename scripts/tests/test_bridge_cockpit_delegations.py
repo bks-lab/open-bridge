@@ -1140,6 +1140,34 @@ def test_a_live_session_in_the_process_of_the_coordinator_is_the_coordinator_aft
     assert refused.value.code == "coordinator_there" and b.launched == []
 
 
+def test_a_busy_session_in_the_coordinators_process_moves_the_project_so_it_never_stands_still(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    cleared = session(5, None, status="busy")
+    cleared["pid"] = 1
+    b.sessions(cleared)
+    b.world.clock.now += 3 * 3_600_000                     # long after anything was seen to move
+    assert b.card()["still"] is None and b.card()["gone"] is None
+
+
+@pytest.mark.parametrize("state", ["idle", "busy"])
+def test_the_same_pid_with_another_process_start_is_a_new_process_not_the_coordinator(b, state):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    reused = later(b, 5, state)                            # the system gave the pid to an unrelated process later on
+    reused["pid"] = 1
+    b.sessions(reused)
+    card = b.card()
+    if state == "idle":                                    # resting, and not the coordinator: it ended, Resume
+        assert card["gone"]["name"] == "session 1" and card["start"] is True and card["unseen"] is None
+    else:                                                  # at work: a candidate like any other session
+        assert [x["name"] for x in card["unseen"]] == ["session 5"] and card["start"] is False and card["anyway"]
+
+
 def test_a_session_whose_own_start_cannot_be_told_stays_a_candidate(b):
     write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
     launcher(b)
