@@ -670,8 +670,8 @@ def test_a_cancelled_check_is_named_apart_and_a_missing_required_one_is_named():
 def test_the_detail_asks_what_task_py_asks_and_reads_it_the_same_way():
     from lib import pull_ci
     assert pull_ci.CONTEXTS in bf.DETAIL_QUERY and pull_ci.REQUIRED in bf.DETAIL_QUERY
-    rerun = checks({"name": "tests", "conclusion": "CANCELLED", "status": "COMPLETED", "completedAt": "2026-12-30T10:00:00Z"},
-                   {"name": "tests", "conclusion": "SUCCESS", "status": "COMPLETED", "completedAt": "2026-12-30T11:00:00Z"})
+    rerun = checks({"name": "tests", "conclusion": "CANCELLED", "status": "COMPLETED", "startedAt": "2026-12-30T10:00:00Z", "completedAt": "2026-12-30T10:00:00Z"},
+                   {"name": "tests", "conclusion": "SUCCESS", "status": "COMPLETED", "startedAt": "2026-12-30T11:00:00Z", "completedAt": "2026-12-30T11:00:00Z"})
     assert bf.detail_of(rerun, "o/r#8")["pr"]["checks"]["ci"] == "passed"     # the old cancelled run beside a green re-run
 
 

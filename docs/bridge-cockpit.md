@@ -4006,11 +4006,12 @@ needs, what comes after it, its pull request, branch and check, and its agents. 
 **What an open pull request says** stands under its part, in plain words, from `briefing.py detail`: **conflict with the
 target branch** (`conflict`), then its CI (`ci`), and **N commits behind its target** (`behind`) where that is known,
 which is for a branch of the same repository. The CI has one meaning for the page and for `task.py parts`
-(`scripts/lib/pull_ci.py`): checks are grouped by name and only the latest run of each counts, so an old cancelled run
-beside a green re-run is green. Any latest run that failed, errored, timed out or asks for an action makes **CI is red**,
+(`scripts/lib/pull_ci.py`): checks are grouped by their workflow (or app) and name, never by the name alone, and in each
+group only the run that started last counts, so an old cancelled run beside a green re-run is green and a group whose
+last started run still runs is running. Any such run that failed, errored, timed out or asks for an action makes **CI is red**,
 also while others still run; else anything that runs is **CI is running**; else a required check that never reported
 is **CI not started**; else a latest cancelled run is **CI cancelled, no result**; else no check at all is **CI not
-started**; else **CI is green**. Where the required checks cannot be read (the branch protection takes admin rights,
+started**; else **CI is green**. Where GitHub's rollup of the commit says failure or error, it is never read as green. Where the required checks cannot be read (the branch protection takes admin rights,
 rulesets are not read) green says **CI is green, required checks unknown** (`required_unknown`); it still counts as the
 CI having spoken. `task.py parts` without `--live` waits 8 seconds for GitHub and then says "CI unknown".
 
