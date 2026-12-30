@@ -6,6 +6,7 @@ Neither GitHub nor a session of this machine is ever read.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import itertools
 import json
@@ -789,7 +790,7 @@ def test_a_start_is_offered_only_where_nobody_is_there_and_somebody_should_hear(
     il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
     b.sessions(session(1, "export", status="idle"))
     assert b.offered() is False
-    b.app.store.session_links().clear()
+    b.app.store.unlink_session(SID.format(1))                      # never its coordinator: an ended one offers Resume
     b.sessions()
     iid = b.items[0]["id"]
     b.items = [told(b, b.items[0], ("approve", 0))]
@@ -913,3 +914,135 @@ def test_the_route_answers_and_a_person_gets_nothing(b):
     assert "delegations" in access.OWNER_EVENTS and "delegations" not in access.PERSON_EVENTS
     assert access.STATE_NEUTRAL["delegations"] == {"on": False, "waiting": 0, "rev": 0} and "@delegations" not in access.PERSON_PAGES
     assert b.app.state_payload()["delegations"]["on"] is True
+
+
+# ------------------------------------------------------------ the watch: what a pull request says, CI, still, ended
+
+def checks(state=None, total=None, passed=None, failing=(), running=(), cancelled=(), required_missing=None, **pr):
+    return {"pr": {"checks": {"state": state, "total": total, "passed": passed, "failing": list(failing), "running": list(running),
+                              "cancelled": list(cancelled), "required_missing": required_missing}, **pr}}
+
+
+def test_each_open_pull_request_says_in_plain_words_where_it_stands(b):
+    write_task(b.root, "export", [part(x, "checking", pr=f"acme/app#{i}") for i, x in enumerate("abcdefgh", 1)])
+    b.pulls = {"acme/app#1": checks(total=0, mergeable="conflicting"),
+               "acme/app#2": checks(total=0, mergeable="mergeable"),
+               "acme/app#3": checks("failure", 2, 1, failing=["tests"], cancelled=["tests"]),       # cancelled: no result, never green
+               "acme/app#4": checks("success", 2, 1, cancelled=["tests"]),
+               "acme/app#5": checks("failure", 2, 1, failing=["tests"]),
+               "acme/app#6": checks("pending", 2, 1, running=["e2e"], behind=57),
+               "acme/app#7": checks("success", 2, 2, behind=0),
+               "acme/app#8": checks("success", 1, 1, required_missing=["e2e"])}                   # a required one is missing
+    b.sessions(session(1, "export"))
+    b.view()
+    got = {p["id"]: (p["ci"], p["conflict"], p["behind"]) for p in b.card()["parts"]}
+    assert got == {"a": ("not_started", True, None), "b": ("not_started", False, None), "c": ("cancelled", None, None), "d": ("cancelled", None, None),
+                   "e": ("failing", None, None), "f": ("running", None, 57), "g": ("passed", None, 0), "h": ("not_started", None, None)}
+
+
+def test_green_is_only_every_check_passed():
+    assert dg.ci_of({"state": "success", "total": 3, "passed": 3, "failing": [], "running": []}) == "passed"
+    assert dg.ci_of({"state": "success", "total": 3, "passed": 2, "failing": [], "running": []}) is None
+    assert dg.ci_of({"state": "expected", "total": 1, "passed": 1}) == "not_started"
+    assert dg.ci_of({"state": "failure", "failing": ["x"]}) == "failing"           # a kept answer of before: red, never green
+    assert dg.ci_of({}) is None and dg.ci_of(None) is None
+
+
+def test_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_the_person(b):
+    write_task(b.root, "export", [part("a", "decision", checked="Kim ran it", pr="acme/app#1"), part("b", "decision", checked="Kim ran it", pr="acme/app#2")])
+    b.pulls = {"acme/app#1": checks("pending", 2, 1, running=["e2e"]), "acme/app#2": checks("success", 2, 2)}
+    b.sessions(session(1, "export"))
+    b.view()
+    card = b.card()
+    assert [p["shown"] for p in card["parts"]] == ["ci_wait", "decision"]
+    assert card["contradictions"] == [{"kind": "no_question", "parts": ["b"], "red": []}]       # a needs no question yet
+    b.items = None                                      # an inbox that did not answer: the list alone counts
+    b.app.inbox_cache = (0.0, None)
+    b.view()
+    assert b.page.state()["waiting"] == 1
+    b.pulls["acme/app#1"] = checks("success", 2, 2)
+    b.page.pulls.clear()
+    b.view()
+    assert by_id(b.card())["a"]["shown"] == "decision" and b.page.state()["waiting"] == 2
+
+
+def stands(b, minutes):
+    b.world.clock.now += minutes * 60_000
+    return b.card()["still"]
+
+
+def test_a_project_where_nothing_moved_for_a_while_stands_still_and_says_what_it_waits_for(b):
+    path = write_task(b.root, "export", [part("plan", "done"), part("api", "checking", pr="acme/app#1")])
+    at(path, b.world.clock.now)
+    b.pulls = {"acme/app#1": checks("pending", 2, 1, running=["e2e"])}
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}
+    b.sessions(session(1, "export", status="idle"))
+    b.view()
+    assert b.card()["still"] is None
+    since = b.world.clock.now
+    assert stands(b, 24) is None
+    assert stands(b, 2) == {"since_ms": since, "waits": {"kind": "ci", "parts": ["api"]}}
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}       # its session wrote again
+    assert b.card()["still"] is None
+    b.app.cfg = dataclasses.replace(b.app.cfg, projects_still_min=60)
+    assert stands(b, 30) is None and stands(b, 31)["since_ms"] == b.world.clock.now - 61 * 60_000
+    b.items = [question(key="delegate:export:api:merge")]            # it waits for the person: no word about standing still
+    b.app.inbox_cache = (0.0, None)
+    assert b.card()["still"] is None
+
+
+def test_a_part_that_changes_or_a_pull_request_that_moves_is_movement(b):
+    write_task(b.root, "export", [part("api", "building", pr="acme/app#1")])
+    b.pulls = {"acme/app#1": checks(total=0, mergeable="conflicting")}
+    b.sessions(session(1, "export", status="idle"))
+    b.world.clock.now += 3 * 3_600_000
+    assert b.card()["still"]["waits"] == {"kind": "conflict", "parts": ["api"]}
+    write_task(b.root, "export", [part("api", "checking", pr="acme/app#1")])
+    assert b.card()["still"] is None                                 # its part moved
+    b.world.clock.now += 3 * 3_600_000
+    assert b.card()["still"] is not None
+    b.pulls = {"acme/app#1": checks("pending", 1, 0, running=["tests"], mergeable="mergeable")}
+    b.page.pulls = {k: {**v, "at": 0} for k, v in b.page.pulls.items()}     # due again
+    b.page.asked_ms = None
+    assert b.card()["still"] is None                                 # its pull request moved
+
+
+def test_the_time_to_stand_still_is_a_setting(tmp_path):
+    from lib.bridge_cockpit.config import load_web_config
+    cfg = lambda value: load_web_config(tmp_path, {"cockpit": {"projects": value}})       # noqa: E731
+    assert load_web_config(tmp_path, {}).projects_still_min == 25
+    assert cfg({"still_minutes": 90}).projects_still_min == 90 and not cfg({"still_minutes": 90}).config_warnings
+    for bad in (0, -5, "soon", True, 1.5, 99999):
+        assert cfg({"still_minutes": bad}).projects_still_min == 25 and len(cfg({"still_minutes": bad}).config_warnings) == 1, bad
+
+
+def test_a_coordinator_that_ended_with_parts_open_is_named_and_resumed_only_on_a_click(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building"), part("page", needs=["api"])])
+    drives(b, "launch")
+    launched = []
+    b.app.tabs.poll = lambda *a, **k: None
+    b.world.runner.handlers["workplace.launch"] = lambda argv: launched.append(argv) or ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
+    b.sessions(session(1, "export", status="idle"))
+    assert b.card()["gone"] is None and b.card()["start"] is False
+    alive = b.world.clock.now
+    b.world.clock.now += 60_000
+    b.sessions()                                                     # its process ended, and its agents with it
+    card = b.card()
+    assert card["gone"] == {"since_ms": alive, "name": "session 1"}
+    assert card["start"] is True and card["still"] is None and launched == []      # offered, never started by itself
+    b.world.act("coordinator_start", slug="export")
+    [argv] = launched
+    assert argv[argv.index("--mode") + 1] == "delegate" and argv[argv.index("--items") + 1] == "export"
+
+
+def test_a_listener_whose_process_ended_is_a_coordinator_that_ended(b):
+    import subprocess
+    write_task(b.root, "export", [part("api", "building")])
+    b.sessions()
+    assert b.card()["gone"] is None                                  # nobody was ever there: no word of an end
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    il._write(il.path_of(b.root, "export", dg.COORDINATOR, "json"), {"pid": dead.pid, "started": "gone"})
+    assert b.card()["gone"]["name"] is None
+    write_task(b.root, "export", [part("api", "done")])
+    assert b.card()["gone"] is None                                  # nothing is open any more

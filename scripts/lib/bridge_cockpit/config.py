@@ -185,6 +185,8 @@ class WebConfig:
     projects_routine: tuple = rec.ROUTINE
     # whether the page Projects reads transcripts to recognise work without a project (cockpit.projects.recognise)
     projects_recognise: bool = True
+    # minutes without a move of a project before its card says that it stands still (cockpit.projects.still_minutes)
+    projects_still_min: int = 25
     # whether the cockpit shows each project's progress and status on its workspace in the terminal
     # (cockpit.projects.signal, terminal_signal.py): on unless false; the settings page may switch it on top
     projects_signal: bool = True
@@ -583,6 +585,19 @@ def _check_usage(value: Any, where: str) -> list[str]:
 COMMAND_NAME_RE = re.compile(r"[\w:.-]{1,64}")
 
 
+STILL_RANGE = (1, 10080)         # a minute to a week
+
+
+def still_of(value: Any) -> tuple[int, list[str]]:
+    """cockpit.projects.still_minutes: (minutes, a warning for a value that is not taken); 25 without one"""
+    got = value.get("still_minutes") if isinstance(value, dict) else None
+    if got is None:
+        return 25, []
+    if isinstance(got, bool) or not isinstance(got, int) or not STILL_RANGE[0] <= got <= STILL_RANGE[1]:
+        return 25, [f"cockpit.projects.still_minutes: must be whole minutes from {STILL_RANGE[0]} to {STILL_RANGE[1]}, got {_show(got)}; using 25"]
+    return got, []
+
+
 def projects_of(value: Any) -> tuple[tuple, bool, list[str]]:
     """cockpit.projects: (routine as command names without their slash, recognise, a warning for what is left out). A
     list is taken as it is, an empty one means that nothing is a routine; anything else keeps the default"""
@@ -591,7 +606,8 @@ def projects_of(value: Any) -> tuple[tuple, bool, list[str]]:
         return rec.ROUTINE, True, []
     if not isinstance(value, dict):
         return rec.ROUTINE, True, [f"{where}: must be a mapping, got {_show(value)}; using the defaults"]
-    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k not in ("routine", "recognise", "signal")]
+    warnings = [f"{where}.{str(k)[:40]}: unknown key, ignored" for k in value if k not in ("routine", "recognise", "signal", "still_minutes")]
+    warnings += still_of(value)[1]
     if value.get("signal") is not None and not isinstance(value.get("signal"), bool):
         warnings.append(f"{where}.signal: must be true or false, got {_show(value.get('signal'))}; using true")
     on = value.get("recognise")
@@ -992,7 +1008,7 @@ def _web_config(root: Path, raw: dict) -> WebConfig:
                     files_scope=w["files_scope"] if w.get("files_scope") in FILES_SCOPES else "active",
                     origin_map=origin_map_of(w.get("origin_map"))[0], describe=dsc.describe_of(w.get("describe")),
                     a2a_sources=peer_sources, projects_routine=projects_of(w.get("projects"))[0], projects_recognise=projects_of(w.get("projects"))[1],
-                    projects_signal=_dict(w.get("projects")).get("signal") is not False,
+                    projects_signal=_dict(w.get("projects")).get("signal") is not False, projects_still_min=still_of(w.get("projects"))[0],
                     flow=flow, files_search=files_search_of(w.get("files_search")),
                     transcripts=transcripts, meetings=meetings,
                     snapshot_minutes=snapshot_minutes, idle_minutes=idle_minutes, triage_daily=w.get("triage_daily") is True,

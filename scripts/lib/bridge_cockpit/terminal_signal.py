@@ -35,12 +35,13 @@ SHOWN_FILE = "signal-shown.json"    # what this cockpit wrote where, for the nex
 RETRY_S = 60
 TIMEOUT_S = 20
 WORDS = {code: TABLES[code]["signal"] for code in TABLES}
-TONES = {"waits": "warning", "stuck": "danger"}
+TONES = {"waits": "warning", "stuck": "danger", "still": "warning"}
 
 
 def waits_of(card: dict, known: bool) -> int:
     """What of a card waits for the person, counted as the page's number counts it (delegations.state)"""
-    asks = card.get("asks", 0) if known else sum(p.get("state") == "decision" for p in card.get("parts") or [])
+    # a checked part that only waits for its CI waits for nobody (delegations.py waits_you)
+    asks = card.get("asks", 0) if known else sum(p.get("state") == "decision" and p.get("shown") != "ci_wait" for p in card.get("parts") or [])
     return asks or int(bool(card.get("tab_asks")))
 
 
@@ -52,20 +53,21 @@ def wanted(cards: list[dict], spaces: dict[str, list[str]], known: bool, words: 
         if card.get("band") == "finished":
             continue
         for ws in spaces.get(card.get("key"), ()):
-            at = sums.setdefault(ws, {"done": 0, "total": 0, "count": 0, "waits": 0, "stuck": 0})
+            at = sums.setdefault(ws, {"done": 0, "total": 0, "count": 0, "waits": 0, "stuck": 0, "still": 0})
             if card.get("total"):
                 at["done"] += card.get("done", 0)
                 at["total"] += card["total"]
                 at["count"] += 1
             at["waits"] += waits_of(card, known)
             at["stuck"] += sum(p.get("shown") == "stuck" for p in card.get("parts") or [])
+            at["still"] += int(bool(card.get("still") or card.get("gone")))
     out = {}
     for ws, at in sums.items():
         progress = label = status = tone = None
         if at["total"]:
             progress = round(at["done"] / at["total"], 3)
             label = words["progress" if at["count"] == 1 else "progress_many"].format(**at)
-        for kind in ("waits", "stuck"):         # what waits for the person wins
+        for kind in ("waits", "stuck", "still"):         # what waits for the person wins
             if at[kind]:
                 status, tone = words[kind].format(n=at[kind]), TONES[kind]
                 break

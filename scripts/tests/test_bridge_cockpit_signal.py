@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from lib.bridge_cockpit import design, features as ft, terminal_signal as ts  # noqa: E402
 from lib.bridge_cockpit.runner import RunResult  # noqa: E402
 from test_bridge_cockpit import World, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
-from test_bridge_cockpit_delegations import Bridge, part, question, session, write_task  # noqa: E402
+from test_bridge_cockpit_delegations import SID, Bridge, part, question, session, write_task  # noqa: E402
 
 CAPS = ["tabs", "sessions", "open", "launch", "send", "rename", "workspaces", "signal"]
 DARK = design.palette({})["dark"]          # no DESIGN.md in the temp Bridge: the neutral defaults
@@ -157,6 +157,7 @@ def test_a_finished_project_shows_nothing(b):
     write_task(b.root, "export", [part("plan", "done"), part("page")])
     row = session(1, "export", status="idle")
     row["tab"]["state"] = "waiting"
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}         # it moved just now, so it does not stand still
     b.sessions(row)
     b.view()
     assert s.take() == [["workspace:1", *setting(0.5, "1 of 2")]]
