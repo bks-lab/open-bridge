@@ -54,6 +54,7 @@ on the left, the file that answers it on the right.
 
 - [`remotes.md`](remotes.md): your machine fleet: SSH, wake, services.
 - [`channels.md`](channels.md): outbound transports (mail, chat, bots, digests).
+- [`slots.md`](slots.md): one build slot and one merge order per repository, shared by every agent session on a machine; every wait has a limit.
 - [`workloads.md`](workloads.md): one declared run on one machine, in one file; [`workloads.html`](workloads.html) is the illustrated version.
 - [`transcription-worker.md`](transcription-worker.md): the contract between `/debrief` and a transcription pipeline, plus the manual path. Reference implementation: `skills/meeting-transcription/`.
 - [`doc-system.md`](doc-system.md): document intake and filing (scan, name, tag, file, audit).
