@@ -78,7 +78,7 @@ Ask once, before the start, with a recommendation on every line and what happens
 | machines, tidying, installing, restarts, the person's screen | the flight plan, under `## Permissions` | the Tower itself, in the conversation where it was said; a later session asks again before the step. Which machine is free for tests also goes into each project's `## Flight plan`, as information |
 
 - **Write the line together with the answer.** A bare "yes" in `released:` reads as leave for everything:
-  `released: [{date: "YYYY-MM-DD", words: "Merge into dev of acme/app, alone or in a wave, when all checks are green, until YYYY-MM-DD 18:00 / answer: yes"}]`.
+  `released: [{date: "YYYY-MM-DD", words: "Merge into dev of acme/app, by the Tower while flight <flight> runs, by the project's coordinator after it ended, alone or in a wave, when all checks are green, until YYYY-MM-DD 18:00 / answer: yes"}]`.
   A `"` inside the answer is written `\"`. Then run `python3 scripts/task.py parts <slug>`: it must still read the file.
   Only lines about this project, and only words the person said in this conversation.
 - The limits are those of `delegate`, section 2. What cannot be undone gets a question of its own, never a line among eight.
@@ -104,17 +104,27 @@ python3 scripts/workplace.py launch --items <project-slug> --mode delegate --tar
 **The landing agreement: while the flight runs, only the Tower lands.** One hand on the target branch, so no part lands twice and
 no run is cancelled by our own next merge. Before the start, write this into each project's STATUS.md under `## Flight plan`:
 
-1. A checked part is handed in: its branch pushed, **no pull request**, `task.py part <slug> <id> --state decision --checked "..."`.
-   The card then says "waits for you" although the Tower has it. Parts that need this one go on from its branch.
-2. The coordinator merges nothing, whatever `released:` says. It builds, checks and asks as always and never waits for a landing.
-3. The Tower writes back into the same section: `landed <HH:MM> with <pull request>: <part>`, then the coordinator sets it to
-   `done`; or `returned, <red | conflict>: <part>`, then it is `building` again and handed in anew.
-4. The Tower is silent for an hour while a part is handed in: the coordinator files **one** question for the person, "continue the
-   flight or end it?". `flight ended <date HH:MM>` in this section, written by the Tower or on the person's word, ends the
-   agreement: from then on `delegate` alone counts.
+1. A checked part is handed in: its branch pushed, **no pull request**, `task.py part <slug> <id> --state decision --checked "..."`,
+   and the line `handed in <HH:MM>, <commit id>: <part>` in this section. The card then says "waits for you" although the Tower
+   has it. Parts that need this one go on from its branch. A later finding: tell the Tower **before** the branch changes, then hand in anew.
+2. The coordinator merges nothing. It builds, checks and asks as always and never waits for a landing.
+3. The Tower writes into the same section: `in wave <n>, expected <HH:MM>: <part>`; then `landed <HH:MM> with <pull request>: <part>`
+   and the coordinator sets it to `done`; or `returned, <red | conflict>: <part>`, and it is `building` again and handed in anew.
+4. No sign of the Tower for an hour, counted from its last line or the time it expected: the coordinator files **one** question
+   for the person, "continue the flight or end it?".
+5. `flight ended <date HH:MM>` ends the agreement, and from then on `delegate` alone counts. Whoever writes it, the Tower or a
+   coordinator on the person's word, first looks at the wave's pull request named in the plan: merged, then `landed` comes first;
+   open, then the person says whether it is closed or lands.
 
-Nothing wakes a running session when a file changes. Tell it with `python3 scripts/workplace.py send <tab> "<one sentence, read
-your flight plan section>"`; without a terminal driver the coordinator reads the section after each of its steps, and says so in it.
+Nothing wakes a session when a file changes, and one that has handed in everything sleeps. So after handing in the coordinator
+runs this as a background command, acts by 3 or 4 when it ends, and starts it again while a part is handed in:
+
+```bash
+s() { sed -n '/^## Flight plan/,/^## [^F]/p' work/tasks/<slug>/STATUS.md | cksum; }; a=$(s); n=0
+while [ "$(s)" = "$a" ] && [ $n -lt 60 ]; do sleep 60; n=$((n+1)); done; echo "flight plan section: changed or an hour gone"
+```
+
+The Tower says urgent things directly: `python3 scripts/workplace.py send <tab> "<one sentence, read your flight plan section>"`.
 
 Start no more projects than the means carry. A second one on a busy lane makes both slower.
 
@@ -131,10 +141,13 @@ A wave is a few checked parts that go through the pipeline **once, together**.
    "merged" while nothing is in the target branch, and everything that watches for it would close too early.
    A part that conflicts is returned and brought up to date once the wave has landed.
 4. **Quick checks first**: formatting, text checks, counts, the tests of what changed. Whatever CI would only say
-   after its long tests costs a whole run. Then write the wave, its parts and its pull request into the plan.
+   after its long tests costs a whole run. Then write the wave, its parts with their commit ids and its
+   pull request into the plan, and `in wave` into the projects.
 5. **Hands off.** A push to the wave cancels its run. Nothing is added to a wave that flies.
 6. **Merge on green for exactly that head**, the normal way, never round a branch rule, inside the merge slot:
-   `python3 scripts/slot.py take <repo> --kind merge --by <flight>:wave1:coordinator --wait 30`. Somebody else merged
+   `python3 scripts/slot.py take <repo> --kind merge --by <flight>:wave1:coordinator --wait 30 --hold <run time + 15>`.
+   Inside the slot read every project's section and parts once more: `flight ended`, no longer `decision`, or another commit than
+   the one handed in, then that part leaves and the wave is built anew. Somebody else merged
    meanwhile: decide between one more run on the new target branch and a full run after the merge, never a third.
 7. **Look at the target branch**: was the result reused, is it green? Free the slot (`--settle 15`), then write `landed`.
 
@@ -199,7 +212,8 @@ The goal is reached: stop. What is left becomes an issue, not another round. Wri
 
 The plan is in the files, not in this session. Read the flight's STATUS.md, `task.py parts <project> --live` for each
 project, `python3 scripts/inbox.py check`, and the pull request of the wave that the plan names: merged means `landed` was
-never written back, so do that first. Write a permission down the moment it is
+never written back, so do that first. None is named: look with
+`gh pr list -R <repo> --search "head:integration/"` before you build a wave. Write a permission down the moment it is
 given and look at GitHub again before every merge, for a long session forgets the wording. The coordinators went on meanwhile.
 
 ## Related

@@ -51,7 +51,7 @@ Falls out if it gets tight: <what>.
 Permissions for <projects>, until <date and time>. Yes, no or your own words per line:
 
 1. The Tower starts one session for each of: <projects>. Recommended: yes
-2. Merge into <branch> of <repository>, alone or together with other parts in one pull request, when all checks are
+2. Merge into <branch> of <repository>, by the Tower while this flight runs, by the project's coordinator after it ended, alone or together with other parts in one pull request, when all checks are
    green on that head. Recommended: yes
 3. Start a coordinator again when its session ended. Recommended: yes
 4. Use <machine> for tests when it is free, CI goes first. Recommended: yes
