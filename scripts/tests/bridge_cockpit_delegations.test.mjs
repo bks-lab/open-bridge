@@ -101,6 +101,14 @@ test('a part with an open question names it in its line, beside a red CI too', (
   assert.ok(pg.text().includes(`${en.lines.waits} ${en.lines.you} “Start now?”`), pg.text())
 })
 
+test('a question is added to what a part waits for, beside other parts and a slot', () => {
+  const lines = { done: 0, total: 2, open: [{ id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: [], waits: { on: 'parts', parts: [{ id: 'api', what: 'Deliver api' }], question: 'Start now?' } },
+    { id: 'docs', what: 'Deliver docs', state: 'open', word: 'open', who: [], waits: { on: 'slot', slot: 'build acme/app', holds: false, question: 'Which slot?' } }] }
+  const [pg, docs] = page(state({ cards: [card({ lines })] })).$$('button.dlg-pline')
+  assert.ok(pg.text().includes(`${en.lines.waits} Deliver api, ${en.lines.andYou} “Start now?”`), pg.text())
+  assert.ok(docs.text().includes(`${en.lines.slot} build acme/app, ${en.lines.andYou} “Which slot?”`), docs.text())
+})
+
 test('a session at work on the project stands where no agent names the part, and nothing open is said so', () => {
   const lines = { done: 2, total: 3, open: [{ id: 'api', what: 'Deliver api', state: 'building', word: 'building', who: [{ kind: 'session', name: 'tab 1' }], waits: { on: null } }] }
   assert.ok(page(state({ cards: [card({ lines })] })).$('button.dlg-pline').text().includes(`${en.lines.session} tab 1`))

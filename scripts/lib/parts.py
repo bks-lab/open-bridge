@@ -162,12 +162,12 @@ def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = No
     page Projects (delegations.py).
 
     `word`: word_of. `who`: the agents and sessions at work on it as [{kind, name}], [] for nobody; None where it is not
-    known (task.py has no session scan, a session's state could not be read). `waits`, the first that holds: an open
-    question for the person, in any state (`question`; with a red CI of a part at work or a decision, `on: ci` and the
-    question both); red CI (stuck); the CI of a checked decision
+    known (task.py has no session scan, a session's state could not be read). `waits`, the first that holds: red CI
+    (stuck, or a part at work or a decision with a question and red CI); the CI of a checked decision
     nobody asks about; the person without a question (a decision); the parts it needs that are not ground yet; a build
     or merge slot (`holds`: it holds it and waits for nothing, else it stands in the line); the CI of its open pull
-    request while that runs, or `ci: None` where that CI was not read (`unread`); else nothing (`on`: None).
+    request while that runs, or `ci: None` where that CI was not read (`unread`); else nothing (`on`: None). An open
+    question for the person is added in any state (`question`): beside that wait, or as `on: you` where there is none.
     `ci`: {"owner/repo#n": word} of open pull requests (lib/pull_ci.py words); `asks`: {part id: question text}, the
     first by ask_order; `unasked`: the decisions known to have no question, by default those not in `asks`;
     `slots`: {part id: {slot: "build owner/repo", holds}} (slot_lines); `unread`: pull requests whose CI nobody read"""
@@ -179,11 +179,11 @@ def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = No
             continue
         said = ci.get(p.get("pr") or "")
         word = word_of(p, said, p["id"] in asks, p["id"] in unasked)
-        red = said == "failing" and p["state"] in (*WORKING, "decision")
-        if p["id"] in asks:          # an open question is named in the line whatever the state, beside a red CI too
-            waits = {"on": "ci", "ci": "failing", "question": asks[p["id"]]} if red else {"on": "you", "question": asks[p["id"]]}
-        elif word == "stuck":
+        q = asks.get(p["id"])
+        if word == "stuck" or (q and said == "failing" and p["state"] in (*WORKING, "decision")):
             waits = {"on": "ci", "ci": "failing"}
+        elif p["state"] == "decision" and q:
+            waits = {"on": None}
         elif word == "ci_wait":
             waits = {"on": "ci", "ci": "running"}
         elif p["state"] == "decision":
@@ -198,6 +198,8 @@ def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = No
             waits = {"on": "ci", "ci": None}
         else:
             waits = {"on": None}
+        if q:                        # an open question is added to what it waits for, in any state, and never replaces it
+            waits = {"on": "you", "question": q} if waits["on"] in (None, "you") else {**waits, "question": q}
         out.append({"id": p["id"], "what": p["what"], "state": p["state"], "pr": p.get("pr"), "branch": p.get("branch"), "word": word,
                     "who": None if who is None or (p["id"] in who and who[p["id"]] is None) else list(who.get(p["id"]) or []), "waits": waits})
     return {"done": sum(p["state"] == "done" for p in parts), "total": sum(p["state"] != "dropped" for p in parts), "open": out}
@@ -227,10 +229,11 @@ def line_words(line: dict) -> str:
     w = line["waits"]
     waits = ("waits for you" + (f": {w['question']}" if w.get("question") else "") if w["on"] == "you"
              else ("checked, CI running" if line["word"] == "ci_wait" else "CI running" if w["ci"] == "running"
-                   else "waits for its red CI to be fixed" + (f", and you: {w['question']}" if w.get("question") else "")
-                   if w["ci"] == "failing" else "CI not read (--live)") if w["on"] == "ci"
+                   else "waits for its red CI to be fixed" if w["ci"] == "failing" else "CI not read (--live)") if w["on"] == "ci"
              else "waits for " + ", ".join(f"{x['id']} ({x['what']})" for x in w["parts"]) if w["on"] == "parts"
              else (f"holds the slot: {w['slot']}" if w.get("holds") else f"waits for a slot: {w['slot']}") if w["on"] == "slot" else None)
+    if w.get("question") and w["on"] != "you":
+        waits = f"{waits}, and you: {w['question']}"
     who = None if line["who"] is None else ", ".join(x["name"] for x in line["who"]) or "nobody"
     tail = " · ".join(x for x in (line.get("pr") or line.get("branch"), who and f"who: {who}", waits) if x)
     word = {"ci_wait": "checked", "stuck": "red CI"}.get(line["word"], line["word"])

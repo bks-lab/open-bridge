@@ -546,6 +546,30 @@ def test_every_part_with_an_open_question_names_it_in_its_line_whatever_its_stat
     lines = {x["id"]: x for x in P.open_lines(parts, {"acme/app#1": "failing", "acme/app#2": "failing"}, asks)["open"]}
     assert lines["b"]["word"] == "stuck" and lines["b"]["waits"] == {"on": "ci", "ci": "failing", "question": "Which library?"}
     assert lines["d"]["word"] == "decision" and lines["d"]["waits"] == {"on": "ci", "ci": "failing", "question": "Ship anyway?"}
-    assert lines["o"]["waits"] == {"on": "you", "question": "Start now?"} and lines["c"]["waits"] == {"on": "you", "question": "Is this enough?"}
+    assert lines["o"]["waits"] == {"on": "parts", "parts": [{"id": "b", "what": "x"}], "question": "Start now?"}
+    assert lines["c"]["waits"] == {"on": "you", "question": "Is this enough?"}
     assert "waits for its red CI to be fixed, and you: Which library?" in P.line_words(lines["b"])
-    assert "waits for you: Start now?" in P.line_words(lines["o"])
+    assert "waits for b (x), and you: Start now?" in P.line_words(lines["o"]) and "waits for you: Is this enough?" in P.line_words(lines["c"])
+
+
+def test_a_question_is_added_to_what_a_part_waits_for_and_never_replaces_it():
+    parts = [{"id": "a", "what": "x", "state": "building"}, {"id": "b", "what": "y", "state": "open", "needs": ["a"]},
+             {"id": "c", "what": "z", "state": "open", "repo": "acme/app"}, {"id": "d", "what": "w", "state": "building", "pr": "acme/app#1"}]
+    asks = {"b": "Start now?", "c": "Which slot?", "d": "Ship anyway?"}
+    lines = {x["id"]: x for x in P.open_lines(parts, {"acme/app#1": "failing"}, asks, slots={"c": {"slot": "build acme/app", "holds": False}})["open"]}
+    assert lines["b"]["waits"] == {"on": "parts", "parts": [{"id": "a", "what": "x"}], "question": "Start now?"}
+    assert lines["c"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False, "question": "Which slot?"}
+    assert lines["d"]["waits"] == {"on": "ci", "ci": "failing", "question": "Ship anyway?"}
+    assert "waits for a (x), and you: Start now?" in P.line_words(lines["b"])
+    assert "waits for a slot: build acme/app, and you: Which slot?" in P.line_words(lines["c"])
+    assert "waits for its red CI to be fixed, and you: Ship anyway?" in P.line_words(lines["d"])
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_parts_reads_the_inbox_for_parts_that_are_not_decisions(repo, live):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "building")
+    asked = [{"id": "20261201-0900-lib-aaaa", "state": "open", "kind": "question", "task": "alpha", "key": "delegate:alpha:a:lib", "summary": "Which library?"}]
+    out = task.parts_state(repo, "alpha", live=live, run=Asked("PENDING"), inbox=lambda: asked)
+    assert out["lines"]["open"][0]["waits"] == {"on": "you", "question": "Which library?"}
+    assert "waits for you: Which library?" in P.render(out["parts"], out["live"], out["ci"], out["lines"])

@@ -134,6 +134,7 @@ from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 from lib.parts import STATES as PART_STATES
 from lib.parts import block as parts_block
+from lib.parts import OPEN_LIST as OPEN_PART_STATES
 from lib.parts import ask_order, live_notes, open_lines, overview, question_part, shaky, slot_lines, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
@@ -905,7 +906,7 @@ def parts_state(root: Path, slug: str, *, live: bool = False, run=None, inbox=No
             notes = live_notes(parts, states, heads)
         else:
             notes = [f"{p['id']}: CI unknown, GitHub did not answer about {p['pr']} within {CI_ASK_S} s" for p in waits if states.get(p["pr"], {}).get("state") == "unknown"]
-    items = (inbox or (lambda: _open_asks(root)))() if any(p["state"] == "decision" for p in parts) else []
+    items = (inbox or (lambda: _open_asks(root)))() if any(p["state"] in OPEN_PART_STATES for p in parts) else []
     asks = {}
     for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("task") == slug and i.get("kind") in ("decision", "question")
                      and i.get("state") == "open"), key=ask_order):
