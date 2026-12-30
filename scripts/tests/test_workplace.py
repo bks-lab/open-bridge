@@ -2157,6 +2157,8 @@ def _file_driver(root: Path, tmp_path: Path, state: dict, cfg_extra: str = "") -
             print(json.dumps({{v: state.get(v, {{}} if v == "sessions" else [])}}))
         elif v == "launch":
             print(json.dumps({{"report": [f"{{req['target']}}: tab {{t['label']}} in {{t['workspace']}}" for t in req["tabs"]]}}))
+        elif v == "close" and req["tab"] in state.get("fail_close", []):
+            print(json.dumps({{"report": ["ERROR " + req["tab"] + " did not close"]}}))
         elif v == "close":
             state["tabs"] = [t for t in state.get("tabs", []) if t.get("ref") != req["tab"]]
             json.dump(state, open({str(state_file)!r}, "w"))
@@ -2251,7 +2253,50 @@ def test_a_delegate_launch_with_released_words_has_no_warning(repo, tmp_path, ca
     assert "warning" not in capsys.readouterr().err      # only a coordinator needs them
 
 
-# ---------------------------------------------------------------- tidy: finished tabs, then empty workspaces
+# ---------------------------------------------------------------- placement: refs, duplicates, exact titles
+
+def test_tabs_without_a_ws_ref_and_the_listed_workspace_are_one_workspace_and_full_counts(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    tabs = [{**SHOP_TAB, "ws_ref": None}, {**SHOP_TAB, "name": "Notes", "ref": "surface:2", "ws_ref": None}]
+    _file_driver(repo, tmp_path, {"caps": ["tabs", "sessions", "launch", "workspaces"], "tabs": tabs,
+                                  "workspaces": [{"ref": "workspace:1", "title": "Shop"}]})
+    spaces = wp.open_spaces(repo, wp.status_rows(repo, {}, wp.current_driver(repo, wp.load_cfg(repo))),
+                            [{"ref": "workspace:1", "title": "Shop"}])
+    assert [(s["title"], s["ws_ref"], len(s["tabs"])) for s in spaces] == [("Shop", "workspace:1", 2)]
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto"]) == 0
+    assert "but is full (2 of 2 tabs)" in capsys.readouterr().out
+
+
+def test_the_fit_goes_to_the_driver_by_its_ws_ref(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    other = {"name": "Notes", "workspace": "Shop", "ref": "surface:5", "ws_ref": "workspace:9", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [SHOP_TAB, other]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 0
+    (call,) = _requests(log, "launch")
+    assert call["target"] == "area" and call["tabs"][0]["ws_ref"] == "workspace:1"
+
+
+def test_two_open_workspaces_with_one_title_and_no_refs_open_nothing(repo, tmp_path, capsys):
+    _topic_repo(repo)
+    a = {**SHOP_TAB, "ws_ref": None}
+    b = {"name": "Notes", "workspace": "Shop ", "ref": "surface:5", "state": "waiting"}
+    _, log = _file_driver(repo, tmp_path, {"tabs": [a, b]})
+    assert wp.main(["--root", str(repo), "launch", "--items", "shop-checkout", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    assert "two open workspaces are named Shop" in capsys.readouterr().out
+    assert _requests(log, "launch") == []
+
+
+def test_a_title_fits_only_by_case_and_surrounding_space():
+    tab = {"slug": "a", "repos": []}
+    spaces = [_space("acme.shop", "ws:1", tab)]
+    assert wp.topic_fit({"slug": "x", "area": "acme_shop"}, spaces, {})[0] is None
+    assert wp.topic_fit({"slug": "x", "area": " ACME.shop "}, spaces, {})[0]["ws_ref"] == "ws:1"
+
+
+# ---------------------------------------------------------------- tidy: closes only what is positively known
 
 def _git(cwd: Path, *args: str) -> str:
     import subprocess
@@ -2260,140 +2305,314 @@ def _git(cwd: Path, *args: str) -> str:
                                "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(cwd), "PATH": "/usr/bin:/bin"}).stdout
 
 
+def _commit(cwd: Path, name: str) -> None:
+    (cwd / name).write_text(name + "\n")
+    _git(cwd, "add", name)
+    _git(cwd, "commit", "-q", "-m", name)
+
+
 def _worktrees(tmp_path: Path) -> dict:
-    """A repository with a main branch and three worktrees: merged and clean, dirty, not merged"""
-    main = tmp_path / "code"
+    """A repository `code` pushed to a bare origin (origin/HEAD is main) and worktrees: merged and clean, dirty,
+    not merged, detached with a commit on no branch; plus one without origin"""
+    origin, main = tmp_path / "origin.git", tmp_path / "code"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
     main.mkdir()
     _git(main, "init", "-q", "-b", "main")
-    (main / "a.txt").write_text("a\n")
-    _git(main, "add", "a.txt")
-    _git(main, "commit", "-q", "-m", "a")
-    out = {}
+    _commit(main, "a.txt")
+    _git(main, "remote", "add", "origin", str(origin))
+    _git(main, "push", "-q", "-u", "origin", "main")
+    _git(main, "remote", "set-head", "origin", "main")
+    out = {"main": main}
     for name in ("merged", "dirty", "open"):
         _git(main, "worktree", "add", "-q", "-b", f"feat/{name}", str(tmp_path / name))
         out[name] = tmp_path / name
-    (out["open"] / "b.txt").write_text("b\n")
-    _git(out["open"], "add", "b.txt")
-    _git(out["open"], "commit", "-q", "-m", "b")
+    _commit(out["open"], "b.txt")
     (out["dirty"] / "a.txt").write_text("changed\n")
+    _git(main, "worktree", "add", "-q", "--detach", str(tmp_path / "detached"))
+    out["detached"] = tmp_path / "detached"
+    _commit(out["detached"], "c.txt")
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    _git(lone, "init", "-q", "-b", "main")
+    _commit(lone, "a.txt")
+    out["lone"] = lone
     return out
 
 
-def _done_task(root: Path, slug: str) -> None:
+def _done_task(root: Path, slug: str, extra: str = "") -> None:
     d = root / "work" / "done" / "2026-10" / slug
     d.mkdir(parents=True)
-    (d / "STATUS.md").write_text(f"---\nslug: {slug}\nstatus: done\n---\n\n# {slug}\n", encoding="utf-8")
+    (d / "STATUS.md").write_text(f"---\nslug: {slug}\nstatus: done\n{extra}---\n\n# {slug}\n", encoding="utf-8")
 
 
-def _tidy_state(repo: Path, tmp_path: Path) -> dict:
-    trees = _worktrees(tmp_path)
-    for slug in ("shop-cart-done", "shop-dirty-done", "shop-open-done", "shop-busy-done", "shop-agents-done"):
+SID = "11111111-2222-3333-4444-555555555555"
+OLD = "2020-01-01T00:00:00+00:00"
+CAPS_ALL = ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces", "close_workspace"]
+
+
+def _agent(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
+    return {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref, "state": "waiting", "cwd": str(cwd),
+            "agents": 0, "running": "claude", "is_self": False, **kw}
+
+
+def _shell(name, ref, cwd, ws="Shop", ws_ref="workspace:1", **kw):
+    return {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref, "state": "shell", "cwd": str(cwd),
+            "running": "zsh", "last_active": OLD, "is_self": False, **kw}
+
+
+def _tidy(repo, tmp_path, tabs, sessions=None, done=(), caps=CAPS_ALL, **state):
+    for slug in done:
         _done_task(repo, slug)
-    old, new = "2020-01-01T00:00:00+00:00", dt.datetime.now(dt.timezone.utc).isoformat()
-    tab = lambda name, ref, ws, ws_ref, **kw: {"name": name, "ref": ref, "workspace": ws, "ws_ref": ws_ref,
-                                               "state": "waiting", **kw}
-    return {"caps": ["tabs", "sessions", "open", "launch", "send", "rename", "close", "workspaces", "close_workspace"],
-            "sessions": {"shop-cart-done": "11111111-2222-3333-4444-555555555555"},
-            "tabs": [
-                tab("shop-cart-done", "surface:1", "Shop", "workspace:1", cwd=str(trees["merged"])),
-                tab("old shell", "surface:2", "Shop", "workspace:1", state="shell", last_active=old,
-                    cwd=str(tmp_path)),
-                tab("payments-incident", "surface:3", "Bigcorp", "workspace:2"),
-                tab("shop-dirty-done", "surface:4", "Bigcorp", "workspace:2", cwd=str(trees["dirty"])),
-                tab("shop-open-done", "surface:5", "Bigcorp", "workspace:2", cwd=str(trees["open"])),
-                tab("shop-busy-done", "surface:6", "Bigcorp", "workspace:2", state="working"),
-                tab("shop-agents-done", "surface:7", "Bigcorp", "workspace:2", agents=2),
-                tab("fresh shell", "surface:8", "Bigcorp", "workspace:2", state="shell", last_active=new,
-                    cwd=str(tmp_path)),
-                tab("unknown shell", "surface:9", "Bigcorp", "workspace:2", state="shell", cwd=str(tmp_path)),
-                tab("me", "surface:10", "Bigcorp", "workspace:2", is_self=True),
-            ]}
+    _file_driver(repo, tmp_path, {"caps": caps, "tabs": tabs, "sessions": sessions or {}, **state})
 
 
-def test_tidy_lists_finished_tabs_with_their_reason_and_keeps_the_rest(repo, tmp_path, capsys):
-    _file_driver(repo, tmp_path, _tidy_state(repo, tmp_path))
-    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
+def _plan(repo, capsys, *extra) -> dict:
+    assert wp.main(["--root", str(repo), "tidy", "--json", *extra]) == 0
     data = json.loads(capsys.readouterr().out)
-    close = {t["ref"]: t["why"] for t in data["close"]}
-    kept = {t["ref"]: t["why"] for t in data["kept"]}
-    assert set(close) == {"surface:1", "surface:2"}
-    assert "task shop-cart-done is done" in close["surface:1"]
-    assert "no task, idle" in close["surface:2"]
-    assert "payments-incident is doing" in kept["surface:3"]
-    assert "uncommitted changes" in kept["surface:4"]
-    assert "feat/open is not merged" in kept["surface:5"]
-    assert "working" in kept["surface:6"]
-    assert "2 agents" in kept["surface:7"]
-    assert "active" in kept["surface:8"]
-    assert "idle time unknown" in kept["surface:9"]
-    assert "calling tab" in kept["surface:10"]
-    assert data["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
-    assert re.fullmatch(r"[0-9a-f]{16}", data["basis"])
+    data["closing"] = {t["ref"]: t["why"] for t in data["close"]}
+    data["keeping"] = {t["ref"]: t["why"] for t in data["kept"]}
+    return data
+
+
+def test_tidy_closes_a_tab_only_when_every_fact_is_known(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    tabs = [_agent("done-a", "surface:1", trees["merged"]),
+            _shell("old shell", "surface:2", tmp_path),
+            _agent("done-b", "surface:3", trees["merged"]),                      # its cwd goes below: never the Bridge's
+            {k: v for k, v in _agent("done-c", "surface:4", trees["merged"]).items() if k != "agents"},
+            {k: v for k, v in _shell("quiet", "surface:5", tmp_path).items() if k != "running"},
+            _shell("editor", "surface:6", tmp_path, running="vim"),
+            _agent("done-d", "surface:7", trees["merged"], agents=2),
+            _agent("done-e", "surface:8", trees["merged"]),                       # no session id
+            _agent("payments-incident", "surface:9", trees["merged"], ws="Bigcorp", ws_ref="workspace:2"),
+            _agent("me", "surface:10", tmp_path, ws="Bigcorp", ws_ref="workspace:2", is_self=True)]
+    tabs[2] = {k: v for k, v in tabs[2].items() if k != "cwd"}
+    _tidy(repo, tmp_path, tabs, {n: SID for n in ("done-a", "done-b", "done-c", "done-d")},
+          done=("done-a", "done-b", "done-c", "done-d", "done-e"))
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1", "surface:2"}
+    assert d["closing"]["surface:1"] == "task done-a is done" and "no task, idle" in d["closing"]["surface:2"]
+    assert d["keeping"]["surface:3"] == "cwd unknown"
+    assert d["keeping"]["surface:4"] == "agents unknown"
+    assert d["keeping"]["surface:5"] == "running unknown"
+    assert d["keeping"]["surface:6"] == "its shell runs vim"
+    assert d["keeping"]["surface:7"] == "it runs 2 agents"
+    assert d["keeping"]["surface:8"] == "session id unknown"
+    assert d["keeping"]["surface:9"] == "task payments-incident is doing"
+    assert d["keeping"]["surface:10"] == "it is the calling tab"
+    assert d["empty_workspaces"] == []          # surface:3 to :8 stay in Shop
+
+
+def test_tidy_keeps_work_that_exists_nowhere_else(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    _commit(trees["main"], "unpushed.txt")
+    names = ("merged", "dirty", "open", "detached", "main", "lone")
+    tabs = [_agent(f"done-{n}", f"surface:{i}", trees[n]) for i, n in enumerate(names, 1)]
+    _tidy(repo, tmp_path, tabs, {f"done-{n}": SID for n in names}, done=[f"done-{n}" for n in names])
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:1"}
+    assert d["keeping"]["surface:2"].startswith("uncommitted changes in")
+    assert d["keeping"]["surface:3"] == "its branch feat/open is not merged into origin/main"
+    assert d["keeping"]["surface:4"] == "HEAD has commits on no remote branch"
+    assert d["keeping"]["surface:5"] == "HEAD has commits on no remote branch"
+    assert d["keeping"]["surface:6"] == "origin's default branch unknown"
+
+
+def test_tidy_looks_at_the_worktrees_of_a_delegated_tasks_parts(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    part = lambda branch, repo_name="code": (f"parts:\n  - {{id: p1, what: x, state: done, repo: {repo_name}, "
+                                             f"branch: {branch}}}\n")
+    _done_task(repo, "done-dirty-part", part("feat/dirty"))
+    _done_task(repo, "done-merged-part", part("feat/merged"))
+    _done_task(repo, "done-elsewhere", part("feat/x", "acme/other"))
+    tabs = [_agent("done-dirty-part", "surface:1", trees["main"]), _agent("done-merged-part", "surface:2", trees["main"]),
+            _agent("done-elsewhere", "surface:3", trees["main"])]
+    _tidy(repo, tmp_path, tabs, {t["name"]: SID for t in tabs})
+    d = _plan(repo, capsys)
+    assert set(d["closing"]) == {"surface:2"}
+    assert d["keeping"]["surface:1"].startswith("part p1: uncommitted changes in")
+    assert d["keeping"]["surface:3"] == "part p1 works in acme/other, its worktree is not visible here"
+
+
+@pytest.mark.parametrize("pr_answer, closed", [("MERGED", True), ("CLOSED", True), ("OPEN", False), (None, False)])
+def test_tidy_keeps_a_done_task_whose_pull_request_is_open_or_unreadable(repo, tmp_path, capsys, monkeypatch,
+                                                                         pr_answer, closed):
+    trees = _worktrees(tmp_path)
+    _done_task(repo, "done-pr", "sync:\n  github: {repo: acme/shop, pull_requests: [7]}\n")
+    _done_task(repo, "done-part-pr", "parts:\n  - {id: p1, what: x, state: done, pr: 'acme/shop#3'}\n")
+    asked = []
+    monkeypatch.setattr(wp, "pr_state", lambda repo_name, number: asked.append((repo_name, number)) or pr_answer)
+    tabs = [_agent("done-pr", "surface:1", trees["merged"]), _agent("done-part-pr", "surface:2", trees["merged"])]
+    _tidy(repo, tmp_path, tabs, {t["name"]: SID for t in tabs})
+    d = _plan(repo, capsys)
+    assert sorted(asked) == [("acme/shop", 3), ("acme/shop", 7)]
+    if closed:
+        assert set(d["closing"]) == {"surface:1", "surface:2"}
+    else:
+        want = "is open" if pr_answer == "OPEN" else "cannot be read"
+        assert "acme/shop#7" in d["keeping"]["surface:1"] and want in d["keeping"]["surface:1"]
+        assert "acme/shop#3" in d["keeping"]["surface:2"]
+
+
+def _tidy_two(repo, tmp_path, **state):
+    trees = _worktrees(tmp_path)
+    tabs = [_agent("done-a", "surface:1", trees["merged"]), _shell("old shell", "surface:2", tmp_path),
+            _agent("payments-incident", "surface:3", trees["merged"], ws="Bigcorp", ws_ref="workspace:2",
+                   is_self=True)]
+    _tidy(repo, tmp_path, tabs, {"done-a": SID}, done=("done-a",), **state)
+    return trees
+
+
+def test_tidy_lists_with_reasons_and_closes_exactly_that_with_the_dry_runs_mark(repo, tmp_path, capsys):
+    trees = _tidy_two(repo, tmp_path)
+    d = _plan(repo, capsys)
+    assert d["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
+    assert re.fullmatch(r"[0-9a-f]{16}", d["basis"])
     assert wp.main(["--root", str(repo), "tidy"]) == 0
     out = capsys.readouterr().out
-    assert "close: shop-cart-done (surface:1) in Shop: task shop-cart-done is done" in out
-    assert "kept: payments-incident (surface:3) in Bigcorp: task payments-incident is doing" in out
-    assert "empty afterwards: Shop (workspace:1)" in out
-    assert f"tidy --yes --basis {data['basis']}" in out
-
-
-def test_tidy_yes_closes_exactly_what_the_dry_run_listed_and_writes_how_to_bring_them_back(repo, tmp_path, capsys):
-    state_file, log = _file_driver(repo, tmp_path, _tidy_state(repo, tmp_path))
-    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
-    basis = json.loads(capsys.readouterr().out)["basis"]
-    assert wp.main(["--root", str(repo), "tidy", "--yes"]) == 2            # never without the dry run's mark
+    assert "close: done-a (surface:1) in Shop: task done-a is done" in out
+    assert "kept: payments-incident (surface:3) in Bigcorp: it is the calling tab" in out
+    assert "empty afterwards: Shop (workspace:1)" in out and f"tidy --yes --basis {d['basis']}" in out
+    log = tmp_path / "driver-requests.jsonl"
+    assert wp.main(["--root", str(repo), "tidy", "--yes"]) == 2
     assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", "0" * 16]) == 2
-    assert "changed since" in capsys.readouterr().err
-    assert _requests(log, "close") == []
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 0
+    assert "changed since" in capsys.readouterr().err and _requests(log, "close") == []
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
     assert [r["tab"] for r in _requests(log, "close")] == ["surface:1", "surface:2"]
-    # the driver still lists the workspace with no tab in it: it is closed too, nothing runs there
-    assert _requests(log, "close_workspace") == []
-    lines = [json.loads(x) for x in (repo / wp.CLOSED_FILE).read_text().splitlines()]
-    assert [(x["name"], x["workspace"]) for x in lines] == [("shop-cart-done", "Shop"), ("old shell", "Shop")]
-    assert lines[0]["session"] == "11111111-2222-3333-4444-555555555555"
-    assert "claude --resume 11111111-2222-3333-4444-555555555555" in lines[0]["resume"]
-    assert lines[1]["session"] is None and lines[1]["resume"] is None
+    records = wp.closed_records(repo)
+    assert [(r["name"], r["state"]) for r in records] == [("done-a", "closed"), ("old shell", "closed")]
+    assert records[0]["session"] == SID and records[0]["cwd"] == str(trees["merged"])
+    assert records[0]["resume"] == f"cd -- {trees['merged']} && export BRIDGE_TAB_SLUG=done-a && claude --resume {SID}"
+    assert records[1]["resume"] is None
     capsys.readouterr()
     assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
     out = capsys.readouterr().out
-    assert "shop-cart-done" in out and "claude --resume 11111111" in out and "old shell" in out
+    assert "closed" in out and f"claude --resume {SID}" in out and "old shell" in out
 
 
-def test_tidy_yes_closes_a_workspace_it_emptied_when_the_driver_still_lists_it(repo, tmp_path, capsys):
-    state = _tidy_state(repo, tmp_path)
-    state["workspaces"] = [{"ref": "workspace:1", "title": "Shop"}, {"ref": "workspace:2", "title": "Bigcorp"}]
-    _, log = _file_driver(repo, tmp_path, state)
-    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
-    basis = json.loads(capsys.readouterr().out)["basis"]
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 0
-    # the fake terminal drops a closed tab; the workspace stays listed with nothing in it, so it goes too
-    assert [r["workspace"] for r in _requests(log, "close_workspace")] == ["workspace:1"]
+def test_the_resume_line_goes_to_the_folder_the_session_ran_in(repo, tmp_path, capsys, monkeypatch):
+    trees = _tidy_two(repo, tmp_path)
+    claude = tmp_path / "claude-home"
+    (claude / "projects" / "p").mkdir(parents=True)
+    (claude / "projects" / "p" / f"{SID}.jsonl").write_text(
+        json.dumps({"type": "user", "cwd": str(trees["main"])}) + "\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    d = _plan(repo, capsys)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
+    assert wp.closed_records(repo)[0]["resume"].startswith(f"cd -- {trees['main']} && ")
 
 
-def test_tidy_yes_refuses_when_the_finished_tabs_changed_since_the_dry_run(repo, tmp_path, capsys):
-    state = _tidy_state(repo, tmp_path)
-    state_file, log = _file_driver(repo, tmp_path, state)
-    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
-    basis = json.loads(capsys.readouterr().out)["basis"]
+def test_tidy_refuses_when_the_finished_tabs_changed_since_the_dry_run(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path)
+    d = _plan(repo, capsys)
+    state_file = tmp_path / "driver-state.json"
+    state = json.loads(state_file.read_text())
     state["tabs"] = [t for t in state["tabs"] if t["ref"] != "surface:2"]
     state_file.write_text(json.dumps(state))
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 2
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
     assert "changed since" in capsys.readouterr().err
-    assert _requests(log, "close") == [] and not (repo / wp.CLOSED_FILE).exists()
+    assert _requests(tmp_path / "driver-requests.jsonl", "close") == [] and not wp.closed_records(repo)
+
+
+def test_tidy_closes_a_workspace_it_emptied_when_the_driver_still_lists_it(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path, workspaces=[{"ref": "workspace:1", "title": "Shop"},
+                                          {"ref": "workspace:2", "title": "Bigcorp"}])
+    d = _plan(repo, capsys)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
+    assert [r["workspace"] for r in _requests(tmp_path / "driver-requests.jsonl", "close_workspace")] == ["workspace:1"]
 
 
 def test_a_driver_that_cannot_close_closes_nothing(repo, tmp_path, capsys):
-    state = _tidy_state(repo, tmp_path)
-    state["caps"] = ["tabs", "sessions", "open", "launch", "send", "rename"]
-    _, log = _file_driver(repo, tmp_path, state)
-    assert wp.main(["--root", str(repo), "tidy", "--json"]) == 0
-    basis = json.loads(capsys.readouterr().out)["basis"]
+    _tidy_two(repo, tmp_path, caps=["tabs", "sessions", "open", "launch", "send", "rename"])
+    d = _plan(repo, capsys)
     assert wp.main(["--root", str(repo), "tidy"]) == 0
     assert "this driver cannot close; close by hand" in capsys.readouterr().out
-    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", basis]) == 2
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
     assert "this driver cannot close; close by hand" in capsys.readouterr().out
-    assert _requests(log, "close") == [] and not (repo / wp.CLOSED_FILE).exists()
+    assert _requests(tmp_path / "driver-requests.jsonl", "close") == [] and not wp.closed_records(repo)
+
+
+def test_a_driver_failing_halfway_is_recorded_and_stops_the_rest(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path, fail_close=["surface:1"])
+    d = _plan(repo, capsys)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
+    assert [r["tab"] for r in _requests(tmp_path / "driver-requests.jsonl", "close")] == ["surface:1"]
+    (record,) = wp.closed_records(repo)
+    assert record["state"] == "failed" and "did not close" in record["report"]
+    capsys.readouterr()
+    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
+    assert "failed" in capsys.readouterr().out
+
+
+def test_the_closed_file_never_follows_a_symlink(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path)
+    d = _plan(repo, capsys)
+    elsewhere = tmp_path / "elsewhere.txt"
+    elsewhere.write_text("keep me\n")
+    (repo / ".bridge").mkdir()
+    (repo / wp.CLOSED_FILE).symlink_to(elsewhere)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+    assert elsewhere.read_text() == "keep me\n" and _requests(tmp_path / "driver-requests.jsonl", "close") == []
+    (repo / wp.CLOSED_FILE).unlink()
+    (repo / ".bridge").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo / ".bridge").symlink_to(outside)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
+    assert list(outside.iterdir()) == [] and _requests(tmp_path / "driver-requests.jsonl", "close") == []
+
+
+def test_an_unwritable_closed_file_is_one_line_and_closes_nothing(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path)
+    d = _plan(repo, capsys)
+    (repo / ".bridge").mkdir(mode=0o500)
+    try:
+        assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 1
+    finally:
+        (repo / ".bridge").chmod(0o700)
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "Traceback" not in err
+    assert _requests(tmp_path / "driver-requests.jsonl", "close") == []
+
+
+def test_a_tab_name_never_becomes_shell_text_or_a_fake_line(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    evil = "$(touch PWNED)`touch PWNED2`\nkept: fake (surface:99) in X: forged"
+    tabs = [_agent(evil, "surface:1", trees["merged"], last_active=OLD),
+            _agent("payments-incident", "surface:2", trees["merged"], ws="Bigcorp", ws_ref="workspace:2", is_self=True)]
+    _tidy(repo, tmp_path, tabs, {evil: SID})
+    (repo / "bridge-config.yaml").write_text((repo / "bridge-config.yaml").read_text()
+                                            + "  agent: {resume: 'echo {session} {slug}'}\n")
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert not [line for line in out.splitlines() if line.startswith("kept: fake")]
+    d = _plan(repo, capsys)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 0
+    (record,) = wp.closed_records(repo)
+    assert record["name"] == evil                       # a JSON field, as it is
+    import subprocess
+    subprocess.run(["sh", "-c", record["resume"]], cwd=tmp_path, check=True, capture_output=True)
+    assert not list(tmp_path.rglob("PWNED*")) and not list(trees["merged"].rglob("PWNED*"))
+    capsys.readouterr()
+    assert wp.main(["--root", str(repo), "tidy", "--closed"]) == 0
+    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("kept: fake")]
+
+
+def test_tidy_yes_refuses_when_it_cannot_tell_the_calling_tab(repo, tmp_path, capsys):
+    trees = _worktrees(tmp_path)
+    tab = {k: v for k, v in _agent("done-a", "surface:1", trees["merged"]).items() if k != "is_self"}
+    _tidy(repo, tmp_path, [tab], {"done-a": SID}, done=("done-a",))
+    d = _plan(repo, capsys)
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"]]) == 2
+    assert "calling tab" in capsys.readouterr().err
+    d = _plan(repo, capsys, "--here", "surface:7")
+    assert wp.main(["--root", str(repo), "tidy", "--yes", "--basis", d["basis"], "--here", "surface:7"]) == 0
+
+
+def test_tidy_without_a_terminal_driver_says_so(repo, capsys):
+    assert wp.main(["--root", str(repo), "tidy"]) == 2
+    assert "no terminal driver" in capsys.readouterr().err
 
 
 def test_tidy_with_a_failed_driver_closes_nothing_and_says_so(repo, capsys):
