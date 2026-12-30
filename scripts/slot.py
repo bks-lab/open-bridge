@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""One build slot and one merge order per repository, shared by every agent session on a machine.
+
+Several agent sessions on one machine, from any project and any Bridge, build and
+merge into the same repositories. Left alone they all build at once (the load
+climbs far past the core count and every build gets many times slower), wait
+without limit for a foreign test run, and merge one after the other so fast that
+each merge cancels the CI run of the one before. A slot is the one place they
+agree on: who builds now, who merges next.
+
+    python3 scripts/slot.py take <key> --kind build|merge --by <who> [--wait <minutes>] [--pid <pid>] [--hold <minutes>]
+    python3 scripts/slot.py free <key> --kind build|merge --by <who> [--settle <minutes>]
+    python3 scripts/slot.py status [<key>] [--json]
+
+``<key>`` is ``owner/repo`` or ``machine:<name>``. Exit codes: 0 granted (or
+freed), 3 not granted within ``--wait`` (default 0: answer at once), 2 wrong
+usage, 1 anything else.
+
+ORDER. Callers are served first come, first served. A caller that waits stands
+in the line (``status`` shows it) and leaves it when it is granted, gives up at
+``--wait``, or ends. A caller that does not wait never enters the line and never
+jumps it: a free slot with somebody waiting goes to the first in line.
+
+NOBODY BLOCKS ALONE. A holder whose process (``--pid``, default the parent of
+the caller, which is the agent behind the shell) is gone, or who holds longer
+than the maximum (build 60 minutes, merge 30, ``--hold`` per take), is passed
+over by the next caller, with one line on stderr saying so. A waiter whose own
+process is gone, or that has not been seen for a while, is dropped from the line.
+
+SETTLE. ``free --settle <minutes>`` keeps the slot closed for that long, so the
+target branch's CI gets a full run before the next merge lands.
+
+STATE lives outside every repository and every Bridge: one JSON file per slot in
+``$BRIDGE_SLOTS_DIR``, else ``$XDG_STATE_HOME/open-bridge/slots/``, else
+``~/.local/state/open-bridge/slots/``. Every change happens under an exclusive
+lock on the slot's ``.lock`` file and is written atomically (temp file, then
+rename). Windows: the lock uses ``msvcrt``; whether a pid is alive cannot be
+asked without risk there, so a holder is passed over only by the maximum hold.
+
+The contract lives in ``scripts/tests/test_slot.py``. Model: docs/slots.md.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import json
+import os
+import re
+import secrets
+import signal
+import sys
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+try:
+    import fcntl
+except ImportError:          # Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:          # macOS, Linux
+    msvcrt = None
+
+KINDS = ("build", "merge")
+#: minutes a holder may keep a slot before the next caller passes it over
+DEFAULT_HOLD = {"build": 60, "merge": 30}
+#: seconds between two looks of a waiting caller; BRIDGE_SLOTS_POLL overrides it (tests)
+DEFAULT_POLL = 1.0
+#: a waiter not seen for this many seconds has left the line, whatever its pid says
+WAITER_STALE_S = 120
+
+EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_NOT_GRANTED = 0, 1, 2, 3
+
+_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
+KEY_RE = re.compile(rf"^(?:{_NAME}/{_NAME}|machine:{_NAME})$")
+
+
+class UsageError(Exception):
+    """Wrong usage: exit 2."""
+
+
+# ---------------------------------------------------------------- where state lives
+
+def state_dir() -> Path:
+    override = os.environ.get("BRIDGE_SLOTS_DIR")
+    if override:
+        return Path(override)
+    xdg = os.environ.get("XDG_STATE_HOME")
+    base = Path(xdg) if xdg else Path(os.path.expanduser("~")) / ".local" / "state"
+    return base / "open-bridge" / "slots"
+
+
+def check_key(key: str) -> str:
+    if not KEY_RE.match(key) or ".." in key:
+        raise UsageError(f"key {key!r} is neither owner/repo nor machine:<name>")
+    return key
+
+
+def _stem(key: str, kind: str) -> str:
+    return f"{kind}.{quote(key, safe='')}"
+
+
+# ---------------------------------------------------------------- time and processes
+
+def now() -> dt.datetime:
+    return dt.datetime.now().astimezone()
+
+
+def iso(t: dt.datetime) -> str:
+    return t.isoformat(timespec="seconds")
+
+
+def parse(text: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(text)
+
+
+def pid_alive(pid: int) -> bool:
+    """True when the process runs. Unknown counts as alive: only the maximum hold frees it then."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":       # os.kill on Windows terminates the process; never ask that way
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:   # runs, under another user
+        return True
+    except OSError:
+        return True
+    return True
+
+
+def _minutes(seconds: float) -> str:
+    m = seconds / 60
+    return f"{m:.0f} min" if m >= 1 else f"{seconds:.0f} s"
+
+
+# ---------------------------------------------------------------- one slot on disk
+
+class Slot:
+    """One slot file and its lock. Use as a context manager: the lock is held inside."""
+
+    def __init__(self, key: str, kind: str, root: Path | None = None):
+        self.key, self.kind = key, kind
+        self.root = root or state_dir()
+        stem = _stem(key, kind)
+        self.path = self.root / f"{stem}.json"
+        self.lock_path = self.root / f"{stem}.lock"
+        self._fd: int | None = None
+        self.state: dict = {}
+
+    def __enter__(self) -> "Slot":
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+        if fcntl is not None:
+            fcntl.flock(self._fd, fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            while True:
+                try:
+                    msvcrt.locking(self._fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        self.state = self._read()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self._fd is None:
+            return
+        try:
+            if fcntl is not None:
+                fcntl.flock(self._fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:
+                with contextlib.suppress(OSError):
+                    os.lseek(self._fd, 0, os.SEEK_SET)
+                    msvcrt.locking(self._fd, msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(self._fd)
+            self._fd = None
+
+    def _read(self) -> dict:
+        empty = {"key": self.key, "kind": self.kind, "holder": None, "waiting": [], "settle_until": None}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return empty
+        except (OSError, ValueError):
+            print(f"slot: {self.path} was unreadable, starting it empty", file=sys.stderr)
+            return empty
+        for k, v in empty.items():
+            data.setdefault(k, v)
+        return data
+
+    def write(self) -> None:
+        st = self.state
+        if st["holder"] is None and not st["waiting"] and st["settle_until"] is None:
+            with contextlib.suppress(FileNotFoundError):
+                self.path.unlink()
+            return
+        tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(st, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    # ---- the rules, applied under the lock
+
+    def prune(self, at: dt.datetime) -> list[str]:
+        """Pass over a dead or expired holder, drop gone waiters and a settle that is over."""
+        notes = []
+        st = self.state
+        h = st["holder"]
+        if h is not None:
+            held = at.timestamp() - float(h.get("t", parse(h["since"]).timestamp()))
+            limit = float(h.get("hold_min", DEFAULT_HOLD[self.kind]))
+            why = None
+            if not pid_alive(h.get("pid")):
+                why = f"pid {h.get('pid')} is gone"
+            elif held > limit * 60:
+                why = f"held {_minutes(held)}, over the maximum of {limit:g} min"
+            if why:
+                notes.append(f"slot: passed over {h['by']} on {self.key} ({self.kind}): {why} "
+                             f"(held since {h['since']})")
+                st["holder"] = None
+        keep = []
+        for w in st["waiting"]:
+            seen = parse(w.get("seen", w["since"]))
+            if pid_alive(w.get("pid")) and (at - seen).total_seconds() <= WAITER_STALE_S:
+                keep.append(w)
+        st["waiting"] = keep
+        if st["settle_until"] and at >= parse(st["settle_until"]):
+            st["settle_until"] = None
+        return notes
+
+    def place_of(self, token: str | None) -> int:
+        for i, w in enumerate(self.state["waiting"], 1):
+            if w.get("token") == token:
+                return i
+        return len(self.state["waiting"]) + 1
+
+    def view(self) -> dict:
+        """The settled public shape; internal fields stay inside."""
+        st = self.state
+        h = st["holder"]
+        return {
+            "key": self.key,
+            "kind": self.kind,
+            "holder": None if h is None else {"by": h["by"], "pid": h["pid"], "since": h["since"]},
+            "waiting": [{"by": w["by"], "since": w["since"]} for w in st["waiting"]],
+            "settle_until": st["settle_until"],
+        }
+
+
+def _note(lines: list[str]) -> None:
+    for line in lines:
+        print(line, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- commands
+
+def _poll() -> float:
+    try:
+        return max(0.01, float(os.environ.get("BRIDGE_SLOTS_POLL", DEFAULT_POLL)))
+    except ValueError:
+        return DEFAULT_POLL
+
+
+def _why_not(slot: Slot, at: dt.datetime, place: int) -> str:
+    st = slot.state
+    h = st["holder"]
+    if h is not None:
+        held = (at - parse(h["since"])).total_seconds()
+        reason = f"held by {h['by']} (pid {h['pid']}) since {h['since']} ({_minutes(held)})"
+    elif st["settle_until"]:
+        reason = f"settling after a merge until {st['settle_until']}"
+    else:
+        reason = f"{st['waiting'][0]['by']} is first in line"
+    return f"{reason}; you are place {place} in line"
+
+
+def take(key: str, kind: str, by: str, wait_min: float, pid: int, hold_min: float) -> int:
+    deadline = time.monotonic() + wait_min * 60
+    token = f"{os.getpid()}-{secrets.token_hex(4)}"
+    joined = False
+
+    def leave() -> None:
+        if not joined:
+            return
+        with Slot(key, kind) as s:
+            s.state["waiting"] = [w for w in s.state["waiting"] if w.get("token") != token]
+            s.write()
+
+    try:
+        while True:
+            with Slot(key, kind) as s:
+                at = now()
+                _note(s.prune(at))
+                st = s.state
+                h = st["holder"]
+                if h is not None and h["by"] == by and h["pid"] == pid:
+                    st["waiting"] = [w for w in st["waiting"] if w.get("token") != token]
+                    s.write()
+                    joined = False
+                    print(f"slot: {key} ({kind}) already held by {by} since {h['since']}")
+                    return EXIT_OK
+                first = not st["waiting"] or st["waiting"][0].get("token") == token
+                if h is None and st["settle_until"] is None and first:
+                    st["waiting"] = [w for w in st["waiting"] if w.get("token") != token]
+                    st["holder"] = {"by": by, "pid": pid, "since": iso(at), "hold_min": hold_min,
+                                   "t": at.timestamp()}
+                    s.write()
+                    joined = False
+                    print(f"slot: {key} ({kind}) granted to {by} (pid {pid}), hold up to {hold_min:g} min")
+                    return EXIT_OK
+                place = s.place_of(token if joined else None)
+                if time.monotonic() >= deadline:
+                    line = _why_not(s, at, place)
+                    if joined:
+                        st["waiting"] = [w for w in st["waiting"] if w.get("token") != token]
+                        joined = False
+                    s.write()
+                    print(f"slot: {key} ({kind}) not granted within {wait_min:g} min: {line}")
+                    return EXIT_NOT_GRANTED
+                mine = next((w for w in st["waiting"] if w.get("token") == token), None)
+                if mine is None:
+                    st["waiting"].append({"by": by, "since": iso(at), "pid": os.getpid(),
+                                          "token": token, "seen": iso(at)})
+                    joined = True
+                else:
+                    mine["seen"] = iso(at)
+                s.write()
+            time.sleep(min(_poll(), max(0.0, deadline - time.monotonic())) or 0.01)
+    finally:
+        leave()
+
+
+def free(key: str, kind: str, by: str, settle_min: float | None) -> int:
+    with Slot(key, kind) as s:
+        at = now()
+        _note(s.prune(at))
+        st = s.state
+        h = st["holder"]
+        if h is not None and h["by"] != by:
+            print(f"slot: {key} ({kind}) is held by {h['by']} since {h['since']}, not by {by}; nothing freed")
+            return EXIT_ERROR
+        st["holder"] = None
+        if settle_min:
+            # rounded up to the second shown, so the pause is never shorter than asked
+            end = at + dt.timedelta(minutes=settle_min)
+            if end.microsecond:
+                end = end.replace(microsecond=0) + dt.timedelta(seconds=1)
+            st["settle_until"] = iso(end)
+        s.write()
+        what = "freed" if h is not None else "was not held"
+        tail = f", settling until {st['settle_until']}" if settle_min else ""
+        print(f"slot: {key} ({kind}) {what} by {by}{tail}")
+    return EXIT_OK
+
+
+def _all_slots(key: str | None) -> list[tuple[str, str]]:
+    found = []
+    root = state_dir()
+    if key is not None:
+        return [(key, k) for k in KINDS if (root / f"{_stem(key, k)}.json").exists()]
+    if not root.is_dir():
+        return []
+    for p in sorted(root.glob("*.json")):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            k, kind = data["key"], data["kind"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if kind in KINDS and KEY_RE.match(str(k)) and p.name == f"{_stem(k, kind)}.json":
+            found.append((k, kind))
+    return found
+
+
+def _line(v: dict, at: dt.datetime) -> str:
+    parts = []
+    h = v["holder"]
+    if h is not None:
+        held = (at - parse(h["since"])).total_seconds()
+        parts.append(f"held by {h['by']} (pid {h['pid']}) since {h['since']} ({_minutes(held)})")
+    else:
+        parts.append("free")
+    if v["settle_until"]:
+        parts.append(f"settling until {v['settle_until']}")
+    if v["waiting"]:
+        parts.append(f"{len(v['waiting'])} waiting: " + ", ".join(w["by"] for w in v["waiting"]))
+    return f"{v['key']} {v['kind']}: " + ", ".join(parts)
+
+
+def status(key: str | None, as_json: bool) -> int:
+    views = []
+    for k, kind in _all_slots(key):
+        with Slot(k, kind) as s:
+            _note(s.prune(now()))
+            s.write()
+            v = s.view()
+        if v["holder"] or v["waiting"] or v["settle_until"]:
+            views.append(v)
+    views.sort(key=lambda v: (v["key"], KINDS.index(v["kind"])))
+    if as_json:
+        print(json.dumps({"slots": views}, indent=1))
+    elif not views:
+        print(f"{key}: free" if key else "no slot is held, nobody waits")
+    else:
+        at = now()
+        for v in views:
+            print(_line(v, at))
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------- command line
+
+def _minutes_arg(*, positive: bool):
+    def conv(text: str) -> float:
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of minutes") from None
+        if value < 0 or (positive and value == 0) or value != value:
+            raise argparse.ArgumentTypeError(f"{text!r}: minutes must be {'above' if positive else 'at least'} 0")
+        return value
+    return conv
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="slot.py", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    t = sub.add_parser("take", help="take the slot, waiting in line up to --wait minutes")
+    t.add_argument("key")
+    t.add_argument("--kind", required=True, choices=KINDS)
+    t.add_argument("--by", required=True, help="who takes it: a session, an agent, a task")
+    t.add_argument("--wait", type=_minutes_arg(positive=False), default=0.0,
+                   help="minutes to wait in line (default 0: answer at once)")
+    t.add_argument("--pid", type=int, default=None,
+                   help="process whose end frees the slot (default: the parent of this call)")
+    t.add_argument("--hold", type=_minutes_arg(positive=True), default=None,
+                   help="maximum minutes to hold (default: build 60, merge 30)")
+
+    f = sub.add_parser("free", help="give the slot back")
+    f.add_argument("key")
+    f.add_argument("--kind", required=True, choices=KINDS)
+    f.add_argument("--by", required=True)
+    f.add_argument("--settle", type=_minutes_arg(positive=False), default=None,
+                   help="keep the slot closed this many minutes (the target branch's CI runs)")
+
+    s = sub.add_parser("status", help="who holds what, who waits")
+    s.add_argument("key", nargs="?")
+    s.add_argument("--json", action="store_true")
+    return p
+
+
+def _on_term(signum, frame):     # noqa: ARG001
+    raise SystemExit(EXIT_ERROR)
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.key is not None:
+            check_key(args.key)
+        if args.cmd != "status" and not args.by.strip():
+            raise UsageError("--by must name somebody")
+        if args.cmd == "take":
+            pid = args.pid if args.pid is not None else os.getppid()
+            if pid <= 0:
+                raise UsageError(f"--pid {pid} is not a process")
+            hold = args.hold if args.hold is not None else DEFAULT_HOLD[args.kind]
+            with contextlib.suppress(ValueError, AttributeError):
+                signal.signal(signal.SIGTERM, _on_term)
+            return take(args.key, args.kind, args.by, args.wait, pid, hold)
+        if args.cmd == "free":
+            return free(args.key, args.kind, args.by, args.settle)
+        return status(args.key, args.json)
+    except UsageError as exc:
+        print(f"slot.py: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except KeyboardInterrupt:
+        return EXIT_ERROR
+    except OSError as exc:
+        print(f"slot.py: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())
