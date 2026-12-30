@@ -26,6 +26,7 @@ works with a terminal multiplexer, with another one, or with none at all.
     python3 scripts/workplace.py new-tab WS_REF [--kind agent|shell] [--title=T] [--text=S] [--json]   # a chat or a shell
     python3 scripts/workplace.py new-workspace --title=T [--kind agent|shell|none] [--color C] [--cwd=DIR] [--json]
     python3 scripts/workplace.py close-workspace WS_REF [--json]   # closes the workspace and what runs in it
+    python3 scripts/workplace.py tidy [--json] | tidy --yes --basis HEX | tidy --closed   # finished tabs, then empty workspaces
     python3 scripts/workplace.py drivers [--json]      # the drivers this Bridge has, configured, chosen, in effect
     python3 scripts/workplace.py driver (--set NAME | --clear) [--json]   # this machine's choice, over the config
     python3 scripts/workplace.py browser --url URL [--title=T]   # a page in a browser tab of the terminal
@@ -52,6 +53,8 @@ uses for owner approval:
                                               state: working | waiting | needs-you | shell
                                               state_source (optional): hook | glyph, where the state was read;
                                               a glyph goes once a tab has a title of its own
+                                              optional, what tidy reads when the terminal can tell: is_self,
+                                              cwd, agents (sub-agents running), running (a command), last_active (ISO)
     {"verb": "sessions"}                   -> {"sessions": {"<tab name>": "<session id>"}}
     {"verb": "open", "plan": {...}, "only": [...] | null, "resume": bool, "here": ref | null}
                                            -> {"report": ["line", ...]}
@@ -72,6 +75,8 @@ uses for owner approval:
                                               it only once a window shows it (after a restart of the app), so there is
                                               no screen yet; a state and no failure, whoever polls asks less often
     {"verb": "close", "tab": ref}                     -> {"report": [...]}
+                                              one tab, on a person's ask: `close`, or `tidy --yes`, one call per
+                                              tab it listed; a driver without it in caps is never asked to close
     {"verb": "workspaces"}                            -> {"workspaces": [{"ref", "title", "cwd", ...}]}  (read only)
     {"verb": "rename_workspace", "workspace": ws_ref, "title": "..."} -> {"report": [...]}
     {"verb": "move_tab", "tab": ref, "workspace": ws_ref, "index": n (optional)} -> {"report": [...]}

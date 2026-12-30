@@ -1,7 +1,7 @@
 ---
 summary: "Plan the day's work as workspaces with one agent tab per task, and steer the tabs from one place, through a driver so the same Bridge works with any terminal tool or none."
 type: guide
-last_updated: 2026-11-30
+last_updated: 2026-12-30
 related:
   - ../scripts/workplace.py
   - ../scripts/task.py
@@ -35,6 +35,9 @@ python3 scripts/workplace.py control --yes      # a new agent tab in the control
 python3 scripts/workplace.py new-tab <ws_ref> [--kind agent|shell] [--text=<first sentence>]   # one new chat or shell in a workspace
 python3 scripts/workplace.py new-workspace --title=<title> [--kind agent|shell|none] [--cwd=<folder>]   # one new workspace
 python3 scripts/workplace.py close-workspace <ws_ref>   # close a workspace and what runs in it (only when you ask)
+python3 scripts/workplace.py tidy               # dry run: finished tabs, each with its reason, and the workspaces left empty
+python3 scripts/workplace.py tidy --yes --basis <hex>   # close exactly what the dry run listed
+python3 scripts/workplace.py tidy --closed      # what tidy closed, with the command that brings each back
 ```
 
 ## Plan and driver are separate on purpose
@@ -160,7 +163,7 @@ the same shape `agents/_runtime/approval.py` uses for owner approval:
 
 | Request | Answer |
 |---|---|
-| `{"verb": "tabs"}` | `{"tabs": [{"name", "workspace", "ref", "state", "last"}]}`, state one of `working`, `waiting`, `needs-you`, `shell`; optionally `id` (a stable tab id), `is_self` (the tab the caller runs in), `ws_ref` (the driver's own name for the tab's workspace: `workspace:2` in cmux, the session id `$2` in tmux) and `state_source` (`hook` or `glyph`: where the state was read. A state read off the title's status glyph is lost once the tab has a title of its own, so the cockpit offers no rename for such an agent tab) |
+| `{"verb": "tabs"}` | `{"tabs": [{"name", "workspace", "ref", "state", "last"}]}`, state one of `working`, `waiting`, `needs-you`, `shell`; optionally `id` (a stable tab id), `is_self` (the tab the caller runs in), `ws_ref` (the driver's own name for the tab's workspace: `workspace:2` in cmux, the session id `$2` in tmux), what `tidy` reads when a terminal can tell it: `cwd` (the tab's folder), `agents` (how many sub-agents it runs), `running` (the command its shell runs, null for none) and `last_active` (ISO time of its last activity); and `state_source` (`hook` or `glyph`: where the state was read. A state read off the title's status glyph is lost once the tab has a title of its own, so the cockpit offers no rename for such an agent tab) |
 | `{"verb": "sessions"}` | `{"sessions": {"<tab name>": "<session id>"}}` |
 | `{"verb": "open", "plan": {...}, "only": [...] or null, "resume": bool, "here": ref or null}` | `{"report": ["line", ...]}` |
 | `{"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}], "target": "tab" \| "workspace" \| "area", "here": ref \| null}`: one `target` key with one of three values, never `auto` (the CLI splits `--target auto` into one `workspace` call and one `area` call) | `{"report": ["line", ...]}` |
@@ -170,7 +173,7 @@ the same shape `agents/_runtime/approval.py` uses for owner approval:
 | `{"verb": "focus", "tab": ref}` | `{"report": [...]}`: the tab comes to the front |
 | `{"verb": "key", "tab": ref, "key": k}` | `{"report": [...]}`: one key into the tab, `k` one of `enter`, `escape`, `y`, `n`, `1` to `9` |
 | `{"verb": "screen", "tab": ref, "lines": n}` | `{"text": "..."}`: the last `n` lines the tab shows, plain text, read only. `workplace.py screen` and both shipped drivers let up to 5000 lines through (a shell tab's whole scrollback, which the cockpit's tab history reads; the tab view asks for 400). A tab with an agent shows only its repainted screen, whatever `n` is. Or `{"state": "not-started"}` instead of a text: the tab is there, but the terminal starts it only once a window has shown it, as after a restart of the app. That is a state and no failure: `workplace.py screen --json` passes it on with exit 0 (`{"text": null, "state": "not-started"}`), and the cockpit says so in the tab's place, offers the way to it and asks less often until it runs. A driver recognises its terminal's own refusal for this and answers the state; every other refusal stays an error |
-| `{"verb": "close", "tab": ref}` | `{"report": [...]}`: closes that one tab, only ever on an explicit request |
+| `{"verb": "close", "tab": ref}` | `{"report": [...]}`: closes that one tab, only ever on an explicit request (`workplace.py close`, `tidy --yes`, one call per tab) |
 | `{"verb": "workspaces"}` | `{"workspaces": [{"ref", "title", "color", "color_name", "description", "pinned", "cwd", "branch", "dirty", "pr", "unread", "latest", "statuses"}]}`: the workspaces as the terminal shows them, read only (`workplace.py workspaces --json`; the cockpit's chat as cmux) |
 | `{"verb": "control", "control": {...}, "command": "...", "root": "..."}` | `{"report": [...]}`: a new agent tab in the control workspace, which is created when it is missing (`workplace.py control --yes`) |
 | `{"verb": "rename_workspace", "workspace": ws_ref, "title": "..."}` | `{"report": [...]}`: one workspace gets that title (cmux: `workspace rename`; tmux: `rename-session` on the session id, with `:` and `.` turned into `_` as tmux does). A ref the terminal does not know is an error, never a guess |
@@ -345,7 +348,7 @@ it reaches the briefing and every other reader.
 | `tab` (default) | the workspace of the calling tab (`--here`, else the caller the driver reports); the cmux driver refuses when it cannot find one and never falls back to the selected workspace |
 | `workspace` | one new workspace per item, named after its label |
 | `area` | the workspace of the item's area, the same one `open` would choose (`workspaces:` by the task's `area:`, then slug, then context, then the default): a task by its own STATUS, an inbox item by the task it is linked to, an unlinked inbox item into the default workspace. A missing area workspace is created once, found by `name` or any of its `aliases`, and the tab goes into it as a named tab |
-| `auto` | a router decides area and own workspace per item (below); the driver then gets `workspace` for the items that get their own and `area` for the rest |
+| `auto` | a router decides area and own workspace per item (below); with `--mode delegate` the topic rule decides instead ([A project goes where its topic is open](#a-project-goes-where-its-topic-is-open)). The driver then gets `workspace` for the items that get their own and `area` for the rest |
 
 The driver receives, per tab, `label` (the tab title), `slug` (the agent session
 name), `command` (the full shell command), `workspace` (the area's workspace name)
@@ -434,6 +437,76 @@ card is written from: the `brief:` block as a mapping, the `headline`, `next_who
 `- [ ]` lines of the body (none without a checklist), and `placeholder`, true while an open line
 still reads as the template's first step ("First step", "First action"). `--all` adds the
 backlog; the day plan never sees it.
+
+### A project goes where its topic is open
+
+`launch --mode delegate --target auto` hands a project to a coordinator (skill
+[`delegate`](../skills/delegate/SKILL.md)) and puts it into an open workspace that fits by
+topic before it opens a new one. No router is asked; the rule is one function,
+`topic_fit` in `workplace.py`, so it is easy to change. An open workspace fits a task when
+
+1. the task's `area:` names it (a configured name or alias, or the workspace's title),
+2. the rules of `workplace.workspaces` (`slugs`, then `contexts`, never the default) give
+   the task that workspace and it is open, or
+3. it holds a tab on the same repository (`sync.github.repo` or the `repo` of a part) or of
+   the same `context:` as the task.
+
+The first fit in that order with room wins: the coordinator opens there as an `area` tab. A
+workspace is full at `limits.max_tabs` tabs. A new workspace, named after the task, is right
+when nothing fits, when the fit is full, or with `--target workspace`. The dry run shows the
+choice and the report repeats it:
+
+```
+Shop checkout -> Shop (fits: it holds a tab on acme/shop)
+Newco onboarding -> new workspace (nothing open fits)
+Shop checkout -> new workspace (Shop fits (it holds a tab on acme/shop) but is full (3 of 3 tabs))
+```
+
+Here the task for `acme/shop` joins the open workspace "Shop" that holds a tab on that
+repository, and a task for a brand-new customer with nothing open gets a workspace of its own.
+`--json` keeps `placed_by: topic`, `own` and `why` per item. When the driver gives no tab list,
+the area rules decide and nothing gets its own workspace. Every other mode keeps the router.
+
+A delegate launch whose task has no `released:` words in its frontmatter prints one line,
+`warning: <slug> has no released: in its STATUS.md, so the coordinator asks for every merge`,
+on stderr (and as `warning` in `--json`). It still starts: the warning is there so the person's
+own words from the chat get written down first, not after the coordinator has waited days for
+a permission it was given.
+
+## Tidying finished tabs
+
+`workplace.py tidy` is a dry run. It lists every tab that is finished, with its reason, every
+other tab as `kept: <why>`, and the workspaces that would be empty afterwards. A tab is finished
+only when all of these hold:
+
+- its task is done (in `work/done/`, two month folders back) or its inbox item is closed; a tab
+  that belongs to neither must have been idle longer than `limits.stale_days` (the driver's
+  `last_active`, else the newest write to its agent session's transcript);
+- its folder loses nothing: `git status` there is empty and its branch is merged into the
+  repository's base branch (origin's HEAD, else `main`, `master` or `development`) or it has
+  none. A folder outside git has nothing to lose. In the Bridge itself the branch is the
+  person's, and only changes under the tab's own paths (its task folder, its inbox item) count;
+- it is not working and does not ask (state `waiting` or `shell`), runs no agents and no
+  command (`agents`, `running` when the driver reports them), and is not the calling tab
+  (`is_self`, `--here`).
+
+Anything uncertain (a folder or idle time nobody can tell, a task neither active nor done, a
+squash merge git does not see as merged) keeps the tab. The dry run ends with the command to
+close what it listed, carrying a mark of that set:
+
+```bash
+python3 scripts/workplace.py tidy --yes --basis 3f2a9c0d1e4b5a67
+```
+
+`tidy --yes` refuses without the mark, and when the finished tabs changed since the dry run
+(the mark no longer matches: run the dry run again and look). It closes each tab through the
+driver's `close` verb, one call per tab, and first appends one line per tab to
+`.bridge/workplace-closed.jsonl`: its name, workspace, refs, task or item, session id and the
+command that brings it back (`agent.resume` on that session, in its folder). `tidy --closed`
+lists those lines. A workspace it emptied is closed (`close_workspace`) only when the terminal
+still lists it with no tab left, so nothing that runs there goes with it. A driver whose `caps`
+do not name `close` makes the command say `this driver cannot close; close by hand` and close
+nothing.
 
 ## Teams: several role tabs on one task
 
