@@ -1541,6 +1541,14 @@ test('a project that stands still says since when and what it waits for', () => 
   assert.equal(page(state()).$('[data-still]'), null)
 })
 
+test('a project whose parts are done and whose status is review says that it waits for acceptance, on a card and on a row', () => {
+  for (const band of ['now', 'finished']) {
+    const el = page(state({ cards: [card({ band, accept: true })] }))
+    assert.equal(el.$('[data-accept]')?.textContent.trim(), 'All parts are done. It waits for your acceptance.', band)
+  }
+  assert.equal(page(state({ cards: [card({ accept: false })] })).$('[data-accept]'), null)
+})
+
 test('a session tied to nothing that works may be the coordinator: not seen, named with the way to its tab, and no Resume', () => {
   const calls = []
   const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? slug => calls.push(slug) : () => {}) })

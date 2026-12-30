@@ -505,6 +505,7 @@ function Card({ card, s, c, h, place }) {
       ${card.start && !personOf(s) ? html`<${Btn} variant="primary" busy=${!!h.went[card.key]?.busy} u="project-resume" onClick=${e => h.goOn(card, place, e)}>${d.lost.resume}<//>` : null}</p>`
       : card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
     <${Still} card=${card} s=${s} />
+    <${Accept} card=${card} />
     <${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} />
   </section>`
 }
@@ -574,6 +575,11 @@ function StatusOpen({ card }) {
   return html`<p class="dlg-still small" role="status" data-status-open=${card.key}><${Warn}><${Said} words=${T().delegations.statusOpen(card.status_open.length)} put=${{ ids: bold(names) }} /><//></p>`
 }
 
+/** Its parts are done and its status is review: the person's acceptance is what is left */
+function Accept({ card, row = false }) {
+  return card.accept ? html`<p class=${`dlg-still small${row ? ' dlg-row-told' : ''}`} role="status" data-accept=${card.key}>${T().delegations.accept}</p>` : null
+}
+
 const Warn = ({ children }) => html`<span class="dlg-state is-decision"><${Mark} of="stuck" /><span>${children}</span></span>`
 
 /** A project that rests or is finished: one line, its parts only once it is opened */
@@ -599,6 +605,7 @@ function Row({ card, s, c, h, place }) {
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     <${Still} card=${card} s=${s} row />
+    <${Accept} card=${card} row />
     ${card.status_open?.length ? html`<div class="dlg-row-told"><${StatusOpen} card=${card} /></div>` : null}
     ${card.unseen ? html`<div class="dlg-row-told"><${Unseen} card=${card} s=${s} c=${c} /></div>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
