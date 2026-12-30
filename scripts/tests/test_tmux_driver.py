@@ -580,3 +580,21 @@ def test_an_area_launch_with_a_ws_ref_goes_into_that_session(tm):
     rep = tm.call({"verb": "launch", "target": "area", "tabs": [
         {"label": "R2", "slug": "r2", "command": "cat", "workspace": "Work", "ws_ref": "$999"}]})["report"]
     assert rep[0].startswith("ERROR") and "R2" not in {t["name"] for t in tm.tabs()}
+
+
+@needs_tmux
+def test_a_shell_with_a_child_or_a_script_is_not_reported_as_the_shell(tm, tmp_path):
+    script = tmp_path / "long.sh"
+    script.write_text("while true; do sleep 1; done\n")
+    tm.raw("new-window", "-d", "-t", "=Work:", "-n", "script", "-c", str(tmp_path), f"bash {script}")
+    tm.raw("new-window", "-d", "-t", "=Work:", "-n", "bg", "-c", str(tmp_path), "sh")
+    ref = tm.by_name("bg")["ref"]
+    tm.call({"verb": "send", "tab": ref, "text": "sleep 600 &"})
+    tm.call({"verb": "key", "tab": ref, "key": "enter"})
+    for _ in range(50):
+        tabs = {t["name"]: t for t in tm.tabs()}
+        if "sleep" in (tabs["bg"].get("running") or ""):
+            break
+        time.sleep(0.1)
+    assert "long.sh" in tabs["script"]["running"]
+    assert "sleep 600" in tabs["bg"]["running"]
