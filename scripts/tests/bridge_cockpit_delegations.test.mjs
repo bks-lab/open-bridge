@@ -1407,3 +1407,49 @@ test('the head and the foot say what this page does not cover, and nothing where
   assert.ok(!living({ cards: [card()], beyond: null }).el.text().includes('open tasks have no parts'))
   assert.ok(!living({ cards: [card()] }).el.$('.dlg-top').text().includes('1 running'), 'a card of now with nobody at it is not called running')
 })
+
+// ------------------------------------------------------------ the watch: CI, pull requests, standing still, ended
+
+test('a checked part whose CI still runs says so and does not wait for the person', () => {
+  const el = page(state({ cards: [card({ parts: [part('api', 'decision', { shown: 'ci_wait', checked: 'Kim ran it', github: 'open', ci: 'running' }), part('page', 'decision')] })] }))
+  const [api, pg] = el.$$('button.dlg-tile')
+  assert.ok(api.text().includes('checked, CI running') && !api.text().includes(en.state.decision), api.text())
+  assert.ok(!api.text().includes(en.ci.running), 'the state says it already')
+  assert.ok(pg.text().includes(en.state.decision))
+  assert.equal(text.TABLES.de.delegations.state.ci_wait, 'geprüft, CI läuft')
+})
+
+test('each open pull request says in plain words where it stands, a conflict first', () => {
+  const open = (id, over) => part(id, 'checking', { github: 'open', ...over })
+  const el = page(state({ cards: [card({ parts: [open('a', { conflict: true, ci: 'not_started' }), open('b', { ci: 'cancelled' }), open('c', { ci: 'failing' }),
+    open('d', { ci: 'running', behind: 57 }), open('e', { ci: 'passed', behind: 0 }), part('f', 'done', { github: 'merged', ci: 'passed' })] })] }))
+  const said = el.$$('button.dlg-tile').map(x => x.$$('[data-pull]').map(y => y.text()))
+  assert.deepEqual(said, [['conflict with the target branch', 'CI not started'], ['CI cancelled, no result'], ['CI is red'], ['CI is running', '57 commits behind its target'], ['CI is green']])   // the merged one is folded away, and says nothing of a CI
+})
+
+test('a coordinator that ended says so and resumes only on a click, through the same start', async () => {
+  const calls = []
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? slug => { calls.push(slug); return Promise.resolve({ ok: true }) } : () => {}) })
+  const gone = { since_ms: NOW - 3 * 3600000, name: 'session 1' }
+  const el = page(state({ cards: [card({ gone, start: true, go_on: { how: 'start' } })] }), c)
+  const line = el.$('.dlg-gone')
+  assert.ok(line.text().includes('Coordinator ended') && line.text().includes('last seen at'), line.text())
+  assert.deepEqual(calls, [])                                // never by itself
+  line.button('Resume').click()
+  await settle()
+  assert.deepEqual(calls, ['export'])
+  assert.equal(page(state({ cards: [card({ gone, start: false })] })).$('.dlg-gone').button('Resume'), null, 'no terminal to start it in: only the words')
+  const row = page(state({ cards: [card({ gone, start: true, go_on: { how: 'start' }, band: 'resting', quiet_since_ms: NOW - 3 * 3600000 })] })).$('.dlg-row')
+  assert.ok(row.text().includes('Coordinator ended') && row.button('Resume'))
+})
+
+test('a project that stands still says since when and what it waits for', () => {
+  const at = Date.parse('2026-12-01T10:05:00')
+  const still = { since_ms: at, waits: { kind: 'ci', parts: ['api'] } }
+  const el = page(state({ cards: [card({ still })] }))
+  const said = el.$('[data-still]').text()
+  assert.ok(said.includes('Stands still since 10:05') && said.includes('It waits for the CI of Deliver api.'), said)
+  assert.ok(page(state({ cards: [card({ still: { since_ms: at, waits: { kind: 'note', text: 'Ask Kim first' } } })] })).$('[data-still]').text().includes('Its note says: “Ask Kim first”'))
+  assert.equal(page(state({ cards: [card({ still: { since_ms: at, waits: null } })] })).$('[data-still]').text().trim(), 'Stands still since 10:05')
+  assert.equal(page(state()).$('[data-still]'), null)
+})
