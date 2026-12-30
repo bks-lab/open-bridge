@@ -482,7 +482,10 @@ a permission it was given.
 
 `workplace.py tidy [--here REF] [--json]` lists, per tab, `finished: <why>` or `kept: <why>`, the
 workspaces that would be empty once the finished tabs are gone (`empty afterwards`), and those the
-driver lists with no tab in them already (`empty now`, `empty_now` in `--json`). **tidy never closes
+driver lists with no tab in them already (`empty now`, `empty_now` in `--json`): no tab names
+them by `ws_ref` or by title. When tabs carry no `ws_ref` and two listed workspaces share the
+title such a tab names, both read `empty now: unknown (tabs carry no workspace ref)`
+(`empty_unknown`) instead of a guess. **tidy never closes
 anything: the person closes in the terminal.** For each finished agent tab it prints the line
 that brings it back, `agent.resume` on its session in its folder with every value quoted
 (`bring it back: cd -- <folder> && ... claude --resume <session>`), so the person can note it

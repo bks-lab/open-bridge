@@ -2586,3 +2586,20 @@ def test_tidy_names_a_listed_workspace_that_is_empty_now(repo, tmp_path, capsys)
     assert wp.main(["--root", str(repo), "tidy"]) == 0
     out = capsys.readouterr().out
     assert "empty now: Old notes (workspace:7)" in out and "empty afterwards: Shop (workspace:1)" in out
+
+
+def test_empty_now_counts_tabs_by_title_when_they_carry_no_ws_ref(repo, tmp_path, capsys):
+    tabs = [{"name": "a", "workspace": "Shop", "ref": "surface:1", "state": "working"},
+            {"name": "b", "workspace": "Ops", "ref": "surface:2", "state": "working"}]
+    _file_driver(repo, tmp_path, {"caps": CAPS_ALL, "tabs": tabs,
+                                  "workspaces": [{"ref": "workspace:1", "title": "Shop"},
+                                                 {"ref": "workspace:2", "title": "Ops"},
+                                                 {"ref": "workspace:3", "title": "Ops"},
+                                                 {"ref": "workspace:7", "title": "Old notes"}]})
+    d = _plan(repo, capsys)
+    assert d["empty_now"] == [{"ws_ref": "workspace:7", "title": "Old notes"}]
+    assert d["empty_unknown"] == [{"ws_ref": "workspace:2", "title": "Ops"}, {"ws_ref": "workspace:3", "title": "Ops"}]
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "empty now: Old notes (workspace:7)" in out and "empty now: Shop" not in out
+    assert "empty now: unknown (tabs carry no workspace ref): Ops (workspace:2)" in out

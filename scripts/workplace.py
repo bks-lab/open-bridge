@@ -2386,7 +2386,8 @@ def finished_why(root: Path, row: dict, ctx: dict) -> tuple[bool, str]:
 
 def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
     """What a person could close by hand: {"finished": [...], "kept": [...], "empty_workspaces": [...] (empty once
-    the finished tabs are gone), "empty_now": [...] (listed by the driver with no tab in it)}, each tab
+    the finished tabs are gone), "empty_now": [...] (listed by the driver, no tab names it by ws_ref or title), "empty_unknown": [...] (a title
+    twin a tab without a ws_ref may be in)}, each tab
     {ref, name, workspace, ws_ref, slug, item, cwd, session, why}, a finished one with `resume`, the line that
     brings it back (None for a shell tab); {"error"} when the driver gave no tab list. It closes nothing."""
     rows = status_rows(root, cfg, driver)
@@ -2417,8 +2418,18 @@ def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
             by_ws.setdefault(r["ws_ref"], {"title": r.get("workspace"), "refs": set()})["refs"].add(r.get("ref"))
     empty = [{"ws_ref": ref, "title": w["title"]} for ref, w in by_ws.items() if w["refs"] <= closing]
     listed = driver.workspaces() if rows is not None and "workspaces" in driver.caps() else None
-    empty_now = [{"ws_ref": w["ref"], "title": w.get("title")} for w in listed or [] if w["ref"] not in by_ws]
-    return {"finished": finished, "kept": kept, "empty_workspaces": empty, "empty_now": empty_now}
+    # a listed workspace is empty now when no tab names it, by ws_ref or by title; a tab without a ws_ref whose
+    # title two listed workspaces share leaves both unknown, never a guess
+    bare_titles = {r.get("workspace") for r in rows if not r.get("ws_ref") and r.get("workspace")}
+    shared = Counter(w.get("title") for w in listed or [])
+    empty_now, empty_unknown = [], []
+    for w in listed or []:
+        if w["ref"] in by_ws or (w.get("title") in bare_titles and shared[w.get("title")] == 1):
+            continue
+        (empty_unknown if w.get("title") in bare_titles else empty_now).append(
+            {"ws_ref": w["ref"], "title": w.get("title")})
+    return {"finished": finished, "kept": kept, "empty_workspaces": empty, "empty_now": empty_now,
+            "empty_unknown": empty_unknown}
 
 
 def resume_command(cfg: dict, tab: dict) -> str | None:
@@ -2454,6 +2465,8 @@ def tidy_cli(args, cfg: dict, driver) -> int:
         print(f"kept: {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}: {_shown(t['why'])}")
     for w in plan["empty_now"]:
         print(f"empty now: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
+    for w in plan["empty_unknown"]:
+        print(f"empty now: unknown (tabs carry no workspace ref): {_shown(w['title'])} ({_shown(w['ws_ref'])})")
     for w in plan["empty_workspaces"]:
         print(f"empty afterwards: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
     print("Nothing finished." if not plan["finished"] else
