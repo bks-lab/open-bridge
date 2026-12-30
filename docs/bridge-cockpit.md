@@ -4098,7 +4098,8 @@ The page watches by itself; it sends nobody a message.
   distance to its target changed (what GitHub last saw change counts too), and a transcript of one of its sessions. A
   session at work whose transcript is not known yet counts as moving. One sentence says what it waits for, where that is
   known (`waits.kind`): a conflict, a red CI, a CI that runs, a CI without a result, a part that could start, or the note
-  of the task. A project whose coordinator ended says that instead.
+  of the task. A project whose coordinator ended says that instead. A task (not a stream) in status `review` whose parts
+  are all done or dropped never stands still: its card says that it waits for your acceptance (`accept`).
 
 #### The projects in the terminal
 

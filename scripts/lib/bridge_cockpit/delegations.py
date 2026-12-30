@@ -922,8 +922,11 @@ class Delegations:
             moved_last = self.activity_of(t, one, mine, pulls, now)
             # a part that waits for the person, with or without a question in the inbox, is waiting, not standing still
             one["waits_you"] = [p["id"] for p in one["parts"] if waits_you(p)]
+            # a task in review with nothing left to build waits for the person's acceptance, not standing still
+            one["accept"] = (t["status"] == "review" and not t["stream"] and not one["problem"] and bool(one["parts"])
+                             and all(p["state"] in ("done", "dropped") for p in one["parts"]))
             # a session counted as its coordinator (the same process after a /clear) that works moves the project
-            calm = not (asked or one["waits_you"] or held[key] or any(not surely_idle(x) for x in self.same_process(t["slug"])) or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
+            calm = not (one["accept"] or asked or one["waits_you"] or held[key] or any(not surely_idle(x) for x in self.same_process(t["slug"])) or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
             one["still"] = {"since_ms": int(moved_last), "waits": still_waits(one, t)} if calm and now - moved_last >= self.app.cfg.projects_still_min * 60_000 else None
             if one["band"] == "finished":           # nothing is started there, so a session that only looked is no news
                 one["there"] = [x for x in one["there"] if x["id"] not in {y["id"] for y, weak in tied if weak}]

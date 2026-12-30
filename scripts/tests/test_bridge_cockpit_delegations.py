@@ -1104,6 +1104,19 @@ def test_a_project_where_nothing_moved_for_a_while_stands_still_and_says_what_it
     assert b.card()["still"] is None
 
 
+def test_a_task_in_review_with_all_parts_done_waits_for_acceptance_and_never_stands_still(b):
+    parts = [part("plan", "done", pr="acme/app#1"), part("page", "dropped")]     # an open pull request keeps it out of "finished"
+    b.pulls = {"acme/app#1": checks(*GREEN, rollup="SUCCESS")}
+    b.sessions(session(1, "export", status="idle"))
+    for status, all_done, waits in (("review", True, True), ("doing", True, False), ("review", False, False)):
+        write_task(b.root, "export", parts if all_done else [*parts, part("api", "building")], status=status)
+        b.view()
+        b.world.clock.now += 3 * 3_600_000
+        card = b.card()
+        assert (card["still"] is None) is waits, (status, all_done, card["still"])
+        assert card["accept"] is waits, (status, all_done)
+
+
 def test_a_part_that_changes_or_a_pull_request_that_moves_is_movement(b):
     write_task(b.root, "export", [part("api", "building", pr="acme/app#1")])
     b.pulls = {"acme/app#1": checks(mergeable="CONFLICTING")}
