@@ -2558,3 +2558,31 @@ def test_tidy_with_a_failed_driver_says_so(repo, capsys):
     (repo / "bridge-config.yaml").write_text("workplace:\n  driver: {command: ['/definitely/not/here']}\n")
     assert wp.main(["--root", str(repo), "tidy"]) == 1
     assert "failed" in capsys.readouterr().err
+
+
+def test_more_than_one_open_workspace_fitting_on_the_same_reason_opens_nothing(repo, tmp_path, capsys):
+    task(repo, "ops-cleanup", area="ops")
+    tabs = [{"name": "x", "workspace": "ops", "ref": "surface:1", "ws_ref": "workspace:9", "state": "waiting"},
+            {"name": "y", "workspace": "Ops", "ref": "surface:2", "ws_ref": "workspace:1", "state": "waiting"}]
+    _, log = _file_driver(repo, tmp_path, {"tabs": tabs})
+    assert wp.main(["--root", str(repo), "launch", "--items", "ops-cleanup", "--mode", "delegate",
+                    "--target", "auto", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "more than one open workspace fits (its area ops names it): " in out
+    assert "ops (workspace:9)" in out and "Ops (workspace:1)" in out
+    assert "set area:" in out and _requests(log, "launch") == []
+    fit, why = wp.topic_fit({"slug": "ops-cleanup", "area": "ops"},
+                            [_space("ops", "workspace:9"), _space("Ops", "workspace:1")], {})
+    assert fit is None and why.startswith(wp.AMBIGUOUS)
+
+
+def test_tidy_names_a_listed_workspace_that_is_empty_now(repo, tmp_path, capsys):
+    _tidy_two(repo, tmp_path, workspaces=[{"ref": "workspace:1", "title": "Shop"},
+                                          {"ref": "workspace:2", "title": "Bigcorp"},
+                                          {"ref": "workspace:7", "title": "Old notes"}])
+    d = _plan(repo, capsys)
+    assert d["empty_now"] == [{"ws_ref": "workspace:7", "title": "Old notes"}]
+    assert d["empty_workspaces"] == [{"ws_ref": "workspace:1", "title": "Shop"}]
+    assert wp.main(["--root", str(repo), "tidy"]) == 0
+    out = capsys.readouterr().out
+    assert "empty now: Old notes (workspace:7)" in out and "empty afterwards: Shop (workspace:1)" in out

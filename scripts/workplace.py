@@ -1111,6 +1111,9 @@ def _title_fold(name) -> str:
     return str(name or "").strip().casefold()
 
 
+AMBIGUOUS = "more than one open workspace fits"
+
+
 def topic_fit(task: dict, spaces: list, cfg: dict) -> tuple:
     """THE TOPIC RULE, a proposal the person sees in every dry run: which open workspace a new project fits.
 
@@ -1118,8 +1121,9 @@ def topic_fit(task: dict, spaces: list, cfg: dict) -> tuple:
     None}, ...]}]. An open workspace fits when (a) the task's `area:` names it (a configured name or alias, or its
     title), (b) the rules of workplace.workspaces (slugs, then contexts; never the default) give the task that
     workspace, or (c) it holds a tab on the same repository or of the same context. Names compare by case and
-    surrounding space only. The first fit in that order with room wins; a workspace is full at limits.max_tabs tabs.
-    Returns (space, "fits: <why>"), or (None, why a new workspace is right)."""
+    surrounding space only. The first fit in that order with room wins, unless another workspace with room fits on
+    the same reason: then none does (why begins with AMBIGUOUS). A workspace is full at limits.max_tabs tabs.
+    Returns (space, "fits: <why>"), or (None, why a new workspace is right, or why nothing may open)."""
     max_tabs = int({**DEFAULT_LIMITS, **(cfg.get("limits") or {})}["max_tabs"])
     configured = cfg.get("workspaces") or []
 
@@ -1158,6 +1162,13 @@ def topic_fit(task: dict, spaces: list, cfg: dict) -> tuple:
         return None, "nothing open fits"
     for s, why in fits:
         if len(s.get("tabs") or []) < max_tabs:
+            # another workspace with room fits on the same reason: the person names the one they mean (area:)
+            same = [s2 for s2, why2 in fits if why2 == why and len(s2.get("tabs") or []) < max_tabs]
+            same = [x for i, x in enumerate(same) if all(x is not y for y in same[:i])]
+            if len(same) > 1:
+                return None, (f"{AMBIGUOUS} ({why}): "
+                              + ", ".join(f"{x['title']} ({x.get('ws_ref') or 'no ref'})" for x in same)
+                              + "; set area: in its STATUS.md to the one you mean")
             return s, f"fits: {why}"
     s, why = fits[0]
     return None, f"{s['title']} fits ({why}) but is full ({len(s.get('tabs') or [])} of {max_tabs} tabs)"
@@ -1212,6 +1223,9 @@ def place_by_topic(root: Path, cfg: dict, entries: list, spaces: list | None) ->
                     e = {"item": e["item"], "kind": "task", "label": e.get("label"),
                          "error": f"two open workspaces are named {_shown(fit['title'])} and no ref tells them "
                                   "apart: opened nothing for it"}
+                elif why.startswith(AMBIGUOUS):
+                    e = {"item": e["item"], "kind": "task", "label": e.get("label"),
+                         "error": f"{_shown(why)}: opened nothing for it"}
                 elif fit and not fit.get("ws_ref"):
                     # its tabs name no ref and the driver lists no workspace: two of that name look like one
                     e = {"item": e["item"], "kind": "task", "label": e.get("label"),
@@ -2371,7 +2385,8 @@ def finished_why(root: Path, row: dict, ctx: dict) -> tuple[bool, str]:
 
 
 def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
-    """What a person could close by hand: {"finished": [...], "kept": [...], "empty_workspaces": [...]}, each tab
+    """What a person could close by hand: {"finished": [...], "kept": [...], "empty_workspaces": [...] (empty once
+    the finished tabs are gone), "empty_now": [...] (listed by the driver with no tab in it)}, each tab
     {ref, name, workspace, ws_ref, slug, item, cwd, session, why}, a finished one with `resume`, the line that
     brings it back (None for a shell tab); {"error"} when the driver gave no tab list. It closes nothing."""
     rows = status_rows(root, cfg, driver)
@@ -2401,7 +2416,9 @@ def tidy_plan(root: Path, cfg: dict, driver, here: str | None = None) -> dict:
         if r.get("ws_ref"):
             by_ws.setdefault(r["ws_ref"], {"title": r.get("workspace"), "refs": set()})["refs"].add(r.get("ref"))
     empty = [{"ws_ref": ref, "title": w["title"]} for ref, w in by_ws.items() if w["refs"] <= closing]
-    return {"finished": finished, "kept": kept, "empty_workspaces": empty}
+    listed = driver.workspaces() if rows is not None and "workspaces" in driver.caps() else None
+    empty_now = [{"ws_ref": w["ref"], "title": w.get("title")} for w in listed or [] if w["ref"] not in by_ws]
+    return {"finished": finished, "kept": kept, "empty_workspaces": empty, "empty_now": empty_now}
 
 
 def resume_command(cfg: dict, tab: dict) -> str | None:
@@ -2435,6 +2452,8 @@ def tidy_cli(args, cfg: dict, driver) -> int:
             print(f"  bring it back: {_shown(t['resume'])}")
     for t in plan["kept"]:
         print(f"kept: {_shown(t['name'])} ({_shown(t['ref'])}) in {_shown(t['workspace'])}: {_shown(t['why'])}")
+    for w in plan["empty_now"]:
+        print(f"empty now: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
     for w in plan["empty_workspaces"]:
         print(f"empty afterwards: {_shown(w['title'])} ({_shown(w['ws_ref'])})")
     print("Nothing finished." if not plan["finished"] else

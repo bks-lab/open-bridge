@@ -454,7 +454,9 @@ the coordinator opens there as an `area` tab, with the workspace's `ws_ref`, so 
 picks another workspace of the same name. A fitting workspace known only by a title its tabs
 name (no `ws_ref`, and the driver lists no workspace of that title), or two open workspaces of
 the fit's name that no ref tells apart, open nothing for the task (an error line): two of one
-name would look like one. A workspace is full at
+name would look like one. Nor does a fit when another open workspace with room fits on the same
+reason (`more than one open workspace fits (its area ops names it): ops (workspace:9), Ops
+(workspace:1)`): set `area:` to the one you mean. A workspace is full at
 `limits.max_tabs` tabs; it counts once whether its tabs carry a `ws_ref` or not. A new workspace, named after the task, is right
 when nothing fits, when the fit is full, or with `--target workspace`. The dry run shows the
 choice and the report repeats it:
@@ -478,8 +480,9 @@ a permission it was given.
 
 ## Tidying finished tabs
 
-`workplace.py tidy [--here REF] [--json]` lists, per tab, `finished: <why>` or `kept: <why>`, and
-the workspaces that would be empty once the finished tabs are gone. **tidy never closes
+`workplace.py tidy [--here REF] [--json]` lists, per tab, `finished: <why>` or `kept: <why>`, the
+workspaces that would be empty once the finished tabs are gone (`empty afterwards`), and those the
+driver lists with no tab in them already (`empty now`, `empty_now` in `--json`). **tidy never closes
 anything: the person closes in the terminal.** For each finished agent tab it prints the line
 that brings it back, `agent.resume` on its session in its folder with every value quoted
 (`bring it back: cd -- <folder> && ... claude --resume <session>`), so the person can note it
