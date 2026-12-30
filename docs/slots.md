@@ -93,11 +93,21 @@ else is exit 1 and changes nothing.
 **No option switches a limit off.** `--hold` and `--wait` are at most 240 minutes,
 `--settle` at most 120, `--pid` between 1 and 4194304. A value above that, or
 `inf`, `nan`, or a negative one, is exit 2. A holder whose pid cannot be checked
-is passed over, and so is one whose `since` lies in the future (the clock went
-back). A waiter whose process lives keeps its place however long it slept; only
-where liveness cannot be asked (Windows) does a waiter not seen for two minutes
-leave the line. A state file of the wrong shape costs one line on stderr and its
-bad entries, never a crash.
+is passed over. A live holder whose `since` lies in the future (the clock went
+back) is never passed over for it: its start is set to now, so the maximum hold
+still bounds it, and there are never two holders. A state file of the wrong shape
+costs one line on stderr and its bad entries, never a crash. A file whose name
+spells the key another way (`build.Example-Org%2FWidget.json`) is shown and taken
+under its canonical key and merged into the canonical file.
+
+**A stopped waiter blocks nobody.** Each waiter stores its own deadline
+(`until`) in its entry and leaves the line once it has passed, whatever its pid
+says; a caller checks its own deadline before it may be granted, so it is never
+granted past its `--wait`. A free slot goes to the first waiter seen within the
+last 30 seconds (or 10 polls, whichever is longer). A waiter not seen for that
+long (stopped with Ctrl-Z, hung) is skipped for this grant and keeps its place if
+it comes back before its `until`. So nobody holds a free slot back longer than
+30 seconds.
 
 **Keys** are casefolded and lose a trailing `.git`, since repository names on
 GitHub ignore case: `Example-Org/Widget.git` and `example-org/widget` are one

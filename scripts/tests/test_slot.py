@@ -408,13 +408,24 @@ def test_a_holder_whose_pid_cannot_be_checked_is_passed_over_never_a_crash(env):
     assert slot_of(env)["holder"]["by"] == "agent-b"
 
 
-def test_a_holder_whose_since_lies_in_the_future_is_passed_over(env):
+def test_a_live_holder_whose_since_lies_in_the_future_keeps_the_slot_from_now(env):
     _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "waiting": [],
                  "holder": {"by": "agent-x", "pid": os.getpid(), "since": _now_iso(3600),
                             "hold_min": 60}})
     r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
-    assert r.returncode == 0, r.stderr
-    assert "future" in r.stderr
+    assert r.returncode == 3, r.stdout + r.stderr       # never two holders
+    h = slot_of(env)["holder"]
+    assert h["by"] == "agent-x"
+    assert abs((dt.datetime.fromisoformat(h["since"]) - dt.datetime.now().astimezone()).total_seconds()) < 30
+
+
+def test_a_dead_holder_whose_since_lies_in_the_future_is_passed_over(env):
+    s = sleeper()
+    s.kill()
+    s.wait()
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "waiting": [],
+                 "holder": {"by": "agent-x", "pid": s.pid, "since": _now_iso(3600), "hold_min": 60}})
+    assert run(env, "take", KEY, "--kind", "build", "--by", "agent-b").returncode == 0
 
 
 @pytest.mark.parametrize("args", [
@@ -449,14 +460,93 @@ def test_settle_only_from_the_holder_who_frees(env):
     assert slot_of(env, kind="merge")["settle_until"] is None
 
 
+def _waiter(by, seen_s_ago, until_s, token, pid=None):
+    return {"by": by, "since": _now_iso(-3600), "seen": _now_iso(-seen_s_ago), "until": _now_iso(until_s),
+            "pid": pid or os.getpid(), "token": token}
+
+
 def test_a_living_waiter_keeps_its_place_however_long_it_was_not_seen(env):
-    old = _now_iso(-3600)
     _plant(env, {"key": KEY, "kind": "build", "settle_until": None,
                  "holder": {"by": "agent-a", "pid": os.getpid(), "since": _now_iso(), "hold_min": 60},
-                 "waiting": [{"by": "agent-w", "since": old, "seen": old, "pid": os.getpid(), "token": "t1"}]})
+                 "waiting": [_waiter("agent-w", 3600, 600, "t1")]})
     assert [w["by"] for w in slot_of(env)["waiting"]] == ["agent-w"]
     r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
     assert r.returncode == 3 and "place 2" in r.stdout
+
+
+def test_a_waiter_past_its_own_until_is_dropped_whatever_its_pid_says(env):
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None,
+                 "holder": {"by": "agent-a", "pid": os.getpid(), "since": _now_iso(), "hold_min": 60},
+                 "waiting": [_waiter("agent-w", 0, -5, "t1")]})
+    assert slot_of(env)["waiting"] == []
+
+
+def test_a_free_slot_skips_a_waiter_not_seen_for_30_s_but_it_keeps_its_place(env):
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "holder": None,
+                 "waiting": [_waiter("agent-w", 40, 600, "t1")]})
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 0, r.stdout + r.stderr
+    s = slot_of(env)
+    assert s["holder"]["by"] == "agent-b" and [w["by"] for w in s["waiting"]] == ["agent-w"]
+
+
+def test_a_free_slot_still_goes_to_a_waiter_seen_within_30_s(env):
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "holder": None,
+                 "waiting": [_waiter("agent-w", 5, 600, "t1")]})
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 3 and "agent-w" in r.stdout
+
+
+def test_a_waiter_entry_carries_its_own_until(env):
+    assert run(env, "take", KEY, "--kind", "build", "--by", "agent-a").returncode == 0
+    p = start(env, "take", KEY, "--kind", "build", "--by", "agent-b", "--wait", "1")
+    assert wait_until(lambda: slot_of(env)["waiting"])
+    raw = json.loads(_state_file(env).read_text())
+    until = dt.datetime.fromisoformat(raw["waiting"][0]["until"])
+    assert 30 < (until - dt.datetime.now().astimezone()).total_seconds() <= 61
+    p.terminate()
+    p.wait(timeout=10)
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGSTOP"), reason="no SIGSTOP")
+def test_a_stopped_waiter_is_never_granted_past_its_own_wait(env):
+    import signal
+    assert run(env, "take", KEY, "--kind", "build", "--by", "agent-a").returncode == 0
+    p = start(env, "take", KEY, "--kind", "build", "--by", "agent-b", "--wait", "0.02")
+    assert wait_until(lambda: slot_of(env)["waiting"])
+    p.send_signal(signal.SIGSTOP)
+    try:
+        time.sleep(2.0)                                     # its until (1.2 s) passes while stopped
+        assert slot_of(env)["waiting"] == []                # dropped whatever its pid says
+        assert run(env, "free", KEY, "--kind", "build", "--by", "agent-a").returncode == 0
+    finally:
+        p.send_signal(signal.SIGCONT)
+    p.communicate(timeout=20)
+    assert p.returncode == 3                                # deadline checked before any grant
+    assert status(env)["slots"] == []
+
+
+@pytest.mark.parametrize("name", ["build.Example-Org%2FWidget.json", "build.example-org%2fwidget.json"])
+def test_a_state_file_with_a_non_canonical_name_is_one_slot_for_status_and_take(env, name):
+    root = Path(env["BRIDGE_SLOTS_DIR"])
+    root.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(json.dumps({"key": "Example-Org/Widget", "kind": "build", "settle_until": None,
+                                         "waiting": [], "holder": {"by": "agent-x", "pid": os.getpid(),
+                                                                   "since": _now_iso(), "hold_min": 60}}))
+    [s] = status(env)["slots"]
+    assert s["key"] == KEY and s["holder"]["by"] == "agent-x"
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 3 and "agent-x" in r.stdout
+    [s] = status(env)["slots"]
+    assert s["key"] == KEY and s["holder"]["by"] == "agent-x"
+
+
+def test_a_settle_past_the_cap_is_dropped_with_one_line(env):
+    _plant(env, {"key": KEY, "kind": "merge", "holder": None, "waiting": [],
+                 "settle_until": "2099-01-01T00:00:00+00:00"}, kind="merge")
+    r = run(env, "status", "--json")
+    assert r.returncode == 0
+    assert len([ln for ln in r.stderr.splitlines() if "settle" in ln]) == 1
 
 
 @pytest.mark.parametrize("key", ["example-org/widget\n", "example-org/widget\r", "machine:box\n"])

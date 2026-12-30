@@ -25,8 +25,13 @@ jumps it: a free slot with somebody waiting goes to the first in line.
 NOBODY BLOCKS ALONE. A holder whose process is gone (``--pid``, default the
 parent of the caller past any shell, which is the agent behind the shell), or
 who holds longer than the maximum (build 60 minutes, merge 30, ``--hold`` per
-take), is passed over by the next caller, with one line on stderr saying so. A waiter whose own
-process is gone, or that has not been seen for a while, is dropped from the line.
+take), is passed over by the next caller, with one line on stderr saying so.
+Each waiter stores its own deadline (``until``) and leaves the line when it has
+passed, whatever its pid says, or when its process is gone; a caller checks its
+own deadline before it may be granted. A free slot goes to the first waiter
+seen within the last 30 seconds (or 10 polls, whichever is longer); one not
+seen for that long (stopped, hung) is skipped but keeps its place until its
+``until``, so nobody holds a free slot back longer than that.
 
 SETTLE. ``free --settle <minutes>`` keeps the slot closed for that long, so the
 target branch's CI gets a full run before the next merge lands. Only the holder
@@ -34,9 +39,11 @@ who frees may set it.
 
 LIMITS. No option switches a limit off: ``--hold`` and ``--wait`` are at most 240
 minutes, ``--settle`` at most 120, ``--pid`` between 1 and 4194304; above that,
-or inf, nan, negative, is exit 2. A holder whose pid cannot be checked, or whose
-since lies in the future (the clock went back), is passed over. A state file of
-the wrong shape costs one line on stderr and its bad entries, never a crash.
+or inf, nan, negative, is exit 2. A holder whose pid cannot be checked is passed
+over. A live holder whose since lies in the future (the clock went back) keeps
+the slot, its start set to now, so the maximum still bounds it. A state file of
+the wrong shape costs one line on stderr and its bad entries, never a crash; a
+file whose name spells the key another way is merged into the canonical one.
 
 KEYS are casefolded and lose a trailing ``.git``: ``Owner/Repo.git`` and
 ``owner/repo`` are one slot, on every file system.
@@ -81,9 +88,9 @@ KINDS = ("build", "merge")
 DEFAULT_HOLD = {"build": 60, "merge": 30}
 #: seconds between two looks of a waiting caller; BRIDGE_SLOTS_POLL overrides it (tests)
 DEFAULT_POLL = 1.0
-#: a waiter not seen for this many seconds has left the line, but only where its liveness
-#: cannot be asked (Windows): a waiter whose process lives keeps its place, however long it slept
-WAITER_STALE_S = 120
+#: a free slot goes to the first waiter seen within this many seconds (or 10 polls, whichever is
+#: longer); a waiter not seen for that long is skipped for this grant but keeps its place
+FRESH_S = 30
 #: upper limits, so no option switches the limits off: minutes to hold, to wait, to settle
 MAX_HOLD_MIN = 240
 MAX_WAIT_MIN = 240
@@ -133,6 +140,17 @@ def check_key(key: str) -> str:
 
 def _stem(key: str, kind: str) -> str:
     return f"{kind}.{quote(key, safe='')}"
+
+
+def key_of_file(path: Path) -> tuple[str, str] | None:
+    """(kind, canonical key) a state file belongs to, whatever case or escape spelling its name has."""
+    if path.suffix != ".json" or path.name.startswith("."):
+        return None
+    kind, _, quoted = path.stem.partition(".")
+    k = normalize_key(unquote(quoted))
+    if kind not in KINDS or k is None:
+        return None
+    return kind, k
 
 
 # ---------------------------------------------------------------- time and processes
@@ -237,6 +255,7 @@ class Slot:
         self.lock_path = self.root / f"{stem}.lock"
         self._fd: int | None = None
         self.state: dict = {}
+        self._aliases: list[Path] = []
 
     def __enter__(self) -> "Slot":
         self.root.mkdir(parents=True, exist_ok=True)
@@ -250,8 +269,28 @@ class Slot:
                     break
                 except OSError:
                     time.sleep(0.05)
-        self.state = self._read()
+        self.state = self._read(self.path)
+        self._adopt_aliases()
         return self
+
+    def _adopt_aliases(self) -> None:
+        """Merge a file of this slot under another spelling of its name (a case-sensitive disk keeps both)."""
+        for p in self.root.glob(f"{self.kind}.*.json"):
+            if p.name == self.path.name or key_of_file(p) != (self.kind, self.key):
+                continue
+            with contextlib.suppress(OSError):
+                if self.path.exists() and os.path.samefile(p, self.path):
+                    continue      # a case-insensitive disk: the same file, read already
+            other = self._read(p)
+            st = self.state
+            if st["holder"] is None:
+                st["holder"] = other["holder"]
+            tokens = {w["token"] for w in st["waiting"]}
+            st["waiting"] += [w for w in other["waiting"] if w["token"] not in tokens]
+            if other["settle_until"] and (st["settle_until"] is None
+                                          or parse(other["settle_until"]) > parse(st["settle_until"])):
+                st["settle_until"] = other["settle_until"]
+            self._aliases.append(p)
 
     def __exit__(self, *exc) -> None:
         if self._fd is None:
@@ -267,33 +306,38 @@ class Slot:
             os.close(self._fd)
             self._fd = None
 
-    def _read(self) -> dict:
+    def _read(self, path: Path) -> dict:
         empty = {"key": self.key, "kind": self.kind, "holder": None, "waiting": [], "settle_until": None}
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return empty
         except (OSError, ValueError):
-            print(f"slot: {self.path} was unreadable, starting it empty", file=sys.stderr)
+            print(f"slot: {path} was unreadable, starting it empty", file=sys.stderr)
             return empty
         state, dropped = _clean(data, empty)
         if dropped:
-            print(f"slot: {self.path} had entries of the wrong shape ({', '.join(dropped)}), dropped them",
+            print(f"slot: {path} had entries of the wrong shape ({', '.join(dropped)}), dropped them",
                   file=sys.stderr)
         return state
 
     def write(self) -> None:
         st = self.state
+        st["key"], st["kind"] = self.key, self.kind
         if st["holder"] is None and not st["waiting"] and st["settle_until"] is None:
             with contextlib.suppress(FileNotFoundError):
                 self.path.unlink()
-            return
-        tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(st, f, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.path)
+        else:
+            tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(st, f, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        for p in self._aliases:   # merged into the canonical file above
+            with contextlib.suppress(FileNotFoundError):
+                p.unlink()
+        self._aliases = []
 
     # ---- the rules, applied under the lock
 
@@ -309,26 +353,36 @@ class Slot:
             if not pid_alive(h.get("pid")):
                 why = f"pid {h.get('pid')} is gone or cannot be checked"
             elif held < -FUTURE_SLACK_S:
-                why = "its since lies in the future (the clock went back)"
+                # the clock went back under a live holder: never a second holder beside it;
+                # its hold counts from now, so the maximum still bounds it
+                notes.append(f"slot: {h['by']} on {self.key} ({self.kind}) held since {h['since']}, in the "
+                             f"future (the clock went back); its start is set to now")
+                h["since"], h["t"] = iso(at), at.timestamp()
             elif held > limit * 60:
                 why = f"held {_minutes(held)}, over the maximum of {limit:g} min"
             if why:
                 notes.append(f"slot: passed over {h['by']} on {self.key} ({self.kind}): {why} "
                              f"(held since {h['since']})")
                 st["holder"] = None
-        keep = []
-        for w in st["waiting"]:
-            alive = pid_state(w.get("pid"))
-            if alive is None:     # liveness cannot be asked: only then does not-seen count
-                alive = (at - parse(w.get("seen", w["since"]))).total_seconds() <= WAITER_STALE_S
-            if alive:
-                keep.append(w)
-        st["waiting"] = keep
+        # a waiter leaves the line when its own until has passed, whatever its pid says, or its process
+        # is gone; one that cannot be asked (Windows) stays until its until
+        st["waiting"] = [w for w in st["waiting"]
+                         if at <= parse(w["until"]) and pid_state(w.get("pid")) is not False]
         if st["settle_until"]:
             end = parse(st["settle_until"])
-            if at >= end or end > at + dt.timedelta(minutes=MAX_SETTLE_MIN, seconds=FUTURE_SLACK_S):
+            if end > at + dt.timedelta(minutes=MAX_SETTLE_MIN, seconds=FUTURE_SLACK_S):
+                notes.append(f"slot: {self.key} ({self.kind}) settle_until {st['settle_until']} lies past "
+                             f"the cap of {MAX_SETTLE_MIN} min, dropped it")
+                st["settle_until"] = None
+            elif at >= end:
                 st["settle_until"] = None
         return notes
+
+    def fresh(self, at: dt.datetime) -> list[dict]:
+        """Waiters seen recently enough to be granted; the others keep their place but are skipped."""
+        window = max(FRESH_S, 10 * _poll())
+        return [w for w in self.state["waiting"]
+                if (at - parse(w.get("seen", w["since"]))).total_seconds() <= window]
 
     def place_of(self, token: str | None) -> int:
         for i, w in enumerate(self.state["waiting"], 1):
@@ -380,6 +434,7 @@ def _clean(data, empty: dict) -> tuple[dict, list[str]]:
         try:
             ok = (isinstance(w, dict) and isinstance(w.get("by"), str) and isinstance(w.get("token"), str)
                   and parse(w.get("since")) is not None and ("seen" not in w or parse(w["seen"]) is not None)
+                  and parse(w.get("until")) is not None
                   and isinstance(w.get("pid"), int))
         except ValueError:
             ok = False
@@ -419,15 +474,20 @@ def _why_not(slot: Slot, at: dt.datetime, place: int) -> str:
         reason = f"held by {h['by']} (pid {h['pid']}) since {h['since']} ({_minutes(held)})"
     elif st["settle_until"]:
         reason = f"settling after a merge until {st['settle_until']}"
+    elif st["waiting"]:
+        ahead = slot.fresh(at) or st["waiting"]
+        reason = f"{ahead[0]['by']} is first in line"
     else:
-        reason = f"{st['waiting'][0]['by']} is first in line"
+        reason = "free now, but the wait ran out before it was granted"
     return f"{reason}; you are place {place} in line"
 
 
 def take(key: str, kind: str, by: str, wait_min: float, pid: int, hold_min: float) -> int:
     deadline = time.monotonic() + wait_min * 60
+    until = iso(now() + dt.timedelta(minutes=wait_min))
     token = f"{os.getpid()}-{secrets.token_hex(4)}"
     joined = False
+    tried = False
 
     def leave() -> None:
         if not joined:
@@ -449,8 +509,18 @@ def take(key: str, kind: str, by: str, wait_min: float, pid: int, hold_min: floa
                     joined = False
                     print(f"slot: {key} ({kind}) already held by {by} since {h['since']}")
                     return EXIT_OK
-                first = not st["waiting"] or st["waiting"][0].get("token") == token
-                if h is None and st["settle_until"] is None and first:
+                place = s.place_of(token if joined else None)
+                if tried and time.monotonic() >= deadline:     # own deadline first, never granted past it
+                    line = _why_not(s, at, place)
+                    st["waiting"] = [w for w in st["waiting"] if w.get("token") != token]
+                    joined = False
+                    s.write()
+                    print(f"slot: {key} ({kind}) not granted within {wait_min:g} min: {line}")
+                    return EXIT_NOT_GRANTED
+                tried = True
+                fresh = [w for w in s.fresh(at) if w.get("token") != token]
+                ahead = [w for w in fresh if s.place_of(w["token"]) < place]
+                if h is None and st["settle_until"] is None and not ahead:
                     st["waiting"] = [w for w in st["waiting"] if w.get("token") != token]
                     st["holder"] = {"by": by, "pid": pid, "since": iso(at), "hold_min": hold_min,
                                    "t": at.timestamp()}
@@ -458,7 +528,6 @@ def take(key: str, kind: str, by: str, wait_min: float, pid: int, hold_min: floa
                     joined = False
                     print(f"slot: {key} ({kind}) granted to {by} (pid {pid}), hold up to {hold_min:g} min")
                     return EXIT_OK
-                place = s.place_of(token if joined else None)
                 if time.monotonic() >= deadline:
                     line = _why_not(s, at, place)
                     if joined:
@@ -470,7 +539,7 @@ def take(key: str, kind: str, by: str, wait_min: float, pid: int, hold_min: floa
                 mine = next((w for w in st["waiting"] if w.get("token") == token), None)
                 if mine is None:
                     st["waiting"].append({"by": by, "since": iso(at), "pid": os.getpid(),
-                                          "token": token, "seen": iso(at)})
+                                          "token": token, "seen": iso(at), "until": until})
                     joined = True
                 else:
                     mine["seen"] = iso(at)
@@ -509,16 +578,13 @@ def free(key: str, kind: str, by: str, settle_min: float | None) -> int:
 def _all_slots(key: str | None) -> list[tuple[str, str]]:
     found = []
     root = state_dir()
-    if key is not None:
-        return [(key, k) for k in KINDS if (root / f"{_stem(key, k)}.json").exists()]
     if not root.is_dir():
         return []
     for p in sorted(root.glob("*.json")):
-        kind, _, quoted = p.stem.partition(".")
-        k = normalize_key(unquote(quoted))
-        if kind in KINDS and k is not None and p.name == f"{_stem(k, kind)}.json":
-            found.append((k, kind))
-    return found
+        hit = key_of_file(p)
+        if hit is not None and (hit[1], hit[0]) not in found:
+            found.append((hit[1], hit[0]))
+    return [f for f in found if key is None or f[0] == key]
 
 
 def _line(v: dict, at: dt.datetime) -> str:
