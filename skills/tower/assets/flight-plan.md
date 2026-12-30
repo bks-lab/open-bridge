@@ -9,7 +9,13 @@ Every number has a source or is marked as an estimate.
 
 ## Flight plan
 
-As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which machine>. By: <time, or none>.
+As of <YYYY-MM-DD HH:MM>. Finished means: <sent | signed | decided | merged | running on which machine>. By: <time, or none>.
+
+| Shared gate | Passes one thing in | Who else uses it | Source |
+|---|---|---|---|
+| the lawyer's review | 2 days, up to five contracts at once | sales | her mail of 12 January |
+
+Only for code:
 
 | Repository | Target branch | Required checks | One full run | Reused after a merge when | Who else lands there |
 |---|---|---|---|---|---|
@@ -24,7 +30,7 @@ As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which 
 | 1 | export: feat/export, search: fix/search | 14:30 | | planned |
 | alone | signin: feat/passkey (risky) | after 1 | | planned |
 
-Sum: 2 landings x 27 min x 2 = 108 min, there are 180 min.
+Sum: 2 landings x 27 min x 2 for things that come back = 108 min, there are 180 min.
 Falls out if it gets tight: <what>.
 
 ## Permissions
@@ -39,13 +45,15 @@ Falls out if it gets tight: <what>.
 
 | Measure | Value |
 |---|---|
-| CI runs per landed part | |
-| merges whose result was reused | |
+| passes through the gate per thing landed (code: CI runs per part) | |
 | questions about the state | |
 | permissions asked after the start | |
 ```
 
 ## The permissions, in one message
+
+Only the lines this flight needs, others in the same form: "Ask the three venues for a price in your name, text below" or
+"Spend up to 200 euros on the room" is a line too. Lines 2, 4 and 6 are only for code. Sending stays the person's click unless their rules say otherwise.
 
 ```text
 Permissions for <projects>, until <date and time>. Yes, no or your own words per line:

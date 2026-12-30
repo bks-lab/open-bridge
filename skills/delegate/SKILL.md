@@ -309,5 +309,5 @@ Correct the list first, and start the listener with `--repeat` (section 7). A pa
 [`spec-kickoff`](../spec-kickoff/SKILL.md) when the goal needs a spec before it can be
 split · [`repo-readiness`](../repo-readiness/SKILL.md) when a repository has no way to
 prove a change · [`board-pilot`](../board-pilot/SKILL.md) when a board, not a person in
-chat, hands out the work · [`tower`](../tower/SKILL.md) when several projects share a
+chat, hands out the work · [`tower`](../tower/SKILL.md) when the way itself is open, or several projects share a
 pipeline or a machine · [`docs/inbox.md`](../../docs/inbox.md) for decisions
