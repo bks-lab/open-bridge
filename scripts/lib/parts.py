@@ -108,12 +108,21 @@ def shaky(parts: list[dict]) -> list[str]:
     return [f"{p['id']} builds on {', '.join(wait)}, which is not checked" for p in parts if (wait := unmet(parts, p["id"]))]
 
 
-def overview(parts: list[dict]) -> dict:
-    """{done, total, can_start, waits_for_you}: total leaves dropped parts out"""
-    by_id = {p["id"]: p for p in parts}
+def ci_wait(part: dict, ci: str | None) -> bool:
+    """Whether a part in `decision` waits for its CI and not for the person: checked, and the CI of its open pull request
+    still runs (`ci`: "running", or what else the caller knows, None for unknown or a pull request that is not open).
+    Derived, never a state of its own: the yes is the person's once the CI has spoken"""
+    return part.get("state") == "decision" and _said(part, "checked") and _said(part, "pr") and ci == "running"
+
+
+def overview(parts: list[dict], ci: dict | None = None) -> dict:
+    """{done, total, can_start, waits_for_you, ci_running}: total leaves dropped parts out; `ci`: {"owner/repo#n": word}
+    of the open pull requests whose CI is known, so a checked part whose CI still runs waits for that, not for you"""
+    by_id, ci = {p["id"]: p for p in parts}, ci or {}
+    running = [p["id"] for p in parts if ci_wait(p, ci.get(p.get("pr") or ""))]
     return {"done": sum(p["state"] == "done" for p in parts), "total": sum(p["state"] != "dropped" for p in parts),
             "can_start": [p["id"] for p in parts if p["state"] == "open" and all(ground(by_id[n]) for n in p.get("needs") or [])],
-            "waits_for_you": [p["id"] for p in parts if p["state"] == "decision"]}
+            "waits_for_you": [p["id"] for p in parts if p["state"] == "decision" and p["id"] not in running], "ci_running": running}
 
 
 def live_notes(parts: list[dict], states: dict, heads: dict | None = None) -> list[str]:
@@ -162,9 +171,9 @@ def block(parts: list[dict], nl: str = "\n") -> str:
     return nl.join(["parts:", *lines]) + nl
 
 
-def render(parts: list[dict], notes: list[str] = ()) -> str:
-    """The list for the terminal"""
-    o = overview(parts)
+def render(parts: list[dict], notes: list[str] = (), ci: dict | None = None) -> str:
+    """The list for the terminal; `ci` as for overview"""
+    o = overview(parts, ci)
     out = [f"{o['done']} of {o['total']} done"]
     width = max(len(p["id"]) for p in parts)
     for p in parts:
@@ -175,5 +184,7 @@ def render(parts: list[dict], notes: list[str] = ()) -> str:
         out.append(f"can start: {', '.join(o['can_start'])}")
     if o["waits_for_you"]:
         out.append(f"waits for you: {', '.join(o['waits_for_you'])}")
+    if o["ci_running"]:
+        out.append(f"checked, CI running: {', '.join(o['ci_running'])}")
     out += shaky(parts)
     return "\n".join([*out, *(f"live: {n}" for n in notes)])

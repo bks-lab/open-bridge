@@ -6,7 +6,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/htm-preact-3.1.1.module.js'
 import { T, language } from '../text.js'
-import { canTab, duration, errorText, filesOn, FILES_PAGE, formatDay, isoDate, personOf, replySend } from '../logic.js'
+import { canTab, clockTime, duration, errorText, filesOn, FILES_PAGE, formatDay, isoDate, personOf, replySend } from '../logic.js'
 import { jumpToTab, pageTitleOf } from './home.js'
 import { TAB_MSG_MAX, WORKERS_PAGE } from './nav.js'
 import { Btn, Dot, Icon, Spinner } from './parts.js'
@@ -21,12 +21,13 @@ const MARKS = {
   decision: 'M8 1.6 14.4 8 8 14.4 1.6 8zM8 5.2v3.4M8 10.8v.1',
   answered: 'M2.5 3.2h11v7.6H7.4L4.6 13.4v-2.6H2.5zM5.4 7l1.8 1.7 3.4-3.4',
   stuck: 'M8 2 14.6 13.6H1.4zM8 6.2v3.6M8 11.8v.1',
+  ci_wait: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 4.4V8l2.4 1.6',
   dropped: 'M4 4l8 8M12 4l-8 8',
 }
 export const TWICE_MS = 800                            // a second click this soon belongs to the first one
 const SHIFT_MS = 500                            // a button that moved this short ago is not what the person aimed at
 const NAMED = 6                                 // so many are named, the rest is counted
-const BAR = ['done', 'stuck', 'decision', 'answered', 'checking', 'building', 'open']
+const BAR = ['done', 'stuck', 'decision', 'answered', 'ci_wait', 'checking', 'building', 'open']
 
 const Mark = ({ of }) => html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"
   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d=${MARKS[of]} stroke-dasharray=${of === 'open' ? '2.2 2.6' : undefined} />${of === 'building' ? html`<path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" stroke="none" />` : null}</svg>`
@@ -284,13 +285,25 @@ export function useSteps(data, c, root) {
   }
 }
 
-/** What stands under a part: who works on it, what it waits for, and a red CI the state itself does not name */
+// how an open pull request's words are marked; what needs nobody has no dot
+const PULL_DOT = { conflict: 'danger', failing: 'danger', cancelled: 'warning', not_started: 'warning' }
+
+/** What the open pull request of a part says, in plain words: [kind, words], a conflict with its target first, then its
+ *  CI where the state does not say it already, then how far it is behind its target */
+export function pullWords(p) {
+  const d = T().delegations
+  if (p.github !== 'open') return []
+  return [p.conflict ? ['conflict', d.conflict] : null, p.ci && d.ci[p.ci] && !['stuck', 'ci_wait'].includes(p.shown) ? [p.ci, d.ci[p.ci === 'passed' && p.required_unknown ? 'passed_unsure' : p.ci]] : null,
+    p.behind ? ['behind', d.behind(p.behind)] : null].filter(Boolean)
+}
+
+/** What stands under a part: who works on it, what it waits for, and what its pull request says */
 function Foot({ p }) {
   const d = T().delegations
   const rows = [p.agents.length ? html`<${Dot} token="success" pulse />${d.agents(p.agents.length)}` : null,
     p.state === 'open' && !p.agents.length ? (p.waits_for.length ? d.waitsFor(p.waits_for.length) : d.canStart) : null,
     p.held ? heldWord(p.held) : null, p.answer ? d.given[p.answer] : null,
-    p.github === 'open' && p.ci === 'failing' && p.shown !== 'stuck' ? html`<${Dot} token="danger" />${d.ci.failing}` : null].filter(Boolean)
+    ...pullWords(p).map(([kind, words]) => html`${PULL_DOT[kind] ? html`<${Dot} token=${PULL_DOT[kind]} />` : null}<span data-pull=${kind}>${words}</span>`)].filter(Boolean)
   return rows.length ? html`<span class="dlg-feet">${rows.map((x, i) => html`<span class="dlg-foot" key=${i}>${x}</span>`)}</span>` : null
 }
 
@@ -483,7 +496,7 @@ function Card({ card, s, c, h, place }) {
   const count = st => card.parts.filter(p => p.shown === st).length
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
   const asks = staysOpen(card).length > 0
-  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
+  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : card.waits_you?.length ? d.asksHere(card.waits_you.length) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null, movedWord(card.quiet_since_ms, s)]
   return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
     <div class="dlg-card-head"><div><h4 class="dlg-title" id=${titleId(card)} tabindex="-1" data-head=${card.key}>${isolated(card.title)}</h4><p class="muted small"><${Dots} list=${meta} /></p></div>
@@ -495,9 +508,48 @@ function Card({ card, s, c, h, place }) {
     ${card.no_close ? html`<p class="muted small">${d.noClose[card.no_close]}</p>` : null}
     ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     <${There} card=${card} s=${s} c=${c} h=${h} />
-    ${card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
+    ${card.unseen ? html`<${Unseen} card=${card} s=${s} c=${c} />` : null}
+    ${card.gone ? html`<p class="dlg-start dlg-gone small" role="status" data-spot=${`start/${card.key}`}><${Warn}>${d.lost.title}<//> <span class="muted">${d.lost.since(atWord(card.gone.since_ms, s))}</span>
+      ${card.start && !personOf(s) ? html`<${Btn} variant="primary" busy=${!!h.went[card.key]?.busy} u="project-resume" onClick=${e => h.goOn(card, place, e)}>${d.lost.resume}<//>` : null}</p>`
+      : card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
+    <${Still} card=${card} s=${s} />
     <${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} />
   </section>`
+}
+
+/** Nobody tied is there, but a session tied to nothing works and may be the coordinator: no start, the way to its tab */
+function Unseen({ card, s, c }) {
+  const d = T().delegations
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [why, setWhy] = useState(null)
+  const names = card.unseen.map(x => x.name).join(', ')
+  const go = async () => {          // "Start anyway", confirmed with exactly these names (actions_work.py v_coordinator_start anyway)
+    setBusy(true)
+    const res = (await c.projectCoordinator(card.slug, card.next_said ?? '', card.anyway)) ?? {}
+    setBusy(false); setSure(false); setWhy(res.ok ? null : res.why ?? null)
+  }
+  return html`<div class="dlg-there dlg-unseen small" role="status" data-spot=${`unseen/${card.key}`}><p><${Warn}>${d.lost.unseen}<//> <span class="muted">${d.lost.maybe}</span></p>
+    <ul>${card.unseen.map(x => html`<li key=${x.id}>${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-unseen-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(x.name)}</button>` : html`<span>${isolated(x.name)}</span>`}
+      <${Btn} size="sm" variant="ghost" u="project-unseen-not" onClick=${() => c.act('session_unlink', { session: x.sid, slug: card.slug })}>${d.lost.notThis}<//></li>`)}</ul>
+    ${card.anyway && !sure ? html`<div class="btn-row"><${Btn} size="sm" variant="secondary" u="project-anyway" onClick=${() => setSure(true)}>${d.lost.anyway}<//></div>` : null}
+    ${card.anyway && sure ? html`<div class="dlg-sure" role="alert"><p>${d.lost.sure(names)}</p><div class="btn-row">
+      <${Btn} variant="primary" busy=${busy} u="project-anyway-sure" onClick=${go}>${d.lost.go}<//><${Btn} variant="ghost" onClick=${() => setSure(false)}>${d.cancel}<//></div></div>` : null}
+    ${why ? html`<p class="dlg-said">${why}</p>` : null}</div>`
+}
+
+/** The time of the day it was, today; the day before that */
+const sinceAt = (ms, s) => (isoDate(ms) === isoDate(s.now || Date.now()) ? clockTime(ms) : dayWord(ms))
+const atWord = (ms, s) => (isoDate(ms) === isoDate(s.now || Date.now()) ? T().delegations.still.at(clockTime(ms)) : T().delegations.still.on(dayWord(ms)))
+
+/** A project where nothing moved for a while and nothing waits for the person: since when, and what it waits for */
+export function Still({ card, s, row = false }) {
+  const d = T().delegations
+  const x = card.still
+  if (!x) return null
+  const w = x.waits
+  const what = w ? html` <span class="muted"><${Said} words=${d.still.waits[w.kind]} put=${{ ids: w.parts ? bold(w.parts.map(id => card.parts.find(p => p.id === id)?.what ?? id).join(', ')) : null, text: w.text ? isolated(d.quoted(w.text)) : null }} /></span>` : null
+  return html`<p class=${`dlg-still small${row ? ' dlg-row-told' : ''}`} role="status" data-still=${card.key}><${Warn}>${d.still.since(sinceAt(x.since_ms, s))}<//>${what}</p>`
 }
 
 /** Who is perhaps at it already, so that nothing is started beside them: each with the way to the tab, and "Not here",
@@ -540,12 +592,15 @@ function Row({ card, s, c, h, place }) {
     <p class="dlg-row-meta">${rests ? html`<span>${[count, card.stream ? d.stream : null, quiet ? d.quiet(dayWord(quiet)) : null].filter(Boolean).join(', ')}</span>`
       : html`<span class="dlg-state is-done"><${Mark} of="done" />${[count, movedWord(quiet, s)].filter(Boolean).join(', ')}</span>`}
       ${card.problem ? html`<${Warn}>${d.unreadable}<//>` : card.unsplit ? html`<span>${d.noParts}</span>` : null}
+      ${card.gone ? html`<${Warn}>${d.lost.title}<//>` : card.unseen ? html`<${Warn}>${d.lost.unseen}<//>` : null}
       ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : null}${next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
       ${stays.filter(x => !['parts', 'next', 'unread', 'there'].includes(x.kind)).map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
-      ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
+      ${rests && card.go_on && mine ? html`<${Btn} busy=${!!h.went[card.key]?.busy} u=${byTab ? 'project-message' : 'project-go-on'} onClick=${e => (byTab ? h.message(card.key, card.tab, place, e) : h.goOn(card, place, e))}>${card.gone && !byTab ? d.lost.resume : card.unsplit && !byTab ? d.startCoordinator : d.goOn}<//>` : null}
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
+    <${Still} card=${card} s=${s} row />
+    ${card.unseen ? html`<div class="dlg-row-told"><${Unseen} card=${card} s=${s} c=${c} /></div>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
     <${There} card=${card} s=${s} c=${c} h=${h} />
     ${card.no_close ? html`<p class="muted small dlg-row-told">${d.noClose[card.no_close]}</p>` : null}

@@ -152,6 +152,8 @@ def test_a_coordinator_on_its_way_is_work(b):
     b.page.start_begins("export")
     assert (b.card()["band"], b.card()["close"], b.card()["quiet_since_ms"], b.card()["starting"]) == ("now", None, None, True)
     b.page.start_came("export", None)
+    assert b.card()["starting"] is True                                  # it started: on its way until a session ties
+    b.world.clock.now += dg.START_GRACE_S * 1000 + 1
     assert b.card()["starting"] is False
     b.app.collector.hold(["export"])
     assert (b.card()["band"], b.card()["starting"]) == ("now", True)
@@ -326,7 +328,7 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     put(b, parts=[part("a")], updated=72 * HOUR)
     path = c.session(1, [5], prompt="Take over the project export and go on", status="busy")
     c.scan()
-    assert b.card()["go_on"] == {"how": "start"} and b.app.session_tasks() == {}
+    assert b.card()["go_on"] == {"how": "start"} and b.app.session_tasks() == {}       # it never had a coordinator: never blocked
     add(path, uses("Bash", command=command))
     c.scan()
     card = b.card()

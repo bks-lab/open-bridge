@@ -2871,6 +2871,8 @@ _PEOPLE = "assignees(first: 10) { nodes { login } } labels(first: 15) { nodes { 
 _COMMENTS = "comments(last: 5) { totalCount nodes { author { login } body createdAt url } }"
 _BOARDS = ('projectItems(first: 5) { nodes { project { title number } fieldValueByName(name: "Status") '
            '{ ... on ProjectV2ItemFieldSingleSelectValue { name } } } }')
+# what a pull request's CI says, read the same way as task.py reads it
+_CI = _load_module("pull_ci", ROOT / "scripts" / "lib" / "pull_ci.py")
 DETAIL_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
     "issueOrPullRequest(number: $number) { __typename "
@@ -2878,13 +2880,18 @@ DETAIL_QUERY = (
     f"milestone {{ title dueOn }} {_COMMENTS} {_BOARDS} "
     "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft } } } "
     f"... on PullRequest {{ number title url state isDraft body createdAt updatedAt mergedAt closedAt author {{ login }} "
-    f"{_PEOPLE} {_COMMENTS} {_BOARDS} headRefName baseRefName additions deletions changedFiles reviewDecision mergeable "
+    f"{_PEOPLE} {_COMMENTS} {_BOARDS} headRefName baseRefName isCrossRepository additions deletions changedFiles reviewDecision mergeable "
+    f"{_CI.REQUIRED} "
     "reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } "
     "latestReviews(first: 10) { nodes { author { login } state submittedAt } } "
-    "commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 40) { totalCount nodes { "
-    "... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } } "
+    f"commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state {_CI.CONTEXTS} }} }} }} }} "
     "closingIssuesReferences(first: 5) { nodes { number title url state } } } } } }")
 FAILED_CHECKS = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+PASSED_CHECKS = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+RUNNING_CHECKS = {"IN_PROGRESS", "QUEUED", "WAITING", "PENDING", "REQUESTED"}
+# how far a pull request's branch is behind its target, asked only for one of the same repository
+BEHIND_QUERY = ("query($owner: String!, $name: String!, $base: String!, $head: String!) { repository(owner: $owner, name: $name) { "
+                "ref(qualifiedName: $base) { compare(headRef: $head) { behindBy } } } }")
 
 
 def _nodes(value) -> list:
@@ -2924,7 +2931,13 @@ def detail_of(node: dict, ref: str) -> dict:
     contexts = rollup.get("contexts") if isinstance(rollup.get("contexts"), dict) else {}
     failing = [n.get("name") or n.get("context") for n in _nodes(contexts)
                if str(n.get("conclusion") or n.get("state") or "").upper() in FAILED_CHECKS]
-    running = [n.get("name") for n in _nodes(contexts) if str(n.get("status") or "").upper() in ("IN_PROGRESS", "QUEUED")]
+    running = [n.get("name") or n.get("context") for n in _nodes(contexts) if str(n.get("status") or "").upper() in RUNNING_CHECKS
+               or (not n.get("status") and str(n.get("state") or "").upper() in ("PENDING", "EXPECTED"))]
+    cancelled = [n.get("name") or n.get("context") for n in _nodes(contexts) if str(n.get("conclusion") or "").upper() == "CANCELLED"]
+    passed = sum(str(n.get("conclusion") or n.get("state") or "").upper() in PASSED_CHECKS for n in _nodes(contexts))
+    rule = ((node.get("baseRef") or {}).get("branchProtectionRule") or {}) if isinstance(node.get("baseRef"), dict) else {}
+    required = rule.get("requiredStatusCheckContexts") if isinstance(rule, dict) else None
+    present = {n.get("name") or n.get("context") for n in _nodes(contexts)}
     out["pr"] = {"head": node.get("headRefName"), "base": node.get("baseRefName"), "additions": node.get("additions"),
                  "deletions": node.get("deletions"), "files": node.get("changedFiles"),
                  "review": str(node.get("reviewDecision") or "").lower() or None,
@@ -2935,10 +2948,33 @@ def detail_of(node: dict, ref: str) -> dict:
                               "at": n.get("submittedAt")} for n in _nodes(node.get("latestReviews"))],
                  "checks": {"state": str(rollup.get("state") or "").lower() or None,
                             "total": contexts.get("totalCount") or 0, "failing": [f for f in failing if f][:10],
-                            "running": [r for r in running if r][:10]}}
+                            "running": [r for r in running if r][:10], "cancelled": [c for c in cancelled if c][:10], "passed": passed,
+                            # None where the rule cannot be read (it takes admin rights): what is required is then not known
+                            "required_missing": [r for r in required if isinstance(r, str) and r not in present][:10] if isinstance(required, list) else None,
+                            # the one meaning of it, the same as task.py's (lib/pull_ci.py)
+                            **_CI.ci_of(_nodes(contexts), rollup.get("state"), required)}}
     out["closes"] = [{"number": n.get("number"), "title": n.get("title"), "url": n.get("url"),
                       "state": str(n.get("state") or "").lower()} for n in _nodes(node.get("closingIssuesReferences"))]
     return out
+
+
+def _behind(ctx: Context, owner: str, name: str, node: dict) -> int | None:
+    """How many commits the target branch has that an open pull request's branch lacks; None where that is not known:
+    a branch of another repository, or no answer. A second small call, and never a reason for the detail to fail"""
+    base, head = node.get("baseRefName"), node.get("headRefName")
+    if node.get("isCrossRepository") is not False or not isinstance(base, str) or not isinstance(head, str) or not base or not head:
+        return None
+    ctx.deadline = time.monotonic() + ctx.timeout
+    try:
+        data = json.loads(ctx.run(["gh", "api", "graphql", "-f", f"query={BEHIND_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+                                   "-f", f"base=refs/heads/{base}", "-f", f"head=refs/heads/{head}"], timeout=ctx.timeout))
+        found = (((data.get("data") or {}).get("repository") or {}).get("ref") or {}).get("compare") or {}
+    except (SourceError, ValueError, AttributeError, TypeError):
+        return None
+    finally:
+        ctx.deadline = None
+    behind = found.get("behindBy") if isinstance(found, dict) else None
+    return behind if isinstance(behind, int) and not isinstance(behind, bool) and behind >= 0 else None
 
 
 def github_detail(root: Path, ref: str, fresh: bool = False, ctx: Context | None = None) -> tuple[int, dict]:
@@ -2972,6 +3008,8 @@ def github_detail(root: Path, ref: str, fresh: bool = False, ctx: Context | None
     finally:
         ctx.deadline = None
     out = {**detail_of(node, ref), "fetched_at": ctx.now.isoformat(timespec="seconds")}
+    if out["type"] == "pr" and out["state"] == "open":
+        out["pr"]["behind"] = _behind(ctx, owner, name, node)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")

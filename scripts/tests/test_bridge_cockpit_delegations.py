@@ -6,6 +6,7 @@ Neither GitHub nor a session of this machine is ever read.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import itertools
 import json
@@ -378,8 +379,7 @@ def test_an_agent_that_is_silent_for_a_while_is_not_gone(b):
 
 def test_a_part_that_waits_for_its_ci_is_not_stalled_and_one_with_red_ci_hangs(b):
     write_task(b.root, "export", [part("a", "checking", pr="acme/app#1"), part("b", "decision", pr="acme/app#2"), part("c", "checking", pr="acme/app#3")])
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "pending", "failing": [], "running": ["test"]}}},
-               "acme/app#2": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": checks(run("test", None, "IN_PROGRESS"), rollup="PENDING"), "acme/app#2": checks(run("test", "FAILURE"), rollup="FAILURE")}
     b.sessions()
     b.view()
     card = b.card()
@@ -789,7 +789,7 @@ def test_a_start_is_offered_only_where_nobody_is_there_and_somebody_should_hear(
     il.path_of(b.root, "export", dg.COORDINATOR, "json").unlink()
     b.sessions(session(1, "export", status="idle"))
     assert b.offered() is False
-    b.app.store.session_links().clear()
+    b.app.store.unlink_session(SID.format(1))                      # never its coordinator: an ended one offers Resume
     b.sessions()
     iid = b.items[0]["id"]
     b.items = [told(b, b.items[0], ("approve", 0))]
@@ -913,3 +913,335 @@ def test_the_route_answers_and_a_person_gets_nothing(b):
     assert "delegations" in access.OWNER_EVENTS and "delegations" not in access.PERSON_EVENTS
     assert access.STATE_NEUTRAL["delegations"] == {"on": False, "waiting": 0, "rev": 0} and "@delegations" not in access.PERSON_PAGES
     assert b.app.state_payload()["delegations"]["on"] is True
+
+
+# ------------------------------------------------------------ the watch: what a pull request says, CI, still, ended
+
+def briefing():
+    """scripts/briefing.py, which reads a pull request's detail for this page"""
+    import importlib.util
+    if "briefing" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("briefing", ROOT / "scripts" / "briefing.py")
+        sys.modules["briefing"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules["briefing"])
+    return sys.modules["briefing"]
+
+
+def run(name, conclusion=None, status="COMPLETED", at="2026-12-30T10:00:00Z"):
+    return {"name": name, "conclusion": conclusion, "status": status, "startedAt": at, "completedAt": at if status == "COMPLETED" else None}
+
+
+def checks(*nodes, rollup=None, required=None, mergeable=None, behind=None):
+    """What briefing.py detail says of a pull request with these check runs, read by the real detail_of"""
+    node = {"__typename": "PullRequest", "number": 1, "state": "OPEN", "mergeable": mergeable,
+            "baseRef": {"branchProtectionRule": {"requiredStatusCheckContexts": required} if required is not None else None},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup, "contexts": {"totalCount": len(nodes), "nodes": list(nodes)}}
+                                              if nodes or rollup else None}}]}}
+    pr = briefing().detail_of(node, "acme/app#1")["pr"]
+    return {"pr": {**pr, **({"behind": behind} if behind is not None else {})}}
+
+
+GREEN = (run("tests", "SUCCESS"), run("lint", "SKIPPED"))
+RUNNING = (run("tests", "SUCCESS"), run("e2e", None, "IN_PROGRESS"))
+
+
+def test_each_open_pull_request_says_in_plain_words_where_it_stands(b):
+    write_task(b.root, "export", [part(x, "checking", pr=f"acme/app#{i}") for i, x in enumerate("abcdefghij", 1)])
+    b.pulls = {"acme/app#1": checks(mergeable="CONFLICTING"),
+               "acme/app#2": checks({"context": "deploy/preview", "state": "EXPECTED"}, rollup="EXPECTED", mergeable="MERGEABLE"),
+               "acme/app#3": checks(run("build", "FAILURE"), run("build", "CANCELLED", at="2026-12-30T10:05:00Z"), rollup="FAILURE"),
+               "acme/app#4": checks(run("build", "CANCELLED"), run("build", "FAILURE", at="2026-12-30T10:05:00Z"), rollup="FAILURE"),
+               "acme/app#5": checks(run("tests", "FAILURE"), run("e2e", None, "IN_PROGRESS"), rollup="PENDING"),
+               "acme/app#6": checks(*RUNNING, rollup="PENDING", behind=57),
+               "acme/app#7": checks(run("tests", "CANCELLED"), run("tests", "SUCCESS", at="2026-12-30T11:00:00Z"), rollup="SUCCESS", required=["tests"], behind=0),
+               "acme/app#8": checks(run("tests", "SUCCESS"), rollup="SUCCESS", required=["tests", "e2e"]),
+               "acme/app#9": checks(*GREEN, rollup="SUCCESS")}               # the required checks could not be read
+    b.sessions(session(1, "export"))
+    b.view()
+    got = {p["id"]: (p["ci"], p["conflict"], p["behind"], p["required_unknown"]) for p in b.card()["parts"]}
+    assert got == {"a": ("not_started", True, None, False), "b": ("not_started", False, None, False), "c": ("cancelled", None, None, False),
+                   "d": ("failing", None, None, False), "e": ("failing", None, None, False), "f": ("running", None, 57, False),
+                   "g": ("passed", None, 0, False), "h": ("not_started", None, None, False), "i": ("passed", None, None, True),
+                   "j": (None, None, None, False)}
+
+
+def test_an_answer_kept_from_before_without_the_word_is_unknown_never_green():
+    assert dg.ci_of({"state": "success", "total": 3, "passed": 3, "failing": [], "running": []}) == (None, None)
+    assert dg.ci_of({"ci": "passed", "required_known": False}) == ("passed", False) and dg.ci_of(None) == (None, None)
+
+
+def test_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_the_person(b):
+    write_task(b.root, "export", [part("a", "decision", checked="Kim ran it", pr="acme/app#1"), part("b", "decision", checked="Kim ran it", pr="acme/app#2")])
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING"), "acme/app#2": checks(*GREEN, rollup="SUCCESS")}
+    b.sessions(session(1, "export"))
+    b.view()
+    card = b.card()
+    assert [p["shown"] for p in card["parts"]] == ["ci_wait", "decision"]
+    assert card["contradictions"] == [{"kind": "no_question", "parts": ["b"], "red": []}]       # a needs no question yet
+    b.items = None                                      # an inbox that did not answer: the list alone counts
+    b.app.inbox_cache = (0.0, None)
+    b.view()
+    assert b.page.state()["waiting"] == 1
+    b.pulls["acme/app#1"] = checks(*GREEN, rollup="SUCCESS")
+    b.page.pulls.clear()
+    b.view()
+    assert by_id(b.card())["a"]["shown"] == "decision" and b.page.state()["waiting"] == 2
+
+
+def stands(b, minutes):
+    b.world.clock.now += minutes * 60_000
+    return b.card()["still"]
+
+
+def test_a_project_where_nothing_moved_for_a_while_stands_still_and_says_what_it_waits_for(b):
+    path = write_task(b.root, "export", [part("plan", "done"), part("api", "checking", pr="acme/app#1")])
+    at(path, b.world.clock.now)
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING")}
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}
+    b.sessions(session(1, "export", status="idle"))
+    b.view()
+    assert b.card()["still"] is None
+    since = b.world.clock.now
+    assert stands(b, 24) is None
+    assert stands(b, 2) == {"since_ms": since, "waits": {"kind": "ci", "parts": ["api"]}}
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}       # its session wrote again
+    assert b.card()["still"] is None
+    b.app.cfg = dataclasses.replace(b.app.cfg, projects_still_min=60)
+    assert stands(b, 30) is None and stands(b, 31)["since_ms"] == b.world.clock.now - 61 * 60_000
+    b.items = [question(key="delegate:export:api:merge")]            # it waits for the person: no word about standing still
+    b.app.inbox_cache = (0.0, None)
+    assert b.card()["still"] is None
+
+
+def test_a_part_that_changes_or_a_pull_request_that_moves_is_movement(b):
+    write_task(b.root, "export", [part("api", "building", pr="acme/app#1")])
+    b.pulls = {"acme/app#1": checks(mergeable="CONFLICTING")}
+    b.sessions(session(1, "export", status="idle"))
+    b.world.clock.now += 3 * 3_600_000
+    assert b.card()["still"]["waits"] == {"kind": "conflict", "parts": ["api"]}
+    write_task(b.root, "export", [part("api", "checking", pr="acme/app#1")])
+    assert b.card()["still"] is None                                 # its part moved
+    b.world.clock.now += 3 * 3_600_000
+    assert b.card()["still"] is not None
+    b.pulls = {"acme/app#1": checks(run("tests", None, "IN_PROGRESS"), rollup="PENDING", mergeable="MERGEABLE")}
+    b.page.pulls = {k: {**v, "at": 0} for k, v in b.page.pulls.items()}     # due again
+    b.page.asked_ms = None
+    assert b.card()["still"] is None                                 # its pull request moved
+
+
+def test_the_time_to_stand_still_is_a_setting(tmp_path):
+    from lib.bridge_cockpit.config import load_web_config
+    cfg = lambda value: load_web_config(tmp_path, {"cockpit": {"projects": value}})       # noqa: E731
+    assert load_web_config(tmp_path, {}).projects_still_min == 25
+    assert cfg({"still_minutes": 90}).projects_still_min == 90 and not cfg({"still_minutes": 90}).config_warnings
+    for bad in (0, -5, "soon", True, 1.5, 99999):
+        assert cfg({"still_minutes": bad}).projects_still_min == 25 and len(cfg({"still_minutes": bad}).config_warnings) == 1, bad
+
+
+def test_a_coordinator_that_ended_with_parts_open_is_named_and_resumed_only_on_a_click(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building"), part("page", needs=["api"])])
+    drives(b, "launch")
+    launched = []
+    b.app.tabs.poll = lambda *a, **k: None
+    b.world.runner.handlers["workplace.launch"] = lambda argv: launched.append(argv) or ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
+    b.sessions(session(1, "export", status="idle"))
+    assert b.card()["gone"] is None and b.card()["start"] is False
+    alive = b.world.clock.now
+    b.world.clock.now += 60_000
+    b.sessions()                                                     # its process ended, and its agents with it
+    card = b.card()
+    assert card["gone"] == {"since_ms": alive, "name": "session 1"}
+    assert card["start"] is True and card["still"] is None and launched == []      # offered, never started by itself
+    b.world.act("coordinator_start", slug="export")
+    [argv] = launched
+    assert argv[argv.index("--mode") + 1] == "delegate" and argv[argv.index("--items") + 1] == "export"
+
+
+def test_a_listener_whose_process_ended_is_a_coordinator_that_ended(b):
+    import subprocess
+    write_task(b.root, "export", [part("api", "building")])
+    b.sessions()
+    assert b.card()["gone"] is None                                  # nobody was ever there: no word of an end
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    il._write(il.path_of(b.root, "export", dg.COORDINATOR, "json"), {"pid": dead.pid, "started": "gone"})
+    assert b.card()["gone"]["name"] is None
+    write_task(b.root, "export", [part("api", "done")])
+    assert b.card()["gone"] is None                                  # nothing is open any more
+
+
+# ------------------------------------------------------------ what a checker found in a sandbox
+
+def launcher(b):
+    drives(b, "launch")
+    b.launched = []
+    b.app.tabs.poll = lambda *a, **k: None
+    b.world.runner.handlers["workplace.launch"] = lambda argv: b.launched.append(argv) or ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
+
+
+def later(b, n, state="busy", minutes=2):
+    """A session tied to nothing that started a while after now: after a coordinator last seen now"""
+    b.world.clock.now += minutes * 60_000
+    x = session(n, None, status=state)
+    x["started_ms"] = x["began_ms"] = int(b.world.clock.now)
+    return x
+
+
+@pytest.mark.parametrize("state", ["busy", "unknown", "shell"])
+def test_an_untied_session_that_started_after_the_coordinator_ended_may_be_it(b, state):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    plain = later(b, 2, state)                             # a plain tab, nothing read of it yet: a /clear, or a coordinator not tied yet
+    b.sessions(plain)
+    card = b.card()
+    assert card["gone"] is None and card["start"] is False and card["go_on"] is None
+    assert card["unseen"] == [{"id": "s2", "sid": SID.format(2), "name": "session 2", "tab": {"ref": "surface:2", "name": "tab 2", "workspace": "Export", "state": "working"}}]
+    assert card["anyway"] == dg.anyway_of(card["unseen"])
+    with pytest.raises(Exception) as refused:              # no confirmation: refused, naming who may be it
+        b.world.act("coordinator_start", slug="export")
+    assert refused.value.code == "coordinator_unseen" and "session 2" in str(refused.value) and b.launched == []
+    with pytest.raises(Exception) as refused:              # a confirmation of other names than these is none
+        b.world.act("coordinator_start", slug="export", anyway="0" * 16)
+    assert refused.value.code == "coordinator_unseen" and b.launched == []
+    b.world.act("coordinator_start", slug="export", anyway=card["anyway"])    # Start anyway, confirmed
+    assert len(b.launched) == 1
+
+
+def test_a_session_that_rests_or_started_before_the_coordinator_was_last_seen_is_no_candidate(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    early = session(2, None, status="busy")                # there already while the coordinator was, by its own first entry
+    early["began_ms"] = 1
+    b.sessions(session(1, "export", status="idle"), early)
+    b.card()
+    b.world.clock.now += 60_000
+    b.sessions(early)
+    card = b.card()
+    assert card["gone"]["name"] == "session 1" and card["unseen"] is None and card["start"] is True
+    b.sessions(early, later(b, 3, "idle"))                 # it rests: it could not be at work as a coordinator
+    assert b.card()["unseen"] is None and b.card()["start"] is True
+
+
+def test_a_live_session_in_the_process_of_the_coordinator_is_the_coordinator_after_a_clear(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.world.clock.now += 60_000
+    cleared = session(5, None, status="busy")              # a /clear: a new id in the same process, which started long ago
+    cleared["pid"] = 1
+    b.sessions(cleared)
+    card = b.card()
+    assert card["gone"] is None and card["start"] is False and card["go_on"] is None and card["unseen"] is None
+    with pytest.raises(Exception) as refused:
+        b.world.act("coordinator_start", slug="export")
+    assert refused.value.code == "coordinator_there" and b.launched == []
+
+
+def test_a_busy_session_in_the_coordinators_process_moves_the_project_so_it_never_stands_still(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    cleared = session(5, None, status="busy")
+    cleared["pid"] = 1
+    b.sessions(cleared)
+    b.world.clock.now += 3 * 3_600_000                     # long after anything was seen to move
+    assert b.card()["still"] is None and b.card()["gone"] is None
+
+
+@pytest.mark.parametrize("state", ["idle", "busy"])
+def test_the_same_pid_with_another_process_start_is_a_new_process_not_the_coordinator(b, state):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    reused = later(b, 5, state)                            # the system gave the pid to an unrelated process later on
+    reused["pid"] = 1
+    b.sessions(reused)
+    card = b.card()
+    if state == "idle":                                    # resting, and not the coordinator: it ended, Resume
+        assert card["gone"]["name"] == "session 1" and card["start"] is True and card["unseen"] is None
+    else:                                                  # at work: a candidate like any other session
+        assert [x["name"] for x in card["unseen"]] == ["session 5"] and card["start"] is False and card["anyway"]
+
+
+def test_a_session_whose_own_start_cannot_be_told_stays_a_candidate(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.world.clock.now += 60_000
+    b.sessions(session(2, None, status="busy"))            # another process, its process start long before, its own unknown
+    card = b.card()
+    assert [x["name"] for x in card["unseen"]] == ["session 2"] and card["gone"] is None and card["start"] is False and card["anyway"]
+
+
+def test_a_project_that_never_had_a_coordinator_is_never_blocked_by_a_busy_session_elsewhere(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(later(b, 2))
+    card = b.card()
+    assert card["gone"] is None and card["unseen"] is None and card["anyway"] is None
+    b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+
+
+def test_not_this_task_on_a_candidate_marks_it_no_coordinator_of_this_project(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    b.sessions(later(b, 2))
+    assert [x["name"] for x in b.card()["unseen"]] == ["session 2"]
+    b.world.act("session_unlink", session=SID.format(2), slug="export")
+    assert b.app.store.session_refused()[SID.format(2)].keys() == {"export"}
+    card = b.card()
+    assert card["unseen"] is None and card["gone"]["name"] == "session 1" and card["start"] is True
+
+
+def test_the_control_tab_and_a_run_of_a_program_are_no_candidates(b):
+    write_task(b.root, "export", [part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.card()
+    control = later(b, 3)
+    control["tab"]["is_control"] = True
+    b.sessions(control)
+    assert b.card()["gone"] is not None and b.card()["unseen"] is None
+
+
+def test_a_start_the_page_made_counts_as_starting_until_a_session_ties_or_the_grace_is_over(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.sessions()
+    assert b.card()["start"] is True
+    b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+    card = b.card()                                        # the tab is not there yet
+    assert card["starting"] is True and card["start"] is False and card["gone"] is None
+    with pytest.raises(Exception):
+        b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+    b.world.clock.now += dg.START_GRACE_S * 1000 + 1      # nothing came of it
+    assert b.card()["start"] is True and b.card()["gone"] is not None
+    b.world.act("coordinator_start", slug="export")
+    b.sessions(session(4, "export", status="busy"))        # now a session ties: the grace ends there
+    assert "export" not in b.page.started
+
+
+def test_a_project_with_a_part_that_waits_for_the_person_never_stands_still(b):
+    write_task(b.root, "export", [part("api", "decision", checked="Kim ran it", pr="acme/app#1"), part("page", "building")])
+    b.pulls = {"acme/app#1": checks(*GREEN, rollup="SUCCESS")}       # green, and no question in the inbox
+    b.sessions(session(1, "export", status="idle"))
+    b.world.clock.now += 3 * 3_600_000
+    card = b.card()
+    assert card["still"] is None and card["waits_you"] == ["api"]
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING")}     # while its CI runs it waits for the CI, not for you
+    b.page.pulls.clear()
+    b.page.asked_ms = None
+    card = b.card()
+    assert card["waits_you"] == [] and card["still"]["waits"] == {"kind": "ci", "parts": ["api"]}

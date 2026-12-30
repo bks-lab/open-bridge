@@ -14,6 +14,7 @@ import threading
 
 from .. import inbox_listen, work_find as wf
 from . import activity as act
+from . import delegations as dg
 from . import model as m
 from .describe import _module
 from .details import INBOX_ID_RE, inbox_facts, split_front
@@ -243,17 +244,22 @@ class WorkVerbs:
         ctx.delta()
         self.app.collector.request("both")
 
-    def v_coordinator_start(self, ctx: Ctx, slug: str, saw: str | None = None) -> None:
+    def v_coordinator_start(self, ctx: Ctx, slug: str, saw: str | None = None, anyway: str | None = None) -> None:
         """The coordinator of a task again, on a click only, and never beside anybody who works on the task or listens.
-        `saw`: the note on what comes next that the page showed; it may say by now not to go on"""
+        `saw`: the note on what comes next that the page showed; it may say by now not to go on. `anyway`: "Start anyway",
+        confirmed beside the sessions that may be its coordinator (delegations.py anyway_of), exactly those"""
         self.app.tabs.poll(asks=False)
         task = next((t for t in self.app.delegations.tasks() if t["slug"] == slug), None)
         if task is None:
             raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
         if saw is not None and saw != (task["next_said"] or ""):
             raise ActionError(409, "point_moved", self.tx["next_moved"], None)
-        if not self.app.delegations.nobody(slug):
+        page = self.app.delegations
+        if not page.unheld(slug):
             raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
+        maybe = page.candidates(slug)            # a session tied to nothing works: it may be the coordinator
+        if maybe and anyway != dg.anyway_of(maybe):
+            raise ActionError(409, "coordinator_unseen", self.tx["coordinator_unseen"].format(names=", ".join(x["name"] for x in maybe[:5])), None)
         self.start_coordinator(ctx, slug, task["title"])
 
     def start_coordinator(self, ctx: Ctx, slug: str, title: str) -> None:

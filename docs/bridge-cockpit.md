@@ -118,6 +118,7 @@ their defaults:
 | `files_scope` | `active` | which tasks are files in the Files view: `active` the `doing` and `review` ones, as before; `all` every task and stream but the closed ones, the queue as the order of the walk and every one in the list on the left, see [Every task as a file](cockpit-files.md#every-task-as-a-file). Any other value keeps `active` and is named in `status` |
 | `projects.routine` | `[briefing, debrief, doc-system, archive, checkup, inbox, calendar]` | the slash commands whose session the page Projects never lists as work without a project, however long it runs, see [Projects](#projects). Your list replaces this one; `[]` means no command is a routine |
 | `projects.signal` | `true` | each project's progress ("2 of 8") and one short status ("waits for you: 1", "stuck: 2") on the row of its workspace in the terminal, through a driver that names `signal` in its caps; `false`: nothing is written there. The settings page switches it on top (Features, Projects in the terminal), see [The projects in the terminal](#the-projects-in-the-terminal) |
+| `projects.still_minutes` | `25` | minutes in which nothing of a project moves (no part, pull request or session of it) before its card says that it stands still, 1 to 10080; see [Projects](#a-project-that-stands-still-or-whose-coordinator-ended) |
 | `projects.recognise` | `true` | the page Projects reads the transcripts of this Bridge's sessions to recognise work without a project; `false`: it reads none and lists only its cards and who is at work, see [Projects](#work-recognised-without-a-project) |
 | `files_search.enabled` | `false` | Ask AI on the start of the Files tab: one model call without tools, only on a click, over at most 12 of the records listed, see [The Files tab](#the-files-tab). Off, the button does not show and the verb refuses |
 | `files_search.budget_per_day` | `20` | how many questions a day may go to the model; `0` none |
@@ -3949,7 +3950,7 @@ the inbox, among it the questions of a coordinator whose project is closed by no
 
   | The list says | and |
   |---|---|
-  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ...". One answered and not taken up yet is none either, see below |
+  | waits for you | no question about it exists in the inbox. One put off or waiting for a condition exists, the part then says "put off until ...". One answered and not taken up yet is none either, see below. A part that is checked and only waits for its CI (checked, CI running) needs no question yet |
   | waits for you | you answered, and the same question (same key) was filed again since: your answer stands beside it |
   | done | GitHub says the pull request is still open, in an answer read after the STATUS.md was last changed |
   | not done | GitHub says it is merged, or closed without a merge |
@@ -3996,9 +3997,23 @@ whose question you closed or dropped in the last 24 hours: your answer is given,
 yet. It is no contradiction and does not count as waiting for you. Only the newest question of the part counts, and only
 an answer whose event proves a person: a click in the cockpit (`by: web`) or a button on the phone (`via`). A command
 line names only its machine or its `--by`: an item closed that way is no answer, and about a yes given that way the page
-says nothing for 24 hours. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
+says nothing for 24 hours. **Checked, CI running** is a part in `decision` that is checked and whose open pull request's
+CI still runs: it waits for the CI, not for you, and counts nowhere as waiting for you (also not in `task.py parts`, which
+asks GitHub for the checks of such a part). It is derived, the part's state stays `decision`. A part that waits for you keeps saying so, with "CI is red" beside it; only when the inbox
 answered and holds no question for it does it read "hangs on CI". A click on a part opens it beside the page: what it
 needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
+
+**What an open pull request says** stands under its part, in plain words, from `briefing.py detail`: **conflict with the
+target branch** (`conflict`), then its CI (`ci`), and **N commits behind its target** (`behind`) where that is known,
+which is for a branch of the same repository. The CI has one meaning for the page and for `task.py parts`
+(`scripts/lib/pull_ci.py`): checks are grouped by their workflow (or app) and name, never by the name alone, and in each
+group only the run that started last counts, so an old cancelled run beside a green re-run is green and a group whose
+last started run still runs is running. Any such run that failed, errored, timed out or asks for an action makes **CI is red**,
+also while others still run; else anything that runs is **CI is running**; else a required check that never reported
+is **CI not started**; else a latest cancelled run is **CI cancelled, no result**; else no check at all is **CI not
+started**; else **CI is green**. Where GitHub's rollup of the commit says failure or error, it is never read as green. Where the required checks cannot be read (the branch protection takes admin rights,
+rulesets are not read) green says **CI is green, required checks unknown** (`required_unknown`); it still counts as the
+CI having spoken. `task.py parts` without `--live` waits 8 seconds for GitHub and then says "CI unknown".
 
 **An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
 notice`), upper or lower case. Every other agent stands on the card. A question belongs to a part when its key says so
@@ -4051,12 +4066,47 @@ whatever word that was. A task that shares its name with a stream is refused wit
 put it back. **Close all** closes the finished ones
 one after the other, and leaves out and names those with something open.
 
+#### A project that stands still, or whose coordinator ended
+
+The page watches by itself; it sends nobody a message.
+
+- **Coordinator ended** (`gone {since_ms, name}`): it is certain that nobody is there (as for **Start the coordinator**),
+  something in the project is still open, and a coordinator was there: a session linked to the task by its tab or by hand
+  has ended, or a listener of its coordinator (`inbox.py listen`) whose process is gone left its claim. `since_ms` is when
+  that session was last seen alive. The card offers **Resume**, the same start as **Start the coordinator**
+  (`coordinator_start`, `workplace.py launch --items <slug> --mode delegate`), and only a click starts it.
+- **The same process is the same coordinator**: after a `/clear` the process of a coordinator goes on under a new
+  session id. A live session with the process of the coordinator last seen (the same pid and the same process start;
+  a pid given to a later process is a new one) is that coordinator: never "ended", never Resume, a start is refused as
+  for one that is there, and while it works the project never stands still.
+- **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): the project's coordinator was seen and is gone, and a live
+  session of this Bridge tied to no project (or only by a guess) that began after it was last seen is at work or in a
+  state nobody could read. When it began is its first transcript entry (`began_ms`), not the start of its process; one
+  whose own start cannot be told counts as a candidate: a plain tab after a `/clear`, or a coordinator not tied yet. Any of them could be it, so the
+  card names them with a link to their tab instead of Resume. **Start anyway** beside them asks first with their names
+  and then starts (`coordinator_start` with `anyway`, the mark of exactly those sessions, `anyway` on the card); a start
+  without that confirmation is refused (`coordinator_unseen`). **Not this project** on one of them records that it is no
+  coordinator of this project, the same mark as "Not this task", and it is no candidate there any more. A project that
+  never had a coordinator is never held up this way. The control tab, a run of a program and a session the person
+  marked "Not this task" are never such a candidate.
+- **A start on its way**: a start this page made that answered "started" counts as starting for five minutes, or until
+  a session ties to the project, so the card offers no second start while its tab opens.
+- **Stands still since ...** (`still {since_ms, waits}`): nothing of the project moved for `cockpit.projects.still_minutes`
+  (25 by default) while nothing waits for you (a part in `decision` that is not only waiting for its CI waits for you,
+  with or without a question in the inbox, and the card says so), no question of it is put off, its status is no `backlog` and no start is on
+  its way. What moves is a part's state, its pull request or check, or a check that a pull request's state, CI, conflict or
+  distance to its target changed (what GitHub last saw change counts too), and a transcript of one of its sessions. A
+  session at work whose transcript is not known yet counts as moving. One sentence says what it waits for, where that is
+  known (`waits.kind`): a conflict, a red CI, a CI that runs, a CI without a result, a part that could start, or the note
+  of the task. A project whose coordinator ended says that instead.
+
 #### The projects in the terminal
 
 The page is where you look; the terminal only gets a signal. On the row of each workspace that holds a tab of a
 project (the control tab never counts) the cockpit writes the project's progress, its parts done of those not dropped
 ("2 of 8"), and one short status: "waits for you: 1" (its open decisions and questions, or a tab of it that asks; with
-an inbox that did not answer, its parts in `decision`) or "stuck: 2" (parts that hang on a red CI). Several projects in
+an inbox that did not answer, its parts in `decision` that do not only wait for their CI), "stuck: 2" (parts that hang on
+a red CI) or "stands still: 1" (projects that stand still or whose coordinator ended). Several projects in
 one workspace give one signal: their parts added up ("5 of 12 in 2 projects"), their questions added up, and what waits
 for you wins over what is stuck. A finished card shows nothing. The words follow `cockpit.language`; the colour of the
 status is the design's `warning` for what waits and `danger` for what is stuck, of its dark palette
