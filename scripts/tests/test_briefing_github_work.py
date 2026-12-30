@@ -648,8 +648,49 @@ def test_an_opened_issue_says_what_it_is_who_is_on_it_and_where_it_stands():
 def test_an_opened_pull_request_names_its_review_and_its_red_checks():
     d = bf.detail_of(PR_NODE, "o/r#8")
     assert d["type"] == "pr" and d["pr"]["review"] == "changes_requested" and d["pr"]["requested"] == ["hubot"]
-    assert d["pr"]["checks"] == {"state": "failure", "total": 3, "failing": ["tests"], "running": ["e2e"]}
+    assert d["pr"]["checks"] == {"state": "failure", "total": 3, "failing": ["tests"], "running": ["e2e"], "cancelled": [], "passed": 1,
+                                 "required_missing": None}
     assert d["closes"][0]["number"] == 7
+
+
+def checks(*nodes, state="SUCCESS", required=None):
+    rule = {"branchProtectionRule": {"requiredStatusCheckContexts": required}} if required is not None else {"branchProtectionRule": None}
+    return {**PR_NODE, "baseRef": rule, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": state, "contexts": {"totalCount": len(nodes), "nodes": list(nodes)}}}}]}}
+
+
+def test_a_cancelled_check_is_named_apart_and_a_missing_required_one_is_named():
+    d = bf.detail_of(checks({"name": "tests", "conclusion": "CANCELLED", "status": "COMPLETED"}, {"name": "lint", "conclusion": "SKIPPED"},
+                            {"context": "deploy/preview", "state": "PENDING"}, state="PENDING", required=["tests", "e2e"]), "o/r#8")
+    c = d["pr"]["checks"]
+    assert (c["cancelled"], c["passed"], c["running"], c["required_missing"]) == (["tests"], 1, ["deploy/preview"], ["e2e"])
+    assert "tests" in c["failing"]                         # still not green for whoever reads only `failing`
+
+
+def test_an_open_pull_request_of_the_same_repository_says_how_far_it_is_behind(tmp_path):
+    root = bridge(tmp_path)
+    node = {**PR_NODE, "isCrossRepository": False}
+    asked = []
+
+    def graphql(argv):
+        asked.append(argv)
+        if any(a.startswith("query=") and "compare" in a for a in argv):
+            assert "base=refs/heads/main" in argv and "head=refs/heads/docs/page" in argv
+            return json.dumps({"data": {"repository": {"ref": {"compare": {"behindBy": 57}}}}})
+        return json.dumps({"data": {"repository": {"issueOrPullRequest": node}}})
+    code, d = bf.github_detail(root, "o/r#8", ctx=bf.Context(root, now=dt.datetime.now(), run=FakeRun({("gh", "api", "graphql"): graphql})))
+    assert code == 0 and d["pr"]["behind"] == 57 and len(asked) == 2
+    node = {**PR_NODE, "isCrossRepository": True}           # a fork: not asked, not known
+    asked.clear()
+    code, d = bf.github_detail(root, "o/r#8", fresh=True, ctx=bf.Context(root, now=dt.datetime.now(), run=FakeRun({("gh", "api", "graphql"): graphql})))
+    assert d["pr"]["behind"] is None and len(asked) == 1
+    node = {**PR_NODE, "isCrossRepository": False}
+
+    def silent(argv):
+        if any("compare" in a for a in argv):
+            raise bf.SourceError("no answer")
+        return json.dumps({"data": {"repository": {"issueOrPullRequest": node}}})
+    code, d = bf.github_detail(root, "o/r#8", fresh=True, ctx=bf.Context(root, now=dt.datetime.now(), run=FakeRun({("gh", "api", "graphql"): silent})))
+    assert code == 0 and d["pr"]["behind"] is None and d["title"] == "Add page"
 
 
 def test_a_detail_is_kept_ten_minutes_and_shown_old_when_github_is_blocked(tmp_path):
