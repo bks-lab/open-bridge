@@ -649,7 +649,7 @@ def test_an_opened_pull_request_names_its_review_and_its_red_checks():
     d = bf.detail_of(PR_NODE, "o/r#8")
     assert d["type"] == "pr" and d["pr"]["review"] == "changes_requested" and d["pr"]["requested"] == ["hubot"]
     assert d["pr"]["checks"] == {"state": "failure", "total": 3, "failing": ["tests"], "running": ["e2e"], "cancelled": [], "passed": 1,
-                                 "required_missing": None}
+                                 "required_missing": None, "ci": "failing", "required_known": False}
     assert d["closes"][0]["number"] == 7
 
 
@@ -664,6 +664,15 @@ def test_a_cancelled_check_is_named_apart_and_a_missing_required_one_is_named():
     c = d["pr"]["checks"]
     assert (c["cancelled"], c["passed"], c["running"], c["required_missing"]) == (["tests"], 1, ["deploy/preview"], ["e2e"])
     assert "tests" in c["failing"]                         # still not green for whoever reads only `failing`
+    assert (c["ci"], c["required_known"]) == ("running", True)   # the one meaning, lib/pull_ci.py
+
+
+def test_the_detail_asks_what_task_py_asks_and_reads_it_the_same_way():
+    from lib import pull_ci
+    assert pull_ci.CONTEXTS in bf.DETAIL_QUERY and pull_ci.REQUIRED in bf.DETAIL_QUERY
+    rerun = checks({"name": "tests", "conclusion": "CANCELLED", "status": "COMPLETED", "completedAt": "2026-12-30T10:00:00Z"},
+                   {"name": "tests", "conclusion": "SUCCESS", "status": "COMPLETED", "completedAt": "2026-12-30T11:00:00Z"})
+    assert bf.detail_of(rerun, "o/r#8")["pr"]["checks"]["ci"] == "passed"     # the old cancelled run beside a green re-run
 
 
 def test_an_open_pull_request_of_the_same_repository_says_how_far_it_is_behind(tmp_path):

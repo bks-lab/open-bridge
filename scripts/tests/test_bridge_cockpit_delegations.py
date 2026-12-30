@@ -379,8 +379,7 @@ def test_an_agent_that_is_silent_for_a_while_is_not_gone(b):
 
 def test_a_part_that_waits_for_its_ci_is_not_stalled_and_one_with_red_ci_hangs(b):
     write_task(b.root, "export", [part("a", "checking", pr="acme/app#1"), part("b", "decision", pr="acme/app#2"), part("c", "checking", pr="acme/app#3")])
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "pending", "failing": [], "running": ["test"]}}},
-               "acme/app#2": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": checks(run("test", None, "IN_PROGRESS"), rollup="PENDING"), "acme/app#2": checks(run("test", "FAILURE"), rollup="FAILURE")}
     b.sessions()
     b.view()
     card = b.card()
@@ -918,39 +917,62 @@ def test_the_route_answers_and_a_person_gets_nothing(b):
 
 # ------------------------------------------------------------ the watch: what a pull request says, CI, still, ended
 
-def checks(state=None, total=None, passed=None, failing=(), running=(), cancelled=(), required_missing=None, **pr):
-    return {"pr": {"checks": {"state": state, "total": total, "passed": passed, "failing": list(failing), "running": list(running),
-                              "cancelled": list(cancelled), "required_missing": required_missing}, **pr}}
+def briefing():
+    """scripts/briefing.py, which reads a pull request's detail for this page"""
+    import importlib.util
+    if "briefing" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("briefing", ROOT / "scripts" / "briefing.py")
+        sys.modules["briefing"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules["briefing"])
+    return sys.modules["briefing"]
+
+
+def run(name, conclusion=None, status="COMPLETED", at="2026-12-30T10:00:00Z"):
+    return {"name": name, "conclusion": conclusion, "status": status, "startedAt": at, "completedAt": at if status == "COMPLETED" else None}
+
+
+def checks(*nodes, rollup=None, required=None, mergeable=None, behind=None):
+    """What briefing.py detail says of a pull request with these check runs, read by the real detail_of"""
+    node = {"__typename": "PullRequest", "number": 1, "state": "OPEN", "mergeable": mergeable,
+            "baseRef": {"branchProtectionRule": {"requiredStatusCheckContexts": required} if required is not None else None},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup, "contexts": {"totalCount": len(nodes), "nodes": list(nodes)}}
+                                              if nodes or rollup else None}}]}}
+    pr = briefing().detail_of(node, "acme/app#1")["pr"]
+    return {"pr": {**pr, **({"behind": behind} if behind is not None else {})}}
+
+
+GREEN = (run("tests", "SUCCESS"), run("lint", "SKIPPED"))
+RUNNING = (run("tests", "SUCCESS"), run("e2e", None, "IN_PROGRESS"))
 
 
 def test_each_open_pull_request_says_in_plain_words_where_it_stands(b):
-    write_task(b.root, "export", [part(x, "checking", pr=f"acme/app#{i}") for i, x in enumerate("abcdefgh", 1)])
-    b.pulls = {"acme/app#1": checks(total=0, mergeable="conflicting"),
-               "acme/app#2": checks(total=0, mergeable="mergeable"),
-               "acme/app#3": checks("failure", 2, 1, failing=["tests"], cancelled=["tests"]),       # cancelled: no result, never green
-               "acme/app#4": checks("success", 2, 1, cancelled=["tests"]),
-               "acme/app#5": checks("failure", 2, 1, failing=["tests"]),
-               "acme/app#6": checks("pending", 2, 1, running=["e2e"], behind=57),
-               "acme/app#7": checks("success", 2, 2, behind=0),
-               "acme/app#8": checks("success", 1, 1, required_missing=["e2e"])}                   # a required one is missing
+    write_task(b.root, "export", [part(x, "checking", pr=f"acme/app#{i}") for i, x in enumerate("abcdefghij", 1)])
+    b.pulls = {"acme/app#1": checks(mergeable="CONFLICTING"),
+               "acme/app#2": checks({"context": "deploy/preview", "state": "EXPECTED"}, rollup="EXPECTED", mergeable="MERGEABLE"),
+               "acme/app#3": checks(run("build", "FAILURE"), run("build", "CANCELLED", at="2026-12-30T10:05:00Z"), rollup="FAILURE"),
+               "acme/app#4": checks(run("build", "CANCELLED"), run("build", "FAILURE", at="2026-12-30T10:05:00Z"), rollup="FAILURE"),
+               "acme/app#5": checks(run("tests", "FAILURE"), run("e2e", None, "IN_PROGRESS"), rollup="PENDING"),
+               "acme/app#6": checks(*RUNNING, rollup="PENDING", behind=57),
+               "acme/app#7": checks(run("tests", "CANCELLED"), run("tests", "SUCCESS", at="2026-12-30T11:00:00Z"), rollup="SUCCESS", required=["tests"], behind=0),
+               "acme/app#8": checks(run("tests", "SUCCESS"), rollup="SUCCESS", required=["tests", "e2e"]),
+               "acme/app#9": checks(*GREEN, rollup="SUCCESS")}               # the required checks could not be read
     b.sessions(session(1, "export"))
     b.view()
-    got = {p["id"]: (p["ci"], p["conflict"], p["behind"]) for p in b.card()["parts"]}
-    assert got == {"a": ("not_started", True, None), "b": ("not_started", False, None), "c": ("cancelled", None, None), "d": ("cancelled", None, None),
-                   "e": ("failing", None, None), "f": ("running", None, 57), "g": ("passed", None, 0), "h": ("not_started", None, None)}
+    got = {p["id"]: (p["ci"], p["conflict"], p["behind"], p["required_unknown"]) for p in b.card()["parts"]}
+    assert got == {"a": ("not_started", True, None, False), "b": ("not_started", False, None, False), "c": ("cancelled", None, None, False),
+                   "d": ("failing", None, None, False), "e": ("failing", None, None, False), "f": ("running", None, 57, False),
+                   "g": ("passed", None, 0, False), "h": ("not_started", None, None, False), "i": ("passed", None, None, True),
+                   "j": (None, None, None, False)}
 
 
-def test_green_is_only_every_check_passed():
-    assert dg.ci_of({"state": "success", "total": 3, "passed": 3, "failing": [], "running": []}) == "passed"
-    assert dg.ci_of({"state": "success", "total": 3, "passed": 2, "failing": [], "running": []}) is None
-    assert dg.ci_of({"state": "expected", "total": 1, "passed": 1}) == "not_started"
-    assert dg.ci_of({"state": "failure", "failing": ["x"]}) == "failing"           # a kept answer of before: red, never green
-    assert dg.ci_of({}) is None and dg.ci_of(None) is None
+def test_an_answer_kept_from_before_without_the_word_is_unknown_never_green():
+    assert dg.ci_of({"state": "success", "total": 3, "passed": 3, "failing": [], "running": []}) == (None, None)
+    assert dg.ci_of({"ci": "passed", "required_known": False}) == ("passed", False) and dg.ci_of(None) == (None, None)
 
 
 def test_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_the_person(b):
     write_task(b.root, "export", [part("a", "decision", checked="Kim ran it", pr="acme/app#1"), part("b", "decision", checked="Kim ran it", pr="acme/app#2")])
-    b.pulls = {"acme/app#1": checks("pending", 2, 1, running=["e2e"]), "acme/app#2": checks("success", 2, 2)}
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING"), "acme/app#2": checks(*GREEN, rollup="SUCCESS")}
     b.sessions(session(1, "export"))
     b.view()
     card = b.card()
@@ -960,7 +982,7 @@ def test_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_the_person(b)
     b.app.inbox_cache = (0.0, None)
     b.view()
     assert b.page.state()["waiting"] == 1
-    b.pulls["acme/app#1"] = checks("success", 2, 2)
+    b.pulls["acme/app#1"] = checks(*GREEN, rollup="SUCCESS")
     b.page.pulls.clear()
     b.view()
     assert by_id(b.card())["a"]["shown"] == "decision" and b.page.state()["waiting"] == 2
@@ -974,7 +996,7 @@ def stands(b, minutes):
 def test_a_project_where_nothing_moved_for_a_while_stands_still_and_says_what_it_waits_for(b):
     path = write_task(b.root, "export", [part("plan", "done"), part("api", "checking", pr="acme/app#1")])
     at(path, b.world.clock.now)
-    b.pulls = {"acme/app#1": checks("pending", 2, 1, running=["e2e"])}
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING")}
     b.app.sessions.moved = {SID.format(1): b.world.clock.now}
     b.sessions(session(1, "export", status="idle"))
     b.view()
@@ -993,7 +1015,7 @@ def test_a_project_where_nothing_moved_for_a_while_stands_still_and_says_what_it
 
 def test_a_part_that_changes_or_a_pull_request_that_moves_is_movement(b):
     write_task(b.root, "export", [part("api", "building", pr="acme/app#1")])
-    b.pulls = {"acme/app#1": checks(total=0, mergeable="conflicting")}
+    b.pulls = {"acme/app#1": checks(mergeable="CONFLICTING")}
     b.sessions(session(1, "export", status="idle"))
     b.world.clock.now += 3 * 3_600_000
     assert b.card()["still"]["waits"] == {"kind": "conflict", "parts": ["api"]}
@@ -1001,7 +1023,7 @@ def test_a_part_that_changes_or_a_pull_request_that_moves_is_movement(b):
     assert b.card()["still"] is None                                 # its part moved
     b.world.clock.now += 3 * 3_600_000
     assert b.card()["still"] is not None
-    b.pulls = {"acme/app#1": checks("pending", 1, 0, running=["tests"], mergeable="mergeable")}
+    b.pulls = {"acme/app#1": checks(run("tests", None, "IN_PROGRESS"), rollup="PENDING", mergeable="MERGEABLE")}
     b.page.pulls = {k: {**v, "at": 0} for k, v in b.page.pulls.items()}     # due again
     b.page.asked_ms = None
     assert b.card()["still"] is None                                 # its pull request moved

@@ -2871,6 +2871,8 @@ _PEOPLE = "assignees(first: 10) { nodes { login } } labels(first: 15) { nodes { 
 _COMMENTS = "comments(last: 5) { totalCount nodes { author { login } body createdAt url } }"
 _BOARDS = ('projectItems(first: 5) { nodes { project { title number } fieldValueByName(name: "Status") '
            '{ ... on ProjectV2ItemFieldSingleSelectValue { name } } } }')
+# what a pull request's CI says, read the same way as task.py reads it
+_CI = _load_module("pull_ci", ROOT / "scripts" / "lib" / "pull_ci.py")
 DETAIL_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
     "issueOrPullRequest(number: $number) { __typename "
@@ -2879,11 +2881,10 @@ DETAIL_QUERY = (
     "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft } } } "
     f"... on PullRequest {{ number title url state isDraft body createdAt updatedAt mergedAt closedAt author {{ login }} "
     f"{_PEOPLE} {_COMMENTS} {_BOARDS} headRefName baseRefName isCrossRepository additions deletions changedFiles reviewDecision mergeable "
-    "baseRef { branchProtectionRule { requiredStatusCheckContexts } } "
+    f"{_CI.REQUIRED} "
     "reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } "
     "latestReviews(first: 10) { nodes { author { login } state submittedAt } } "
-    "commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 40) { totalCount nodes { "
-    "... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } } "
+    f"commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state {_CI.CONTEXTS} }} }} }} }} "
     "closingIssuesReferences(first: 5) { nodes { number title url state } } } } } }")
 FAILED_CHECKS = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PASSED_CHECKS = {"SUCCESS", "SKIPPED", "NEUTRAL"}
@@ -2949,7 +2950,9 @@ def detail_of(node: dict, ref: str) -> dict:
                             "total": contexts.get("totalCount") or 0, "failing": [f for f in failing if f][:10],
                             "running": [r for r in running if r][:10], "cancelled": [c for c in cancelled if c][:10], "passed": passed,
                             # None where the rule cannot be read (it takes admin rights): what is required is then not known
-                            "required_missing": [r for r in required if isinstance(r, str) and r not in present][:10] if isinstance(required, list) else None}}
+                            "required_missing": [r for r in required if isinstance(r, str) and r not in present][:10] if isinstance(required, list) else None,
+                            # the one meaning of it, the same as task.py's (lib/pull_ci.py)
+                            **_CI.ci_of(_nodes(contexts), rollup.get("state"), required)}}
     out["closes"] = [{"number": n.get("number"), "title": n.get("title"), "url": n.get("url"),
                       "state": str(n.get("state") or "").lower()} for n in _nodes(node.get("closingIssuesReferences"))]
     return out

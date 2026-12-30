@@ -22,8 +22,8 @@ contradict each other; the page only draws it. It reads and never writes: an ans
 - **Work without a project** (`seen`, `also`, and `ended` of the last days) is recognised from the transcripts
   (recognise.py). `beyond` counts what this page does not show.
 - **What a pull request says** (`pull_of`), in plain words on the card: a conflict with its target, and of its CI not
-  started, cancelled, red, running or green. Green is every check passed, skipped or neutral; a cancelled one or a required
-  one that is missing never is. `behind`: the commits of the target branch it lacks, where that is known.
+  started, cancelled, red, running or green, as lib/pull_ci.py reads it for task.py too (`required_unknown`: green, but
+  the required checks could not be read). `behind`: the commits of the target branch it lacks, where that is known.
 - **Checked, CI running** (`ci_wait`): a part in `decision` that is checked waits for the CI of its open pull request,
   not for the person, as long as that runs. Derived, never a state of its own (lib/parts.py).
 - **The coordinator ended** (`gone`): nobody is there for a project with something open, and a session linked to it,
@@ -219,30 +219,14 @@ def tab_of(sessions: list[dict]) -> dict | None:
     return {k: tab.get(k) for k in ("ref", "name", "workspace", "state")} if tab else None
 
 
-def ci_of(checks: Any) -> str | None:
-    """What the checks of a pull request's last commit say: `failing` (red), `running`, `cancelled` (no result),
-    `not_started` (none at all, or a required one missing), `passed` (green: every check passed, skipped or neutral), or
-    None where it is not known. A cancelled check never counts as green, nor as red: it gave no result"""
-    if not isinstance(checks, dict):
-        return None
-    word, total, passed = checks.get("state"), checks.get("total"), checks.get("passed")
-    cancelled = [x for x in checks.get("cancelled") or [] if isinstance(x, str)]
-    red = [x for x in checks.get("failing") or [] if x not in cancelled]
-    if red or word == "error":
-        return "failing"
-    if checks.get("running") or word == "pending":
-        return "running"
-    if cancelled:
-        return "cancelled"
-    if word == "failure":
-        return "failing"
-    if total == 0 and not word:
-        return "not_started"
-    if word == "expected" or checks.get("required_missing"):
-        return "not_started"
-    if word == "success" and (not isinstance(passed, int) or not isinstance(total, int) or passed >= total):
-        return "passed"
-    return None
+CI_WORDS = ("failing", "running", "not_started", "cancelled", "passed")
+
+
+def ci_of(checks: Any) -> tuple[str | None, bool | None]:
+    """(ci, required_known) as briefing.py detail read them with lib/pull_ci.py, the meaning task.py uses too; (None,
+    None) for an answer kept from before that has no such word: it is asked again within ten minutes"""
+    word = checks.get("ci") if isinstance(checks, dict) else None
+    return (word, bool(checks.get("required_known"))) if word in CI_WORDS else (None, None)
 
 
 def pull_of(data: Any) -> dict:
@@ -259,7 +243,8 @@ def pull_of(data: Any) -> dict:
         except (KeyError, TypeError, ValueError):
             return None
     mergeable = pr.get("mergeable")
-    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci_of(pr.get("checks") or {}), "read": ms("fetched_at"),
+    ci, required = ci_of(pr.get("checks"))
+    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci, "required_known": required, "read": ms("fetched_at"),
             "conflict": True if mergeable == "conflicting" else False if mergeable == "mergeable" else None,
             "behind": behind if isinstance(behind, int) and not isinstance(behind, bool) and behind >= 0 else None, "moved": ms("updated")}
 
@@ -371,6 +356,7 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
         parts.append({**p, "needs": p.get("needs") or [], "after": [q["id"] for q in raw if i in (q.get("needs") or [])],
                       "waits_for": [n for n in p.get("needs") or [] if not pt.ground(by_id[n])], "column": place[i],
                       "github": github, "ci": ci, "conflict": pull.get("conflict") if github == "open" else None, "behind": pull.get("behind") if github == "open" else None,
+                      "required_unknown": github == "open" and ci == "passed" and pull.get("required_known") is False,
                       "shown": "stuck" if hangs else "answered" if answer else "ci_wait" if waits_ci else p["state"], "answer": answer,
                       "again": {k: said[k] for k in ("how", "text")} if said and said["kind"] == "again" else None, "unsure": bool(said and said["kind"] == "unsure"), "asks": i in asks, "held": None if i in asks else off.get(i),
                       "agents": named[i]})

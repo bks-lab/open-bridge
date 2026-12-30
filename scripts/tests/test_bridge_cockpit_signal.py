@@ -92,7 +92,7 @@ def test_what_waits_for_the_person_is_said_and_coloured_from_the_design(b):
 def test_a_stuck_part_is_said_when_nothing_waits(b):
     s = Signals(b)
     write_task(b.root, "export", [part("plan", "done"), part("api", "building", pr="acme/app#1")])
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": [], "ci": "failing"}}}}
     b.sessions(session(1, "export"))
     b.view()
     b.view()
@@ -103,7 +103,7 @@ def test_two_projects_in_one_workspace_give_one_signal_and_what_waits_wins(b):
     s = Signals(b)
     write_task(b.root, "export", [part("plan", "done"), part("api", "building", pr="acme/app#1"), part("page")])
     write_task(b.root, "upkeep", [part("ci", "done"), part("ask", "decision")], title="Upkeep")
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": [], "ci": "failing"}}}}
     b.items = [question(task="upkeep", key="delegate:upkeep:ask:yes")]
     b.sessions(session(1, "export"), in_ws(session(2, "upkeep"), "workspace:1"))
     b.view()

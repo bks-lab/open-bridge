@@ -342,10 +342,16 @@ def test_the_schema_refuses_dots_as_a_name_too():
 
 # ---------------------------------------------------------------- a checked part whose CI still runs waits for the CI
 
+RUNS = {"PENDING": [{"name": "tests", "status": "IN_PROGRESS"}], "SUCCESS": [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+        "FAILURE": [{"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}],
+        "RERUN": [{"name": "tests", "status": "COMPLETED", "conclusion": "CANCELLED", "completedAt": "2026-12-30T10:00:00Z"},
+                  {"name": "tests", "status": "IN_PROGRESS", "startedAt": "2026-12-30T10:05:00Z"}]}
+
+
 def rollup(word):
-    """A pull request as resolve_refs reads it, with the state of its checks (None: no checks at all)"""
-    return {"__typename": "PullRequest", "state": "OPEN", "merged": False, "closedAt": None, "title": "x",
-            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": word} if word else None}}]}}
+    """A pull request as resolve_refs reads it, with its check runs (None: no checks at all)"""
+    return {"__typename": "PullRequest", "state": "OPEN", "merged": False, "closedAt": None, "title": "x", "baseRef": {"branchProtectionRule": None},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": word, "contexts": {"nodes": RUNS[word]}} if word else None}}]}}
 
 
 class Asked:
@@ -356,6 +362,7 @@ class Asked:
 
     def __call__(self, argv, timeout=None):
         self.calls.append(argv)
+        self.timeout = timeout
         if self.word is False:
             return subprocess.CompletedProcess(argv, 1, "", "no network")
         query = next(a for a in argv if a.startswith("query="))
@@ -376,7 +383,8 @@ def test_overview_counts_a_checked_part_with_running_ci_as_waiting_for_the_ci():
     assert "waits for you: b, c" in said and "checked, CI running: a" in said
 
 
-@pytest.mark.parametrize("word, waits, running", [("PENDING", [], ["a"]), ("SUCCESS", ["a"], []), ("FAILURE", ["a"], []), (None, ["a"], [])])
+@pytest.mark.parametrize("word, waits, running", [("PENDING", [], ["a"]), ("SUCCESS", ["a"], []), ("FAILURE", ["a"], []), (None, ["a"], []),
+                                                 ("RERUN", [], ["a"])])
 def test_parts_asks_github_for_the_ci_of_a_checked_part_also_without_live(repo, word, waits, running):
     import task
     ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "Kim ran it", "--pr", "acme/app#7")
@@ -390,8 +398,20 @@ def test_parts_asks_github_for_the_ci_of_a_checked_part_also_without_live(repo, 
 def test_a_silent_github_leaves_it_waiting_for_you_and_says_so(repo):
     import task
     ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "Kim ran it", "--pr", "acme/app#7")
-    out = task.parts_state(repo, "alpha", run=Asked(False))
-    assert out["waits_for_you"] == ["a"] and out["ci_running"] == [] and out["live"] == ["a: CI of acme/app#7 unknown, GitHub did not answer"]
+    ask = Asked(False)
+    out = task.parts_state(repo, "alpha", run=ask)
+    assert out["waits_for_you"] == ["a"] and out["ci_running"] == [] and out["live"] == ["a: CI unknown, GitHub did not answer about acme/app#7 within 8 s"]
+    assert ask.timeout == 8                                                       # a hanging gh holds it up for seconds, not 40
+    task.parts_state(repo, "alpha", live=True, run=ask)
+    assert ask.timeout == 40                                                      # --live waits as long as it always did
+
+
+def test_task_py_and_the_cockpit_read_ci_with_one_function():
+    import task
+    from lib import pull_ci
+    assert task.pull_ci_of is pull_ci.ci_of and pull_ci.CONTEXTS in task.CI_FIELDS and pull_ci.REQUIRED in task.CI_FIELDS
+    briefing = (ROOT / "scripts" / "briefing.py").read_text(encoding="utf-8")
+    assert "_CI.ci_of(" in briefing and "_CI.CONTEXTS" in briefing
 
 
 def test_nothing_is_asked_where_no_checked_part_waits(repo):
