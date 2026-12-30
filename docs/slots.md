@@ -125,6 +125,10 @@ settling; `status <key>` only that key. `status --json` prints:
             "settle_until": null}]}
 ```
 
+A reader that only looks (the cockpit, `task.py parts`) calls `read_slots()` in
+`scripts/slot.py`: the same list, the same rules applied to a copy, no lock and
+no write; a file it cannot read is no slot.
+
 `holder` and `settle_until` are `null` when there is none. Times are ISO 8601
 with the local offset. `status` applies the rules too, so a dead holder is passed
 over when somebody looks.
