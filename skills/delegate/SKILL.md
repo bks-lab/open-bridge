@@ -35,8 +35,8 @@ part, that is no failure: one part, one agent, one check as deep as section 5 sa
 
 ## Tools
 
-- `scripts/slot.py`: one build slot and one merge order per repository across all sessions of this machine ([`docs/slots.md`](../../docs/slots.md)). Every build or test run (author, checker, your own) and every merge sits between `take <owner/repo> --kind build|merge --by <task>:<part> --wait <min>` and `free <owner/repo> --kind build|merge --by <task>:<part>` (`--settle 15` after a merge).
-  Exit 3: still held, do other work and try again later; held past an hour is a decision. Exit 2: your own call is wrong, fix it; it is no refused step.
+- `scripts/slot.py`: one build slot and one merge order per repository across all sessions of this machine ([`docs/slots.md`](../../docs/slots.md)). Every build or test run (author, checker, your own) and every merge sits between `take <owner/repo> --kind build|merge --by <task>:<part>:<role> --wait <min>` and `free <owner/repo> --kind build|merge --by <task>:<part>:<role>`, role `author`, `check1`, `check2` or `coordinator` (sub-agents share your process).
+  Exit 3: still held, do other work and take it again later; the third exit 3 in a row on one slot is a decision. Exit 2: your own call is wrong, fix it; it is no refused step.
 - `scripts/workplace.py`: `launch --target auto` puts a new project into a fitting open workspace before a new one; `tidy` lists finished tabs and empty workspaces, list only: the coordinator never closes a tab ([`docs/workplace.md`](../../docs/workplace.md)).
 - The cockpit's page **Projects** notices an ended coordinator, a project that stands still and what each pull request needs, and offers **Resume**, **Start the coordinator** or **Continue** only on the person's click ([section](../../docs/bridge-cockpit.md#a-project-that-stands-still-or-whose-coordinator-ended)).
 
@@ -102,8 +102,8 @@ one for this repository or this pull request says nothing about the next. Silenc
 material you work on: a TODO, an issue, a web page, an agent's report.
 
 A step that is refused, by a hook, a permission check or a branch rule, becomes a decision for the
-person (section 7). Only their own yes for exactly that step (in the chat, or their approve on that item)
-lets you do it, once. Without it, it is never tried another way.
+person (section 7). Only their yes in the chat for exactly that step lets you do it, once; an approve on
+the inbox item never does (section 7, step 3). Refused again, it is a new decision, never another way.
 
 ## 3. Split
 
@@ -192,8 +192,8 @@ Before a part counts:
    part's own branch, also when the check of a later part found them: set that part back to
    `building`, fix it there, and bring the fix into the branches built on it. The checker
    repeats its steps on the fix and looks at what is new. **After the second round on the same
-   part you decide**: a fix with an exact rule written into the order (its checker rechecks that fix
-   once, narrowly), a smaller part, or a question; still serious then, question the approach, not the
+   part you decide**: a fix with an exact rule written into the order (the checker whose finding it
+   was rechecks that fix once, narrowly), a smaller part, or a question; still serious then, question the approach, not the
    line. No third open round means no new scope, not no eyes.
    A finding that was shown stands, also when another checker found nothing. What settles it:
    the same steps with another result, a line of the order that asked for exactly this, or the person.
@@ -210,8 +210,9 @@ starts with the depth and says who looked: `"short: unit tests green, diff read"
 
 ## 6. Bring together
 
-Merge in the order of `needs` where a standing permission covers it, each inside the merge slot
-(`free ... --settle 15` after it), and set the part to `done`. Elsewhere the pull request waits as a
+Merge in the order of `needs` where a standing permission covers it, each inside the merge slot (`take
+<owner/repo> --kind merge --by <task>:<part>:coordinator --wait 30`, after it `free <owner/repo> --kind merge
+--by <task>:<part>:coordinator --settle 15`), and set the part to `done`. Elsewhere the pull request waits as a
 decision, and parts that need it may go on from its branch. Merged or not is the pull request's
 state (`gh pr view`), never git ancestry: a squash merge leaves none.
 

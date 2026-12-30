@@ -12,7 +12,7 @@ The order was: <the part's text from its order: goal, part, done when, settled, 
 
 1. Run it. Follow <the repository's verify skill, or the commands that start the program>, every build
    or test run inside the build slot (python3 <bridge root>/scripts/slot.py): take <owner/repo> --kind
-   build --by <task>:<part> --wait 20 before, free <owner/repo> --kind build --by <task>:<part> after.
+   build --by <task>:<part>:<check1|check2> --wait 20 before, free <owner/repo> --kind build --by <task>:<part>:<check1|check2> after.
    Exit 3: still held, report it and do not build. Exit 2: fix your own call.
    Take each "done when" and see it happen. A green test suite is no proof of this.
 2. Break it: empty, very long, twice, at the same time, without network, without rights, the wrong type, an old state.

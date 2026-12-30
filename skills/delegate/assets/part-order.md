@@ -18,8 +18,8 @@ Not yours: <files and topics other parts change right now>
 How to work:
 - Test first where there are tests, and see each new test fail before your change. Run the tests of
   what you touched, not the whole suite, each inside the build slot (python3 <bridge root>/scripts/slot.py):
-  take <owner/repo> --kind build --by <task>:<part> --wait 20 before, free <owner/repo> --kind build
-  --by <task>:<part> after. Exit 3: still held, report it, do not build. Exit 2: fix your own call.
+  take <owner/repo> --kind build --by <task>:<part>:author --wait 20 before, free <owner/repo> --kind build
+  --by <task>:<part>:author after. Exit 3: still held, report it, do not build. Exit 2: fix your own call.
 - New files: register them in <the repository's scope router>, regenerate <its file counts>.
 - Start the program and look at your change before you report. How: <verify skill or commands>
 - Commit on your branch by the repository's rules: <language, sign-off, commit format, attribution>.
