@@ -28,7 +28,6 @@ Say which line applies and take the simpler way:
 
 - One project, or projects that share nothing: `delegate`, once each.
 - Fewer than three parts to land: the project's own coordinator lands them.
-- Something urgent: it goes alone and first, under its own project's permission; the plan waits.
 - The target branch is red: nothing lands until it is repaired, by whoever broke it, or ask the person who does it.
 - A goal is unclear: settle it in chat or with `spec-kickoff`. A plan does not make it clearer.
 
@@ -75,11 +74,12 @@ Ask once, before the start, with a recommendation on every line and what happens
 
 | Lines | Where the answer goes | Who acts on it |
 |---|---|---|
-| merging, starting a session per project | `released:` in the task of **each project it was given for** | that project's coordinator, and the Tower for a wave |
-| machines, tidying, installing, restarts, the person's screen | the flight plan, under `## Permissions` | the Tower itself, in the conversation where it was said; a later session asks again before the step |
+| merging, the Tower starting a session per project | `released:` in the task of **each project it was given for** | the Tower while the flight runs, the project's coordinator after it |
+| machines, tidying, installing, restarts, the person's screen | the flight plan, under `## Permissions` | the Tower itself, in the conversation where it was said; a later session asks again before the step. Which machine is free for tests also goes into each project's `## Flight plan`, as information |
 
 - **Write the line together with the answer.** A bare "yes" in `released:` reads as leave for everything:
-  `released: [{date: "YYYY-MM-DD", words: "Merge into dev of acme/app, alone or in a wave, when all checks are green, until Friday 18:00 / answer: yes"}]`.
+  `released: [{date: "YYYY-MM-DD", words: "Merge into dev of acme/app, alone or in a wave, when all checks are green, until YYYY-MM-DD 18:00 / answer: yes"}]`.
+  A `"` inside the answer is written `\"`. Then run `python3 scripts/task.py parts <slug>`: it must still read the file.
   Only lines about this project, and only words the person said in this conversation.
 - The limits are those of `delegate`, section 2. What cannot be undone gets a question of its own, never a line among eight.
 - The Tower **hands out no permission**. It says "you are next"; whether a project may merge comes from the person.
@@ -90,29 +90,31 @@ Ask once, before the start, with a recommendation on every line and what happens
 One coordinator per project the person released for it, in a place of its own (`delegate`, "In a workspace of its own"):
 
 ```bash
+python3 scripts/task.py part <flight> <project-slug> --state building        # refused: a project it needs is not done, do not start it
 python3 scripts/workplace.py launch --items <project-slug> --mode delegate --target auto --model <strongest>         # dry run
 python3 scripts/workplace.py launch --items <project-slug> --mode delegate --target auto --model <strongest> --yes
-python3 scripts/task.py part <flight> <project-slug> --state building
 ```
 
 - Read the dry run: `area:` in the project's STATUS.md picks an open workspace that has room, otherwise a new one opens.
-  An `ERROR` line means that nothing started: say so, and leave the project `open`.
-- The last line keeps the plan true. A quiet flight can still show as standing still in the cockpit while its projects work:
-  look at the projects before you believe it.
+  An `ERROR` line means that nothing started: say so, and set the project back to `open`.
+- A quiet flight can show as standing still in the cockpit while its projects work: look at the projects before you believe it.
 - Note under `## Opened` in the plan every tab, workspace and worktree you opened, by its **stable** id. A number that the
   terminal app counts anew at each start is none.
 
-**The landing agreement.** Before the start, write it into each project's STATUS.md under `## Flight plan`:
+**The landing agreement: while the flight runs, only the Tower lands.** One hand on the target branch, so no part lands twice and
+no run is cancelled by our own next merge. Before the start, write this into each project's STATUS.md under `## Flight plan`:
 
-1. A checked part is handed in: its branch pushed, **no pull request**, the part kept in `checking` with `--checked` filled.
-2. The Tower takes it by writing `in wave <n> since <HH:MM>: <part>` into that section, **before** it builds the wave.
-   From then on only the Tower lands this part, until it writes `released from wave <n>: <part>`.
-3. Not taken 30 minutes after it was handed in: the coordinator lands it itself, by `delegate`, under its own permission. It takes
-   the merge slot first and reads this section again **inside** it, so that no part lands twice.
-4. The coordinator sets its own part to `done`, with the pull request of the wave.
+1. A checked part is handed in: its branch pushed, **no pull request**, `task.py part <slug> <id> --state decision --checked "..."`.
+   The card then says "waits for you" although the Tower has it. Parts that need this one go on from its branch.
+2. The coordinator merges nothing, whatever `released:` says. It builds, checks and asks as always and never waits for a landing.
+3. The Tower writes back into the same section: `landed <HH:MM> with <pull request>: <part>`, then the coordinator sets it to
+   `done`; or `returned, <red | conflict>: <part>`, then it is `building` again and handed in anew.
+4. The Tower is silent for an hour while a part is handed in: the coordinator files **one** question for the person, "continue the
+   flight or end it?". `flight ended <date HH:MM>` in this section, written by the Tower or on the person's word, ends the
+   agreement: from then on `delegate` alone counts.
 
-A coordinator waits for the Tower only to land, never to build, check or ask. Nothing wakes a running session when a file
-changes: tell it with `python3 scripts/workplace.py send <tab> "<one sentence, read your flight plan section>"`.
+Nothing wakes a running session when a file changes. Tell it with `python3 scripts/workplace.py send <tab> "<one sentence, read
+your flight plan section>"`; without a terminal driver the coordinator reads the section after each of its steps, and says so in it.
 
 Start no more projects than the means carry. A second one on a busy lane makes both slower.
 
@@ -120,26 +122,25 @@ Start no more projects than the means carry. A second one on a busy lane makes b
 
 A wave is a few checked parts that go through the pipeline **once, together**.
 
-1. **Only what is checked** and whose need is met. A risky part lands alone, so that red has one cause. An urgent one too.
+1. **Only what is checked**, whose need is met and whose project has the person's word for landing, also together with others.
+   A risky part lands alone, so that red has one cause. An urgent one lands alone and first; a wave in the air goes on
+   unless the person wants to give it up.
 2. **Small.** Begin with at most four. The target branch is green, or there is no wave.
-3. **Take the merge slot** (`python3 scripts/slot.py take <repo> --kind merge --by <flight>:wave1:coordinator --wait 30 --hold <run time x 2>`)
-   and write the parts into the landing agreement as taken. The slot is held until the wave has landed or is given up:
-   whatever else merges meanwhile makes its run worthless. It binds only sessions of this machine; other people merge when they like.
-4. **One branch, one pull request.** From the fresh target branch make `integration/<date>-<name>` in a worktree of
+3. **One branch, one pull request.** From the fresh target branch make `integration/<date>-<name>` in a worktree of
    its own and merge the parts' **branches** into it. No pull request from a part into the wave: it would read
    "merged" while nothing is in the target branch, and everything that watches for it would close too early.
-   A part that conflicts leaves the wave; its coordinator brings it up to date once the wave has landed.
-5. **Quick checks first**: formatting, text checks, counts, the tests of what changed. Whatever CI would only say
-   after its long tests costs a whole run.
-6. **Then hands off.** A push to the wave cancels the run. Nothing is added to a wave that flies.
-7. **Merge on green for exactly that head**, the normal way, never round a branch rule. Every project in the wave needs its
-   permission for it, also for landing together; one without leaves the wave before step 4.
-8. **Look at the target branch**: was the result reused, is it green? Then free the slot (`--settle 15`) and tell the
-   coordinators, who set their parts to `done`.
+   A part that conflicts is returned and brought up to date once the wave has landed.
+4. **Quick checks first**: formatting, text checks, counts, the tests of what changed. Whatever CI would only say
+   after its long tests costs a whole run. Then write the wave, its parts and its pull request into the plan.
+5. **Hands off.** A push to the wave cancels its run. Nothing is added to a wave that flies.
+6. **Merge on green for exactly that head**, the normal way, never round a branch rule, inside the merge slot:
+   `python3 scripts/slot.py take <repo> --kind merge --by <flight>:wave1:coordinator --wait 30`. Somebody else merged
+   meanwhile: decide between one more run on the new target branch and a full run after the merge, never a third.
+7. **Look at the target branch**: was the result reused, is it green? Free the slot (`--settle 15`), then write `landed`.
 
-**Red:** read the log and find the part. **Build the wave branch anew** from the target branch without it and release that part.
+**Red:** read the log and find the part. **Build the wave branch anew** from the target branch without it and return that part.
 Never revert its merge inside the wave: git then takes the part for landed, and its files are missing when it comes back.
-**Red a second time:** see whether the target branch itself is red, then land one by one. No third run of the same thing.
+**Red a second time:** see whether the target branch itself is red, then land the parts one by one. No third run of the same thing.
 **Two waves in a row red at their first run:** stop bundling and tell the person. Then the parts are the problem, not the order.
 
 ## 5. "Where does it stand?"
@@ -184,7 +185,7 @@ Only the first row has been used for real projects. Treat the others as a trial:
 
 ## 7. The end
 
-The goal is reached: stop. What is left becomes an issue, not another round.
+The goal is reached: stop. What is left becomes an issue, not another round. Write `flight ended` into every project that is still open.
 
 1. Every project is accepted, or in `review` with one sentence on what the person should look at. In the plan it is then
    `task.py part <flight> <project-slug> --state done --checked "<who looked at what>" --result "<where it landed>"`.
@@ -197,7 +198,8 @@ The goal is reached: stop. What is left becomes an issue, not another round.
 ## After a break
 
 The plan is in the files, not in this session. Read the flight's STATUS.md, `task.py parts <project> --live` for each
-project, `python3 scripts/inbox.py check`, and the open pull requests of the wave. Write a permission down the moment it is
+project, `python3 scripts/inbox.py check`, and the pull request of the wave that the plan names: merged means `landed` was
+never written back, so do that first. Write a permission down the moment it is
 given and look at GitHub again before every merge, for a long session forgets the wording. The coordinators went on meanwhile.
 
 ## Related

@@ -19,10 +19,10 @@ As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which 
 |---|---|---|
 | build-mac | tests | free |
 
-| Wave | Parts (project: branch) | Flies about | State |
-|---|---|---|---|
-| 1 | export: feat/export, search: fix/search | 14:30 | planned |
-| alone | signin: feat/passkey (risky) | after 1 | planned |
+| Wave | Parts (project: branch) | Flies about | Pull request | State |
+|---|---|---|---|---|
+| 1 | export: feat/export, search: fix/search | 14:30 | | planned |
+| alone | signin: feat/passkey (risky) | after 1 | | planned |
 
 Sum: 2 landings x 27 min x 2 = 108 min, there are 180 min.
 Falls out if it gets tight: <what>.
@@ -50,7 +50,7 @@ Falls out if it gets tight: <what>.
 ```text
 Permissions for <projects>, until <date and time>. Yes, no or your own words per line:
 
-1. Start one session for each of: <projects>. Recommended: yes
+1. The Tower starts one session for each of: <projects>. Recommended: yes
 2. Merge into <branch> of <repository>, alone or together with other parts in one pull request, when all checks are
    green on that head. Recommended: yes
 3. Start a coordinator again when its session ended. Recommended: yes
