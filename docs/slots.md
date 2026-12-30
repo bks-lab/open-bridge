@@ -83,11 +83,25 @@ slot: example-org/widget (build) not granted within 5 min: held by session-3 (pi
 
 Passing over prints one line on stderr (`slot: passed over session-3 on ...: pid
 4242 is gone`). Nobody has to free a slot by hand. A waiter whose own process is
-gone, or that has not looked for two minutes, drops out of the line the same way.
+gone drops out of the line the same way.
 
 **Settle.** `free --settle <minutes>` keeps the slot closed for that long after a
 merge. The next caller waits (or gets exit 3 with "settling until ..."), so each
-merge gets a complete CI run on the target branch before the next lands.
+merge gets a complete CI run on the target branch before the next lands. Only the holder who frees may set a settle pause; `free --settle` by anybody
+else is exit 1 and changes nothing.
+
+**No option switches a limit off.** `--hold` and `--wait` are at most 240 minutes,
+`--settle` at most 120, `--pid` between 1 and 4194304. A value above that, or
+`inf`, `nan`, or a negative one, is exit 2. A holder whose pid cannot be checked
+is passed over, and so is one whose `since` lies in the future (the clock went
+back). A waiter whose process lives keeps its place however long it slept; only
+where liveness cannot be asked (Windows) does a waiter not seen for two minutes
+leave the line. A state file of the wrong shape costs one line on stderr and its
+bad entries, never a crash.
+
+**Keys** are casefolded and lose a trailing `.git`, since repository names on
+GitHub ignore case: `Example-Org/Widget.git` and `example-org/widget` are one
+slot on every file system. `status --json` shows the casefolded key.
 
 ## Status
 

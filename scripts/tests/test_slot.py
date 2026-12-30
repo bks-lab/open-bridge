@@ -374,3 +374,146 @@ def test_import_does_not_crash_without_fcntl(monkeypatch):
     monkeypatch.setitem(sys.modules, "fcntl", None)
     slot = _load("slot_nofcntl")
     assert slot.fcntl is None
+
+
+# ---------------------------------------------------------------- hardening (found by a checker with real processes)
+
+def _state_file(env, key=KEY, kind="build"):
+    slot = _load("slot_paths")
+    return Path(env["BRIDGE_SLOTS_DIR"]) / f"{slot._stem(key, kind)}.json"
+
+
+def _plant(env, data, key=KEY, kind="build"):
+    path = _state_file(env, key, kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+def _now_iso(delta_s=0.0):
+    return (dt.datetime.now().astimezone() + dt.timedelta(seconds=delta_s)).isoformat(timespec="seconds")
+
+
+@pytest.mark.parametrize("pid", ["2147483648", "99999999999999999999", "0", "-5"])
+def test_a_pid_out_of_range_is_wrong_usage(env, pid):
+    assert run(env, "take", KEY, "--kind", "build", "--by", "agent-a", "--pid", pid).returncode == 2
+    assert status(env)["slots"] == []
+
+
+def test_a_holder_whose_pid_cannot_be_checked_is_passed_over_never_a_crash(env):
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "waiting": [],
+                 "holder": {"by": "agent-x", "pid": 2147483648, "since": _now_iso()}})
+    assert run(env, "status").returncode == 0
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 0, r.stderr
+    assert slot_of(env)["holder"]["by"] == "agent-b"
+
+
+def test_a_holder_whose_since_lies_in_the_future_is_passed_over(env):
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None, "waiting": [],
+                 "holder": {"by": "agent-x", "pid": os.getpid(), "since": _now_iso(3600),
+                            "hold_min": 60}})
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 0, r.stderr
+    assert "future" in r.stderr
+
+
+@pytest.mark.parametrize("args", [
+    ["take", KEY, "--kind", "build", "--by", "a", "--hold", "inf"],
+    ["take", KEY, "--kind", "build", "--by", "a", "--hold", "nan"],
+    ["take", KEY, "--kind", "build", "--by", "a", "--hold", "241"],
+    ["take", KEY, "--kind", "build", "--by", "a", "--wait", "inf"],
+    ["take", KEY, "--kind", "build", "--by", "a", "--wait", "241"],
+    ["free", KEY, "--kind", "merge", "--by", "a", "--settle", "inf"],
+    ["free", KEY, "--kind", "merge", "--by", "a", "--settle", "nan"],
+    ["free", KEY, "--kind", "merge", "--by", "a", "--settle", "1e12"],
+    ["free", KEY, "--kind", "merge", "--by", "a", "--settle", "1000000"],
+    ["free", KEY, "--kind", "merge", "--by", "a", "--settle", "121"],
+])
+def test_limits_cannot_be_switched_off(env, args):
+    r = run(env, *args)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "Traceback" not in r.stderr
+
+
+def test_the_caps_are_accepted_at_their_value(env):
+    assert run(env, "take", KEY, "--kind", "merge", "--by", "a", "--hold", "240", "--wait", "240").returncode == 0
+    assert run(env, "free", KEY, "--kind", "merge", "--by", "a", "--settle", "120").returncode == 0
+
+
+def test_settle_only_from_the_holder_who_frees(env):
+    r = run(env, "free", KEY, "--kind", "merge", "--by", "agent-z", "--settle", "5")
+    assert r.returncode == 1
+    assert status(env)["slots"] == []
+    assert run(env, "take", KEY, "--kind", "merge", "--by", "agent-a").returncode == 0
+    assert run(env, "free", KEY, "--kind", "merge", "--by", "agent-z", "--settle", "5").returncode == 1
+    assert slot_of(env, kind="merge")["settle_until"] is None
+
+
+def test_a_living_waiter_keeps_its_place_however_long_it_was_not_seen(env):
+    old = _now_iso(-3600)
+    _plant(env, {"key": KEY, "kind": "build", "settle_until": None,
+                 "holder": {"by": "agent-a", "pid": os.getpid(), "since": _now_iso(), "hold_min": 60},
+                 "waiting": [{"by": "agent-w", "since": old, "seen": old, "pid": os.getpid(), "token": "t1"}]})
+    assert [w["by"] for w in slot_of(env)["waiting"]] == ["agent-w"]
+    r = run(env, "take", KEY, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 3 and "place 2" in r.stdout
+
+
+@pytest.mark.parametrize("key", ["example-org/widget\n", "example-org/widget\r", "machine:box\n"])
+def test_a_key_with_a_trailing_newline_is_wrong_usage(env, key):
+    assert run(env, "take", key, "--kind", "build", "--by", "a").returncode == 2
+
+
+@pytest.mark.parametrize("other", ["Example-Org/Widget", "EXAMPLE-ORG/WIDGET", "example-org/widget.git",
+                                   "Example-Org/Widget.GIT"])
+def test_a_key_is_one_slot_whatever_its_case_and_a_trailing_git(env, other):
+    assert run(env, "take", KEY, "--kind", "build", "--by", "agent-a").returncode == 0
+    r = run(env, "take", other, "--kind", "build", "--by", "agent-b")
+    assert r.returncode == 3, r.stdout + r.stderr
+    [s] = status(env, other)["slots"]
+    assert s["key"] == KEY
+    assert [s["key"] for s in status(env)["slots"]] == [KEY]
+
+
+def test_the_key_is_stored_casefolded(env):
+    assert run(env, "take", "Example-Org/Widget.git", "--kind", "build", "--by", "agent-a").returncode == 0
+    assert status(env)["slots"][0]["key"] == KEY
+    assert _state_file(env).is_file()
+
+
+@pytest.mark.parametrize("data", [
+    [],
+    {"holder": "bob"},
+    {"holder": {"by": "agent-x", "pid": 1}},
+    {"holder": {"by": "agent-x", "pid": os.getpid(), "since": "yesterday"}},
+    {"holder": {"by": "agent-x", "pid": os.getpid(), "since": "2026-12-30T10:00:00+01:00", "hold_min": "x"}},
+    {"holder": {"by": "agent-x", "pid": "12", "since": "2026-12-30T10:00:00+01:00"}},
+    {"holder": {"by": 5, "pid": os.getpid(), "since": "2026-12-30T10:00:00+01:00"}},
+    {"holder": {"by": "agent-x", "pid": os.getpid(), "since": "2026-12-30T10:00:00+01:00", "t": "x"}},
+    {"waiting": [{"by": "agent-w", "pid": os.getpid(), "token": "t"}]},
+    {"waiting": "nobody"},
+    {"waiting": [7]},
+    {"settle_until": "2099-01-01T00:00:00"},
+    {"settle_until": 5},
+    {"holder": {"by": "agent-x", "pid": os.getpid(), "since": "2026-12-30T10:00:00"}},
+    "just a string",
+    None,
+])
+def test_a_state_file_of_the_wrong_shape_never_crashes(env, data):
+    _plant(env, data)
+    r = run(env, "status", "--json")
+    assert r.returncode == 0, r.stderr
+    assert "Traceback" not in r.stderr
+    assert len([ln for ln in r.stderr.splitlines() if ln.strip()]) <= 1
+    for args in (["status"], ["status", KEY], ["take", KEY, "--kind", "build", "--by", "agent-b"],
+                 ["free", KEY, "--kind", "build", "--by", "agent-b"]):
+        r = run(env, *args)
+        assert r.returncode == 0, (args, r.stdout, r.stderr)
+        assert "Traceback" not in r.stderr
+
+
+def test_a_stored_settle_beyond_the_cap_is_dropped(env):
+    _plant(env, {"key": KEY, "kind": "merge", "holder": None, "waiting": [],
+                 "settle_until": "2099-01-01T00:00:00+00:00"}, kind="merge")
+    r = run(env, "take", KEY, "--kind", "merge", "--by", "agent-b")
+    assert r.returncode == 0, r.stdout + r.stderr

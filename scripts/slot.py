@@ -29,7 +29,17 @@ take), is passed over by the next caller, with one line on stderr saying so. A w
 process is gone, or that has not been seen for a while, is dropped from the line.
 
 SETTLE. ``free --settle <minutes>`` keeps the slot closed for that long, so the
-target branch's CI gets a full run before the next merge lands.
+target branch's CI gets a full run before the next merge lands. Only the holder
+who frees may set it.
+
+LIMITS. No option switches a limit off: ``--hold`` and ``--wait`` are at most 240
+minutes, ``--settle`` at most 120, ``--pid`` between 1 and 4194304; above that,
+or inf, nan, negative, is exit 2. A holder whose pid cannot be checked, or whose
+since lies in the future (the clock went back), is passed over. A state file of
+the wrong shape costs one line on stderr and its bad entries, never a crash.
+
+KEYS are casefolded and lose a trailing ``.git``: ``Owner/Repo.git`` and
+``owner/repo`` are one slot, on every file system.
 
 STATE lives outside every repository and every Bridge: one JSON file per slot in
 ``$BRIDGE_SLOTS_DIR``, else ``$XDG_STATE_HOME/open-bridge/slots/``, else
@@ -46,6 +56,7 @@ import argparse
 import contextlib
 import datetime as dt
 import json
+import math
 import os
 import re
 import secrets
@@ -54,7 +65,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 try:
     import fcntl
@@ -70,13 +81,22 @@ KINDS = ("build", "merge")
 DEFAULT_HOLD = {"build": 60, "merge": 30}
 #: seconds between two looks of a waiting caller; BRIDGE_SLOTS_POLL overrides it (tests)
 DEFAULT_POLL = 1.0
-#: a waiter not seen for this many seconds has left the line, whatever its pid says
+#: a waiter not seen for this many seconds has left the line, but only where its liveness
+#: cannot be asked (Windows): a waiter whose process lives keeps its place, however long it slept
 WAITER_STALE_S = 120
+#: upper limits, so no option switches the limits off: minutes to hold, to wait, to settle
+MAX_HOLD_MIN = 240
+MAX_WAIT_MIN = 240
+MAX_SETTLE_MIN = 120
+#: the largest pid any supported system hands out (Linux pid_max at most 2**22)
+PID_MAX = 4_194_304
+#: a holder whose since lies further ahead than this was written before the clock went back
+FUTURE_SLACK_S = 60
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_NOT_GRANTED = 0, 1, 2, 3
 
 _NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
-KEY_RE = re.compile(rf"^(?:{_NAME}/{_NAME}|machine:{_NAME})$")
+KEY_RE = re.compile(rf"(?:{_NAME}/{_NAME}|machine:{_NAME})")
 
 
 class UsageError(Exception):
@@ -94,10 +114,21 @@ def state_dir() -> Path:
     return base / "open-bridge" / "slots"
 
 
+def normalize_key(key: str) -> str | None:
+    """The one spelling of a key, or None: casefolded (owner/repo names ignore case), no trailing .git."""
+    k = key.casefold()
+    if "/" in k and k.endswith(".git"):
+        k = k[:-4]
+    if not KEY_RE.fullmatch(k) or ".." in k:
+        return None
+    return k
+
+
 def check_key(key: str) -> str:
-    if not KEY_RE.match(key) or ".." in key:
+    k = normalize_key(key)
+    if k is None:
         raise UsageError(f"key {key!r} is neither owner/repo nor machine:<name>")
-    return key
+    return k
 
 
 def _stem(key: str, kind: str) -> str:
@@ -114,25 +145,40 @@ def iso(t: dt.datetime) -> str:
     return t.isoformat(timespec="seconds")
 
 
-def parse(text: str) -> dt.datetime:
-    return dt.datetime.fromisoformat(text)
+def parse(text) -> dt.datetime:
+    """An ISO 8601 time with offset; anything else is a ValueError."""
+    if not isinstance(text, str):
+        raise ValueError(f"{text!r} is not a time")
+    t = dt.datetime.fromisoformat(text)
+    if t.utcoffset() is None:
+        raise ValueError(f"{text!r} has no offset")
+    return t
 
 
-def pid_alive(pid: int) -> bool:
-    """True when the process runs. Unknown counts as alive: only the maximum hold frees it then."""
-    if not isinstance(pid, int) or pid <= 0:
+def pid_ok(pid) -> bool:
+    return isinstance(pid, int) and not isinstance(pid, bool) and 0 < pid <= PID_MAX
+
+
+def pid_state(pid) -> bool | None:
+    """True runs, False gone or not a pid that can be checked, None cannot be asked here (Windows)."""
+    if not pid_ok(pid):
         return False
     if os.name == "nt":       # os.kill on Windows terminates the process; never ask that way
-        return True
+        return None
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:   # runs, under another user
         return True
-    except OSError:
-        return True
+    except (OSError, OverflowError, ValueError):
+        return False
     return True
+
+
+def pid_alive(pid) -> bool:
+    """True when the process runs. Cannot be asked counts as alive: only the maximum hold frees it then."""
+    return pid_state(pid) is not False
 
 
 #: process names that are a shell between the agent and this script, never the holder itself
@@ -230,9 +276,11 @@ class Slot:
         except (OSError, ValueError):
             print(f"slot: {self.path} was unreadable, starting it empty", file=sys.stderr)
             return empty
-        for k, v in empty.items():
-            data.setdefault(k, v)
-        return data
+        state, dropped = _clean(data, empty)
+        if dropped:
+            print(f"slot: {self.path} had entries of the wrong shape ({', '.join(dropped)}), dropped them",
+                  file=sys.stderr)
+        return state
 
     def write(self) -> None:
         st = self.state
@@ -256,10 +304,12 @@ class Slot:
         h = st["holder"]
         if h is not None:
             held = at.timestamp() - float(h.get("t", parse(h["since"]).timestamp()))
-            limit = float(h.get("hold_min", DEFAULT_HOLD[self.kind]))
+            limit = min(float(h.get("hold_min", DEFAULT_HOLD[self.kind])), MAX_HOLD_MIN)
             why = None
             if not pid_alive(h.get("pid")):
-                why = f"pid {h.get('pid')} is gone"
+                why = f"pid {h.get('pid')} is gone or cannot be checked"
+            elif held < -FUTURE_SLACK_S:
+                why = "its since lies in the future (the clock went back)"
             elif held > limit * 60:
                 why = f"held {_minutes(held)}, over the maximum of {limit:g} min"
             if why:
@@ -268,12 +318,16 @@ class Slot:
                 st["holder"] = None
         keep = []
         for w in st["waiting"]:
-            seen = parse(w.get("seen", w["since"]))
-            if pid_alive(w.get("pid")) and (at - seen).total_seconds() <= WAITER_STALE_S:
+            alive = pid_state(w.get("pid"))
+            if alive is None:     # liveness cannot be asked: only then does not-seen count
+                alive = (at - parse(w.get("seen", w["since"]))).total_seconds() <= WAITER_STALE_S
+            if alive:
                 keep.append(w)
         st["waiting"] = keep
-        if st["settle_until"] and at >= parse(st["settle_until"]):
-            st["settle_until"] = None
+        if st["settle_until"]:
+            end = parse(st["settle_until"])
+            if at >= end or end > at + dt.timedelta(minutes=MAX_SETTLE_MIN, seconds=FUTURE_SLACK_S):
+                st["settle_until"] = None
         return notes
 
     def place_of(self, token: str | None) -> int:
@@ -293,6 +347,54 @@ class Slot:
             "waiting": [{"by": w["by"], "since": w["since"]} for w in st["waiting"]],
             "settle_until": st["settle_until"],
         }
+
+
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _clean(data, empty: dict) -> tuple[dict, list[str]]:
+    """The state from a file, with every entry of the wrong shape dropped and named."""
+    state = dict(empty, waiting=[])
+    if not isinstance(data, dict):
+        return state, ["not an object"]
+    dropped = []
+    h = data.get("holder")
+    if h is not None:
+        try:
+            ok = (isinstance(h, dict) and isinstance(h.get("by"), str) and h["by"].strip()
+                  and pid_ok(h.get("pid")) and parse(h.get("since")) is not None
+                  and ("hold_min" not in h or (_finite(h["hold_min"]) and h["hold_min"] > 0))
+                  and ("t" not in h or _finite(h["t"])))
+        except ValueError:
+            ok = False
+        if ok:
+            state["holder"] = h
+        else:
+            dropped.append("holder")
+    waiting = data.get("waiting", [])
+    if not isinstance(waiting, list):
+        dropped.append("waiting")
+        waiting = []
+    for w in waiting:
+        try:
+            ok = (isinstance(w, dict) and isinstance(w.get("by"), str) and isinstance(w.get("token"), str)
+                  and parse(w.get("since")) is not None and ("seen" not in w or parse(w["seen"]) is not None)
+                  and isinstance(w.get("pid"), int))
+        except ValueError:
+            ok = False
+        if ok:
+            state["waiting"].append(w)
+        else:
+            dropped.append("a waiter")
+    settle = data.get("settle_until")
+    if settle is not None:
+        try:
+            parse(settle)
+            state["settle_until"] = settle
+        except ValueError:
+            dropped.append("settle_until")
+    return state, dropped
 
 
 def _note(lines: list[str]) -> None:
@@ -387,6 +489,9 @@ def free(key: str, kind: str, by: str, settle_min: float | None) -> int:
         if h is not None and h["by"] != by:
             print(f"slot: {key} ({kind}) is held by {h['by']} since {h['since']}, not by {by}; nothing freed")
             return EXIT_ERROR
+        if settle_min and h is None:
+            print(f"slot: {key} ({kind}) is not held by {by}; a settle pause comes only from the holder who frees")
+            return EXIT_ERROR
         st["holder"] = None
         if settle_min:
             # rounded up to the second shown, so the pause is never shorter than asked
@@ -409,12 +514,9 @@ def _all_slots(key: str | None) -> list[tuple[str, str]]:
     if not root.is_dir():
         return []
     for p in sorted(root.glob("*.json")):
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            k, kind = data["key"], data["kind"]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-        if kind in KINDS and KEY_RE.match(str(k)) and p.name == f"{_stem(k, kind)}.json":
+        kind, _, quoted = p.stem.partition(".")
+        k = normalize_key(unquote(quoted))
+        if kind in KINDS and k is not None and p.name == f"{_stem(k, kind)}.json":
             found.append((k, kind))
     return found
 
@@ -457,16 +559,27 @@ def status(key: str | None, as_json: bool) -> int:
 
 # ---------------------------------------------------------------- command line
 
-def _minutes_arg(*, positive: bool):
+def _minutes_arg(*, positive: bool, cap: float):
     def conv(text: str) -> float:
         try:
             value = float(text)
         except ValueError:
             raise argparse.ArgumentTypeError(f"{text!r} is not a number of minutes") from None
-        if value < 0 or (positive and value == 0) or value != value:
-            raise argparse.ArgumentTypeError(f"{text!r}: minutes must be {'above' if positive else 'at least'} 0")
+        if not math.isfinite(value) or value < 0 or (positive and value == 0) or value > cap:
+            low = "above" if positive else "at least"
+            raise argparse.ArgumentTypeError(f"{text!r}: minutes must be {low} 0 and at most {cap:g}")
         return value
     return conv
+
+
+def _pid_arg(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a pid") from None
+    if not pid_ok(value):
+        raise argparse.ArgumentTypeError(f"{text!r}: a pid is between 1 and {PID_MAX}")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -477,18 +590,18 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("key")
     t.add_argument("--kind", required=True, choices=KINDS)
     t.add_argument("--by", required=True, help="who takes it: a session, an agent, a task")
-    t.add_argument("--wait", type=_minutes_arg(positive=False), default=0.0,
+    t.add_argument("--wait", type=_minutes_arg(positive=False, cap=MAX_WAIT_MIN), default=0.0,
                    help="minutes to wait in line (default 0: answer at once)")
-    t.add_argument("--pid", type=int, default=None,
+    t.add_argument("--pid", type=_pid_arg, default=None,
                    help="process whose end frees the slot (default: the parent of this call, past any shell)")
-    t.add_argument("--hold", type=_minutes_arg(positive=True), default=None,
+    t.add_argument("--hold", type=_minutes_arg(positive=True, cap=MAX_HOLD_MIN), default=None,
                    help="maximum minutes to hold (default: build 60, merge 30)")
 
     f = sub.add_parser("free", help="give the slot back")
     f.add_argument("key")
     f.add_argument("--kind", required=True, choices=KINDS)
     f.add_argument("--by", required=True)
-    f.add_argument("--settle", type=_minutes_arg(positive=False), default=None,
+    f.add_argument("--settle", type=_minutes_arg(positive=False, cap=MAX_SETTLE_MIN), default=None,
                    help="keep the slot closed this many minutes (the target branch's CI runs)")
 
     s = sub.add_parser("status", help="who holds what, who waits")
@@ -506,12 +619,12 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.key is not None:
-            check_key(args.key)
+            args.key = check_key(args.key)
         if args.cmd != "status" and not args.by.strip():
             raise UsageError("--by must name somebody")
         if args.cmd == "take":
             pid = args.pid if args.pid is not None else default_pid()
-            if pid <= 0:
+            if not pid_ok(pid):
                 raise UsageError(f"--pid {pid} is not a process")
             hold = args.hold if args.hold is not None else DEFAULT_HOLD[args.kind]
             with contextlib.suppress(ValueError, AttributeError):
