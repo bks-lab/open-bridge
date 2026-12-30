@@ -204,7 +204,8 @@ function PartPanel({ card, p, s, c }) {
     <dl class="dlg-facts">
       ${row(f.needs, html`<${Links} ids=${p.needs} card=${card} none=${f.none} c=${c} />`)}
       ${row(f.after, html`<${Links} ids=${p.after} card=${card} none=${f.none} c=${c} />`)}
-      ${row(f.pull, p.pr ? html`<a href=${p.url} target="_blank" rel="noopener noreferrer">${p.pr}</a> <span class="muted">${[d.github[p.github] ?? d.github.unknown, p.github === 'open' ? d.ci[p.ci] : null].filter(Boolean).join(', ')}</span>`
+      ${row(f.pull, p.pr ? html`<a href=${p.url} target="_blank" rel="noopener noreferrer">${p.pr}</a> <span class="muted">${[d.github[p.github] ?? d.github.unknown, p.github === 'open' && p.conflict ? d.conflict : null, p.github === 'open' ? d.ci[p.ci === 'passed' && p.required_unknown ? 'passed_unsure' : p.ci] : null,
+        p.github === 'open' && p.behind ? d.behind(p.behind) : null].filter(Boolean).join(', ')}</span>`
         : html`<span class="muted">${f.noPull}</span>`)}
       ${p.repo ? row(f.repo, isolated(p.repo)) : null}
       ${p.branch ? row(f.branch, html`<code>${isolated(p.branch)}</code>`) : null}
@@ -383,9 +384,10 @@ export function delegationsActions({ get, set, setUi, save, read, act, undo, pro
     },
     projectSeen() { setUi({ projectMade: null }) },
     /** The coordinator of a task again (actions_work.py v_coordinator_start); `saw`: its note on what comes next as shown.
+     *  `anyway`: "Start anyway" confirmed beside the sessions that may be its coordinator (their mark).
      *  {ok, why}: a refusal, to be said in its place; why a start failed stands on the card */
-    async projectCoordinator(slug, saw) {
-      const res = await act('coordinator_start', { slug, saw }, { own: true })
+    async projectCoordinator(slug, saw, anyway) {
+      const res = await act('coordinator_start', anyway ? { slug, saw, anyway } : { slug, saw }, { own: true })
       await acts.loadDelegations({ fresh: true })
       const code = res?.error?.code
       return { ok: !!res?.ok, why: code === 'point_moved' ? T().delegations.go.moved : code ? problem(res.error) : null }

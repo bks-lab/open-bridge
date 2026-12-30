@@ -21,6 +21,17 @@ contradict each other; the page only draws it. It reads and never writes: an ans
   the page and again for the click (actions_work.py project_close).
 - **Work without a project** (`seen`, `also`, and `ended` of the last days) is recognised from the transcripts
   (recognise.py). `beyond` counts what this page does not show.
+- **What a pull request says** (`pull_of`), in plain words on the card: a conflict with its target, and of its CI not
+  started, cancelled, red, running or green, as lib/pull_ci.py reads it for task.py too (`required_unknown`: green, but
+  the required checks could not be read). `behind`: the commits of the target branch it lacks, where that is known.
+- **Checked, CI running** (`ci_wait`): a part in `decision` that is checked waits for the CI of its open pull request,
+  not for the person, as long as that runs. Derived, never a state of its own (lib/parts.py).
+- **The coordinator ended** (`gone`): nobody is there for a project with something open, and a session linked to it,
+  or a listener of its coordinator, is gone. Only where no live session of this Bridge tied to no task is at work or in a
+  state nobody could read: any such one could be the coordinator, not tied yet, and the card names them (`unseen`) with
+  no start. A start this page made counts as on its way for START_GRACE_S, or until a session ties. Its card offers Resume, the same start as "Start the coordinator", and only on
+  a click. **It stands still** (`still`): no part, pull request or session of it moved for `cockpit.projects.still_minutes`
+  while nothing waits for the person; one sentence says what it waits for, where that is known.
 - **The signal in the terminal** (terminal_signal.py) is told every build: the cards and the workspaces of each
   card's tabs (`spaces`), the control tab never among them.
 - Every page holds `state()` (is there a tab, its count, a number that moves with each change) and reads the rest.
@@ -59,6 +70,7 @@ ENDED_MAX = 20
 CLOSE_LIST_MAX = 10          # the steps and the inbox items a close names, the rest as a number
 CLOSE_TEXT_MAX = 200
 LOOK_GAP_MS = 60_000         # between two looks for ended sessions, only while a page asks
+START_GRACE_S = 300         # a start this page made counts as on its way for this long, or until a session ties
 QUIET_S = 900               # nothing of a task moved for this long before "nobody is at work" is said
 DETAIL_MAX = 600
 COMMAND_MAX = 2000
@@ -210,20 +222,44 @@ def tab_of(sessions: list[dict]) -> dict | None:
     return {k: tab.get(k) for k in ("ref", "name", "workspace", "state")} if tab else None
 
 
+CI_WORDS = ("failing", "running", "not_started", "cancelled", "passed")
+
+
+def ci_of(checks: Any) -> tuple[str | None, bool | None]:
+    """(ci, required_known) as briefing.py detail read them with lib/pull_ci.py, the meaning task.py uses too; (None,
+    None) for an answer kept from before that has no such word: it is asked again within ten minutes"""
+    word = checks.get("ci") if isinstance(checks, dict) else None
+    return (word, bool(checks.get("required_known"))) if word in CI_WORDS else (None, None)
+
+
 def pull_of(data: Any) -> dict:
-    """{state, ci, read} from an answer of `briefing.py detail`, `read` its own time where it says it; nothing from an
-    issue or an old kept answer that may have moved on"""
+    """{state, ci, read, conflict, behind, moved} from an answer of `briefing.py detail`, `read` its own time where it
+    says it, `moved` when GitHub last saw it change; nothing from an issue or an old kept answer that may have moved on"""
     if not isinstance(data, dict) or data.get("type") != "pr" or (data.get("stale") and data.get("state") != "merged"):
         return {}
-    checks = (data.get("pr") or {}).get("checks") or {}
-    word = checks.get("state")
-    ci = ("failing" if checks.get("failing") or word in ("failure", "error") else "running" if checks.get("running") or word in ("pending", "expected")
-          else "passed" if word == "success" else None)
-    try:
-        read = dt.datetime.fromisoformat(data["fetched_at"]).timestamp() * 1000
-    except (KeyError, TypeError, ValueError):
-        read = None
-    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci, "read": read}
+    pr = data.get("pr") if isinstance(data.get("pr"), dict) else {}
+    behind = pr.get("behind")
+
+    def ms(key: str) -> float | None:
+        try:
+            return dt.datetime.fromisoformat(str(data[key]).replace("Z", "+00:00")).timestamp() * 1000
+        except (KeyError, TypeError, ValueError):
+            return None
+    mergeable = pr.get("mergeable")
+    ci, required = ci_of(pr.get("checks"))
+    return {"state": data.get("state") if data.get("state") in ("open", "merged", "closed") else None, "ci": ci, "required_known": required, "read": ms("fetched_at"),
+            "conflict": True if mergeable == "conflicting" else False if mergeable == "mergeable" else None,
+            "behind": behind if isinstance(behind, int) and not isinstance(behind, bool) and behind >= 0 else None, "moved": ms("updated")}
+
+
+def ci_wait(part: dict) -> bool:
+    """A checked part in `decision` whose open pull request's CI still runs: it waits for that, not for the person"""
+    return pt.ci_wait(part, part.get("ci") if part.get("github") == "open" else None)
+
+
+def waits_you(part: dict) -> bool:
+    """A part the list says waits for the person, and that does not only wait for its CI"""
+    return part["state"] == "decision" and part.get("shown") != "ci_wait"
 
 
 def part_of(item: dict) -> str | None:
@@ -267,6 +303,13 @@ def answer_of(item: dict, given: dict | None, now: float) -> dict | None:
     return {"kind": kind, "fresh": fresh, "how": given["verb"], "text": NOTE_RE.sub("", given["text"] or "").strip()[:DETAIL_MAX]} if kind else None
 
 
+def anyway_of(candidates: list[dict] | None) -> str | None:
+    """The mark of the sessions a "Start anyway" was confirmed beside; another set by now is no confirmation"""
+    if not candidates:
+        return None
+    return hashlib.sha256(json.dumps(sorted(str(x.get("sid") or x.get("id")) for x in candidates)).encode("utf-8")).hexdigest()[:16]
+
+
 def saw_of(item: dict) -> str:
     """The mark of an item's whole command: a yes carries the one of the command the page showed"""
     return hashlib.sha256(json.dumps(item["action"]["argv"], default=str).encode("utf-8")).hexdigest()[:16]
@@ -284,7 +327,7 @@ def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[di
     exists (None: the inbox did not answer); `idle`: it is certain that no session works on the task"""
     def of(test: Callable[[dict], bool]) -> list[str]:
         return [p["id"] for p in parts if test(p)]
-    found = {"no_question": of(lambda p: p["state"] == "decision" and not p["asks"] and not p["held"] and not (p["answer"] or p["again"] or p["unsure"])) if asked is False else [],
+    found = {"no_question": of(lambda p: waits_you(p) and not p["asks"] and not p["held"] and not (p["answer"] or p["again"] or p["unsure"])) if asked is False else [],
              "still_open": of(lambda p: p["state"] == "done" and p["github"] == "open"),
              "merged": of(lambda p: p["state"] not in ("done", "dropped") and p["github"] == "merged"),
              "closed": of(lambda p: p["state"] != "dropped" and p["github"] == "closed"),
@@ -315,13 +358,16 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
         if p["state"] == "done" and pull.get("state") == "open" and pull["read"] < task["changed_ms"]:
             pull = {}               # read before the list was last written: it may have been merged since
         github, ci = pull.get("state"), pull.get("ci")
+        waits_ci = pt.ci_wait(p, ci if github == "open" else None)
         said = told.get(i) if p["state"] == "decision" and i not in asks and i not in off else None
         answer = said["kind"] if said and said["kind"] in ("approved", "answered") else None
         unasked = p["state"] == "decision" and asked is False and i not in asks and i not in off and not said
         hangs = github == "open" and ci == "failing" and (p["state"] in pt.WORKING or unasked)
         parts.append({**p, "needs": p.get("needs") or [], "after": [q["id"] for q in raw if i in (q.get("needs") or [])],
                       "waits_for": [n for n in p.get("needs") or [] if not pt.ground(by_id[n])], "column": place[i],
-                      "github": github, "ci": ci, "shown": "stuck" if hangs else "answered" if answer else p["state"], "answer": answer,
+                      "github": github, "ci": ci, "conflict": pull.get("conflict") if github == "open" else None, "behind": pull.get("behind") if github == "open" else None,
+                      "required_unknown": github == "open" and ci == "passed" and pull.get("required_known") is False,
+                      "shown": "stuck" if hangs else "answered" if answer else "ci_wait" if waits_ci else p["state"], "answer": answer,
                       "again": {k: said[k] for k in ("how", "text")} if said and said["kind"] == "again" else None, "unsure": bool(said and said["kind"] == "unsure"), "asks": i in asks, "held": None if i in asks else off.get(i),
                       "agents": named[i]})
     running = sum(x["agents"]["running_count"] for x in sessions)
@@ -329,6 +375,18 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
             "done": task["parts"]["done"], "total": task["parts"]["total"], "parts": parts, "edges": edges(raw), "agents": loose, "running": running,
             "more_agents": running - len(loose) - sum(len(v) for v in named.values()), "tab": tab_of(sessions), "at_work": any(at_work(x) for x in sessions),
             "asks": len(questions or []), "contradictions": contradictions(parts, asked, idle and not twin)}
+
+
+def still_waits(card: dict, task: dict) -> dict | None:
+    """What a project that stands still waits for, where that is known: {kind, parts} or {kind: note, text}"""
+    pulls = [p for p in card["parts"] if p["github"] == "open"]
+    for kind, test in (("conflict", lambda p: p["conflict"]), ("red", lambda p: p["ci"] == "failing"), ("ci", lambda p: p["ci"] == "running"),
+                       ("no_ci", lambda p: p["ci"] in ("not_started", "cancelled"))):
+        if ids := [p["id"] for p in pulls if test(p)]:
+            return {"kind": kind, "parts": ids}
+    if card["next"]:
+        return {"kind": "start", "parts": list(card["next"])}
+    return {"kind": "note", "text": task["next_said"]} if task["next_said"] else None
 
 
 class Delegations:
@@ -363,6 +421,11 @@ class Delegations:
         self.failed: dict[str, str] = {}        # slug -> why its coordinator did not start, until one is there
         self.looked = False                     # whether anything was built yet
         self.spaces: dict[str, list] = {}       # card key -> the workspaces of its tabs, as the last build found them
+        self.started: dict[str, float] = {}     # slug -> when a start of its coordinator from here answered "started"
+        self.parts_seen: dict[str, tuple] = {}  # card key -> (what its parts say, since when they say it)
+        self.bare_moved: dict[str, float] = {}  # card key -> when a tab of it that no session is known in was last at work
+        self.last_seen: dict[str, float] = {}   # linked session -> when it was last seen alive, kept for once it has ended
+        self.last_pid: dict[str, tuple] = {}    # linked session -> (pid, process start) when last seen: a /clear keeps both
         self.rev = 0
 
     def start_thread(self, run: Callable[[], None]) -> None:
@@ -509,7 +572,7 @@ class Delegations:
                         found = self.ask_one(ref, True)         # briefing.py kept it from before the list was written
                         calls += 1
                     with self.lock:
-                        self.pulls[ref] = {"at": self.app.clock(), **found}
+                        self.pulls[ref] = {"at": self.app.clock(), **found, "changed": self.changed_at(self.pulls.get(ref), found)}
                     silent = 0 if found else silent + 1
             except Exception as exc:  # noqa: BLE001 - what was not answered reads as unknown
                 self.app.log_error(f"delegations: GitHub: {exc!r}")
@@ -518,6 +581,15 @@ class Delegations:
                     self.asking = False
                 self.update(tell=True)          # also without news: the page says that GitHub is being asked
         self.start_thread(run)
+
+    def changed_at(self, old: dict | None, found: dict) -> float | None:
+        """When a pull request was last seen to change: what GitHub says of it, or the moment its state, its CI, a
+        conflict or how far it is behind came out otherwise than before"""
+        if not found:
+            return (old or {}).get("changed")
+        keys = ("state", "ci", "conflict", "behind")
+        seen = self.app.clock() if old and any(old.get(k) != found.get(k) for k in keys) and old.get("state") is not None else None
+        return max([x for x in (seen, (old or {}).get("changed"), found.get("moved")) if x is not None], default=None)
 
     def ask_one(self, ref: str, fresh: bool = False) -> dict:
         runner, began = self.app.runner, self.app.clock()
@@ -536,13 +608,58 @@ class Delegations:
         `ties`: as a build read them once for all its cards; a click reads them anew"""
         return (any(slug and slug in (x["task"], *x["others"]) for x in (self.ties() if ties is None else ties).values())
                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") in items) for t in self.app.tabs.tab_list())
-                or bool({slug, *items} & (self.begun | set(self.app.collector.starting_items()))))
+                or bool({slug, *items} & (self.begun | self.in_grace() | set(self.app.collector.starting_items()))))
 
-    def nobody(self, slug: str, ties: dict | None = None) -> bool:
-        """Certainly no coordinator: nobody listens and nobody works on the task or on an item of it"""
+    def in_grace(self) -> set[str]:
+        """The tasks whose coordinator this page started within START_GRACE_S and no session tied to yet"""
+        now = self.app.clock()
+        with self.lock:
+            return {s for s, at in self.started.items() if 0 <= now - at < START_GRACE_S * 1000}
+
+    def candidates(self, slug: str, ties: dict | None = None, gone: dict | None = None) -> list[dict]:
+        """The live sessions of this Bridge that could be the coordinator of `slug` nobody tied yet. Only for a project
+        whose coordinator was seen and is gone (`gone`, gone_of; looked up when not given), and only sessions that
+        started after it was last seen: tied to no task (or only weakly), at work or in a state nobody could read; never
+        the control tab, a run of a program, or one the person said is not this task. {id, sid, name, tab}"""
+        ties = self.ties() if ties is None else ties
+        sessions = self.app.sessions.state()
+        gone = self.gone_of(slug, {x.get("sid") for x in sessions}) if gone is None else gone
+        if not gone:
+            return []
+        refused = self.app.store.session_refused()
+        out = []
+        for x in sessions:
+            tie = ties.get(x.get("sid") or "")
+            if (tie and not tie["weak"]) or (x.get("tab") or {}).get("is_control") or (self.recognised.of(x.get("sid") or "") or {}).get("headless") \
+                    or slug in (refused.get(x.get("sid") or "") or {}):
+                continue
+            # its own start (its first transcript entry) where known; where it cannot be told it may be the coordinator
+            began = x.get("began_ms")
+            if (not isinstance(began, (int, float)) or began > gone["since_ms"]) and not surely_idle(x):
+                out.append({"id": x["id"], "sid": x.get("sid"), "name": x["name"], "tab": tab_of([x])})
+        return out
+
+    def unheld(self, slug: str, ties: dict | None = None) -> bool:
+        """Nobody listens and nobody works on the task or on an item of it, as far as the ties go, and no live session
+        runs in the process of its coordinator last seen"""
         with self.lock:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
-        return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items), ties=ties)
+        return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) \
+            and not self.works(slug, *(i.get("id") for i in items), ties=ties) and not self.same_process(slug)
+
+    def same_process(self, slug: str) -> list[dict]:
+        """The live sessions in the process of a coordinator of `slug` that has ended: after a /clear the same process
+        goes on under a new session id, and it is that coordinator, never one that ended. The same process is the same
+        pid AND the same process start: a pid the system gave to a later process is a new one"""
+        links = self.app.store.session_links()
+        sessions = self.app.sessions.state()
+        live = {x.get("sid") for x in sessions}
+        procs = {self.last_pid[sid] for sid, link in links.items() if link.get("task") == slug and sid not in live and sid in self.last_pid}
+        return [x for x in sessions if (x.get("pid"), x.get("started_ms")) in procs] if procs else []
+
+    def nobody(self, slug: str, ties: dict | None = None) -> bool:
+        """Certainly no coordinator: unheld, and no session tied to nothing is at work that could be it"""
+        return self.unheld(slug, ties) and not self.candidates(slug, ties)
 
     def is_control(self, tab: dict | None, started_for: str | None) -> bool:
         """Whether a tab steers the others, so no card sends words there: the control tab, and with the relay off, where
@@ -575,12 +692,16 @@ class Delegations:
         self.on_answer()
 
     def start_came(self, slug: str, failed: str | None) -> None:
-        """What the start of a coordinator came to: why it failed, None when it did not"""
+        """What the start of a coordinator came to: why it failed, None when it did not. One that started counts as on
+        its way for START_GRACE_S, since its tab and its session show only a while later"""
         with self.lock:
             self.begun = self.begun - {slug}
             self.failed.pop(slug, None)
             if failed:
                 self.failed[slug] = failed[:DETAIL_MAX]
+                self.started.pop(slug, None)
+            else:
+                self.started[slug] = self.app.clock()
 
     def on_it(self, slug: str, sessions: list[dict], works: dict) -> str:
         """Who is on a project that is not split yet: `nobody`; `maybe`, only a session that looked at it; `unaware`, only sessions a person linked to it by hand,
@@ -695,6 +816,10 @@ class Delegations:
                     free.append(x)
         free_moved = max((self.app.sessions.moved_ms(x["sid"]) for x in free), default=0)
         live = {x.get("sid") for x in self.app.sessions.state()}
+        self.last_seen = {**{sid: at for sid, at in self.last_seen.items() if sid in self.app.store.session_links()}, **{sid: now for sid in live if sid}}
+        links = self.app.store.session_links()
+        self.last_pid = {**{sid: pid for sid, pid in self.last_pid.items() if sid in links},
+                         **{x["sid"]: (x["pid"], x.get("started_ms")) for x in self.app.sessions.state() if x.get("sid") in links and isinstance(x.get("pid"), int)}}
         self.tied = {**{sid: s for sid, s in self.tied.items() if sid in live}, **{x["sid"]: key.split("/", 1)[1] for key, v in own.items() for x in v}}
         cards = []
         rest: dict[str, list] = {}              # card -> its tabs at their prompt while certainly nobody works
@@ -703,8 +828,9 @@ class Delegations:
         for i in items or []:
             if isinstance(i, dict) and i.get("task") in of_slug and i.get("state") in ("open", "deferred", "waiting"):
                 waiting.setdefault(i["task"], []).append((str(i.get("id")), " ".join(str(i.get("summary") or i.get("id")).split())))
-        with self.lock:
-            coming = self.begun | set(self.app.collector.starting_items())
+        with self.lock:      # a session tied to a task ends the grace of its start
+            self.started = {s: at for s, at in self.started.items() if not (s in of_slug and own[of_slug[s][0]["key"]])}
+        coming = self.begun | self.in_grace() | set(self.app.collector.starting_items())
         for t in tasks:
             key, mine = t["key"], own[t["key"]]
             tied = [(x, tie["weak"] or tie["task"] != t["slug"]) for x in self.app.sessions.state() for tie in (works.get(x.get("sid") or ""),)
@@ -716,6 +842,8 @@ class Delegations:
             works_here = any(at_work(x) for x in mine) or any(x.get("state") == "working" for x in bare)
             if works_here:
                 self.moved[key] = now
+            if any(x.get("state") == "working" for x in bare):      # whose transcript nobody reads here
+                self.bare_moved[key] = now
             moved = max(t["changed_ms"], self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0 if mine else free_moved)
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
                                  self.scanned and not near["maybe"] and all(surely_idle(x) for x, _ in tied) and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
@@ -727,7 +855,7 @@ class Delegations:
             at = {x["tab"]["ref"] for x in mine if x.get("tab") and at_work(x)} | {x["ref"] for x in bare if x.get("state") == "working"}
             place = min(places, key=lambda x: (not self.tab_asks(x), x["ref"] not in at), default=None)
             spaces[key] = sorted({x["ws_ref"] for x in places if isinstance(x.get("ws_ref"), str) and x["ws_ref"]})
-            asked = bool(one["asks"]) or tab_asks or (items is None and any(p["state"] == "decision" for p in one["parts"]))
+            asked = bool(one["asks"]) or tab_asks or (items is None and any(waits_you(p) for p in one["parts"]))
             quiet = min(now, max(written_ms(t, now), self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0))
             maybe = near["maybe"] or not self.scanned
             one.update({"at_work": works_here, "tab": tab_of([{"tab": place}]) if place else None, "there": near["who"], "status": t["status"],
@@ -735,19 +863,41 @@ class Delegations:
                         "no_close": "status" if not t["stream"] and not STATUS_WORD_RE.match(t["status"] or "") else None, "next_said": t["next_said"], "tab_asks": tab_asks, "starting": t["slug"] in coming, "next": t["parts"]["can_start"], "quiet_since_ms": None if busy else int(quiet),
                         "band": band_of(t, one, bool(held[key]), items is not None and self.scanned, busy or maybe, asked, quiet, now),
                         "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or maybe or tab_asks or self.reading, [x for x, weak in tied if weak])})
+            # nothing of it moved for long, and nothing waits for the person or for a day the person set
+            moved_last = self.activity_of(t, one, mine, pulls, now)
+            # a part that waits for the person, with or without a question in the inbox, is waiting, not standing still
+            one["waits_you"] = [p["id"] for p in one["parts"] if waits_you(p)]
+            # a session counted as its coordinator (the same process after a /clear) that works moves the project
+            calm = not (asked or one["waits_you"] or held[key] or any(not surely_idle(x) for x in self.same_process(t["slug"])) or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
+            one["still"] = {"since_ms": int(moved_last), "waits": still_waits(one, t)} if calm and now - moved_last >= self.app.cfg.projects_still_min * 60_000 else None
             if one["band"] == "finished":           # nothing is started there, so a session that only looked is no news
                 one["there"] = [x for x in one["there"] if x["id"] not in {y["id"] for y, weak in tied if weak}]
             rest[key] = [x for x in places if x.get("state") == "waiting"] if not (busy or maybe) else []
 
         can = bool(cards) and "launch" in self.app.driver_caps()
+        self.parts_seen = {k: v for k, v in self.parts_seen.items() if k in {c["key"] for c in cards}}
+        self.bare_moved = {k: v for k, v in self.bare_moved.items() if k in {c["key"] for c in cards}}
         for card in cards:
             # a coordinator to start: somebody has to hear of an answer, given or to come, and nobody is there
             asks_one = any(q["card"] == card["key"] and q["mine"] for q in questions) or any(a["card"] == card["key"] and not a["told"] for a in answers)
             whole = not card["parts"] and not card["problem"]
             card["unsplit"] = self.on_it(card["slug"], own[card["key"]], works) if whole else None
             idle = card["band"] == "resting" and bool(card["next"])      # it rests, and something in it could go on
-            alone = can and self.nobody(card["slug"], works)
-            card["start"] = alone and (asks_one or whole or idle)
+            held_by_none = self.unheld(card["slug"], works)
+            # its coordinator was there and ended, with something still open: Resume, on a click only. Where a session
+            # tied to nothing works that started after it was last seen, it may be the coordinator: not seen, and a
+            # start beside it only as "Start anyway", confirmed with their names
+            left = not card["parts"] or any(p["state"] not in ("done", "dropped") for p in card["parts"])
+            ended = self.gone_of(card["slug"], live) if held_by_none and left and card["band"] != "finished" else None
+            maybe_it = self.candidates(card["slug"], works, ended) if ended else []
+            empty = held_by_none and not maybe_it
+            alone = can and empty
+            card["gone"] = ended if empty else None
+            card["unseen"] = maybe_it or None
+            card["anyway"] = anyway_of(maybe_it) if maybe_it and can else None
+            if card["gone"] or card["unseen"]:
+                card["still"] = None                # that it ended, or who may be it, says more
+            card["start"] = alone and (asks_one or whole or idle or bool(card["gone"]))
             card["go_on"] = None
             if card["band"] != "finished" and alone:
                 card["go_on"] = {"how": "start"}
@@ -757,7 +907,7 @@ class Delegations:
                 card["failed"] = self.failed.get(card["slug"]) if alone else None
 
         def rank(card: dict) -> int:
-            waits = card["asks"] or card["tab_asks"] or (items is None and any(p["state"] == "decision" for p in card["parts"]))
+            waits = card["asks"] or card["tab_asks"] or (items is None and any(waits_you(p) for p in card["parts"]))
             return 0 if waits else 1 if card["contradictions"] or card["problem"] else 2 if card["at_work"] else 3
         cards.sort(key=rank)
         seen, also = self.without_project(apart, now)
@@ -769,6 +919,34 @@ class Delegations:
         return {"cards": cards, "questions": questions, "answers": answers, "seen": seen, "also": also,
                 "ended": self.ended(apart, set(of_slug), live, now), "beyond": beyond,
                 "running": sum(c["running"] for c in cards) + sum(x["agents"]["running_count"] for x, _ in apart), "inbox": items is not None}
+
+    def activity_of(self, task: dict, card: dict, sessions: list[dict], pulls: dict, now: float) -> float:
+        """When something of a project last moved: a part's state, a pull request of it, one of its sessions, a tab of it
+        nobody reads. What its parts say is compared with the last build; the first build takes the time it was written"""
+        key = task["key"]
+        said = json.dumps([[p["id"], p["state"], p.get("pr"), bool(p.get("checked"))] for p in task["parts"]["list"]])
+        kept = self.parts_seen.get(key)
+        since = kept[1] if kept and kept[0] == said else now if kept else written_ms(task, now)
+        self.parts_seen[key] = (said, since)
+        pr = [(pulls.get(p["pr"]) or {}).get("changed") or 0 for p in task["parts"]["list"] if p.get("pr")]
+        # a session at work whose transcript is not known to move (none found yet) is not taken for still
+        return min(now, max(since, *pr, self.bare_moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) or (now if at_work(x) else 0) for x in sessions), 0))
+
+    def gone_of(self, slug: str, live: set) -> dict | None:
+        """{since_ms, name} of the coordinator of a task that was there and is not any more: the newest session linked to
+        the task that has ended, or a listener of its coordinator whose process is gone. None where none was ever seen"""
+        found = [((self.past.get(sid) or {}).get("moved") or self.last_seen.get(sid) or link.get("at_ms") or 0, link.get("name") or sid[:8])
+                 for sid, link in self.app.store.session_links().items() if link.get("task") == slug and sid not in live]
+        claim = inbox_listen.path_of(self.app.root, slug, COORDINATOR, "json")
+        try:
+            if claim.is_file() and not inbox_listen.listening(self.app.root, slug, COORDINATOR):
+                found.append((claim.stat().st_mtime * 1000, None))
+        except OSError:
+            pass
+        if not found:
+            return None
+        at, name = max(found, key=lambda x: x[0])
+        return {"since_ms": int(at), "name": name}
 
     def signal(self, built: dict) -> None:
         """Each project's progress and status on the workspaces of its tabs (terminal_signal.py); never in the way. Not
@@ -951,9 +1129,9 @@ class Delegations:
         with self.lock:
             built = self.built
             known = built.get("inbox", True)
-            waiting = len(built["questions"]) if known else sum(p["state"] == "decision" for c in built["cards"] for p in c["parts"])
+            waiting = len(built["questions"]) if known else sum(waits_you(p) for c in built["cards"] for p in c["parts"])
             # a tab that asks, where no question of that card is counted already
-            waiting += sum(c["tab_asks"] and not (c["asks"] if known else any(p["state"] == "decision" for p in c["parts"])) for c in built["cards"])
+            waiting += sum(c["tab_asks"] and not (c["asks"] if known else any(waits_you(p) for p in c["parts"])) for c in built["cards"])
             waiting += sum(x["tab_asks"] for x in built["seen"])
             return {"on": bool(built["cards"] or built["seen"]), "waiting": waiting, "rev": self.rev}
 

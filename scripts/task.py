@@ -137,6 +137,9 @@ from lib.parts import block as parts_block
 from lib.parts import live_notes, overview, shaky, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
+from lib.pull_ci import CONTEXTS as CI_CONTEXTS
+from lib.pull_ci import REQUIRED as CI_REQUIRED
+from lib.pull_ci import ci_of as pull_ci_of
 PRIORITIES = ("P0", "P1", "P2", "P3")      # work/templates/_schema.status.yaml: priority.enum
 
 
@@ -864,18 +867,28 @@ def _heads(part: dict, run) -> list | None:
 
 
 def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
-    """The parts of a task, what can start, what waits for the person and, with `live`, where GitHub says otherwise"""
+    """The parts of a task, what can start, what waits for the person and, with `live`, where GitHub says otherwise.
+
+    A checked part in `decision` with a pull request waits for the person only once its CI has spoken, so GitHub is
+    asked about those also without `live` (one call); `ci` holds what it said of the open ones. Without an answer such a
+    part still counts as waiting for you, and a note says that its CI is unknown"""
     parts = read_parts(root, slug)
     if errors := part_problems(parts):
         raise ValueError("; ".join(errors))
-    notes = []
-    if live:
-        refs = [(r, int(n)) for r, n in (p["pr"].split("#") for p in parts if p.get("pr"))]
-        ask = run or default_run
-        heads = {p["id"]: _heads(p, ask) for p in parts if p.get("branch") and "/" in (p.get("repo") or "")
-                 and not p.get("pr") and p["state"] != "dropped"}
-        notes = live_notes(parts, resolve_refs(list(dict.fromkeys(refs)), ask), heads)
-    return {"slug": slug, "parts": parts, **overview(parts), "shaky": shaky(parts), "live": notes}
+    notes, ci = [], {}
+    ask = run or default_run
+    waits = [p for p in parts if p["state"] == "decision" and str(p.get("checked") or "").strip() and p.get("pr")]
+    if live or waits:
+        refs = [(r, int(n)) for r, n in (p["pr"].split("#") for p in (parts if live else waits) if p.get("pr"))]
+        states = resolve_refs(list(dict.fromkeys(refs)), ask, ci=True, timeout=40 if live else CI_ASK_S)
+        ci = {k: v["ci"] for k, v in states.items() if v.get("kind") == "pr" and str(v.get("state")).upper() == "OPEN" and v.get("ci")}
+        if live:
+            heads = {p["id"]: _heads(p, ask) for p in parts if p.get("branch") and "/" in (p.get("repo") or "")
+                     and not p.get("pr") and p["state"] != "dropped"}
+            notes = live_notes(parts, states, heads)
+        else:
+            notes = [f"{p['id']}: CI unknown, GitHub did not answer about {p['pr']} within {CI_ASK_S} s" for p in waits if states.get(p["pr"], {}).get("state") == "unknown"]
+    return {"slug": slug, "parts": parts, **overview(parts, ci), "ci": ci, "shaky": shaky(parts), "live": notes}
 
 
 def mark_brief_edited(root: Path, slug: str) -> dict:
@@ -1785,9 +1798,10 @@ def signals(own: list, blocker: list, states: dict) -> dict:
     return {"own_refs_closed": own_done, "blocker_resolved": blocker_done, "closed_refs": closed}
 
 
-def resolve_refs(refs: list, run, body: bool = False) -> dict:
+def resolve_refs(refs: list, run, body: bool = False, ci: bool = False, timeout: float = 40) -> dict:
     """State of every issue or PR in ONE `gh api graphql` call. A failure leaves them `unknown`. `body` asks
-    for the start of each text too (the triage describes board items from it)."""
+    for the start of each text too (the triage describes board items from it); `ci` what a pull request's CI says, as
+    `ci` and `required_known`, in the one meaning the cockpit uses too (lib/pull_ci.py)."""
     result = {f"{r}#{n}": {"state": "unknown"} for r, n in refs}
     if not refs:
         return result
@@ -1799,11 +1813,11 @@ def resolve_refs(refs: list, run, body: bool = False) -> dict:
         fields = " ".join(
             f"n{n}: issueOrPullRequest(number: {n}) {{ __typename "
             f"... on Issue {{ state stateReason closedAt title{' body' if body else ''} }} "
-            f"... on PullRequest {{ state merged closedAt title{' body' if body else ''} }} }}" for n in nums)
+            f"... on PullRequest {{ state merged closedAt title{' body' if body else ''}{CI_FIELDS if ci else ''} }} }}" for n in nums)
         parts.append(f"r{i}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }}")
     query = "query { " + " ".join(parts) + " }"
     try:
-        done = run(["gh", "api", "graphql", "-f", f"query={query}"], timeout=40)
+        done = run(["gh", "api", "graphql", "-f", f"query={query}"], timeout=timeout)
         data = (json.loads(done.stdout or "{}") or {}).get("data") or {}
     except (ValueError, AttributeError, TypeError):
         data = {}
@@ -1817,8 +1831,24 @@ def resolve_refs(refs: list, run, body: bool = False) -> dict:
                     "state": x.get("state") or "unknown", "reason": x.get("stateReason"),
                     "merged": x.get("merged"), "closed_at": (x.get("closedAt") or "")[:10] or None,
                     "title": _briefing()._clip(str(x.get("title") or ""), 80),
-                    **({"body": _briefing()._clip(str(x.get("body") or ""), 500)} if body else {})}
+                    **({"body": _briefing()._clip(str(x.get("body") or ""), 500)} if body else {}),
+                    **(_ci_word(x) if ci and x.get("__typename") == "PullRequest" else {})}
     return result
+
+
+CI_FIELDS = f" {CI_REQUIRED} commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state {CI_CONTEXTS} }} }} }} }}"
+CI_ASK_S = 8            # how long `parts` without --live waits for GitHub: an answer about the CI, not a wait
+
+
+def _ci_word(node: dict) -> dict:
+    """{ci, required_known} of a pull request as GraphQL answered it, read by lib/pull_ci.py"""
+    commits = [c for c in ((node.get("commits") or {}).get("nodes") or []) if isinstance(c, dict)] if isinstance(node.get("commits"), dict) else []
+    rollup = (commits[-1].get("commit") or {}).get("statusCheckRollup") if commits and isinstance(commits[-1].get("commit"), dict) else None
+    rollup = rollup if isinstance(rollup, dict) else {}
+    contexts = rollup.get("contexts") if isinstance(rollup.get("contexts"), dict) else {}
+    rule = (node.get("baseRef") or {}).get("branchProtectionRule") if isinstance(node.get("baseRef"), dict) else None
+    required = rule.get("requiredStatusCheckContexts") if isinstance(rule, dict) else None
+    return pull_ci_of(contexts.get("nodes") or [], rollup.get("state"), required)
 
 
 def _ref_text(key: str, ref: dict) -> str:
@@ -2435,7 +2465,7 @@ def main(argv=None) -> int:
         if args.cmd == "parts":
             out = parts_state(root, args.slug, live=args.live)
             print(json.dumps(out, ensure_ascii=False) if args.json else
-                  render_parts(out["parts"], out["live"]) if out["parts"] else f"{args.slug}: no parts")
+                  render_parts(out["parts"], out["live"], out["ci"]) if out["parts"] else f"{args.slug}: no parts")
             return 0
         if args.cmd == "log":
             what = " ".join(args.text.split())

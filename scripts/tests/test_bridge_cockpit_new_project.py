@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from lib.bridge_cockpit import access  # noqa: E402
+from lib.bridge_cockpit import access, delegations as dg  # noqa: E402
 from lib.bridge_cockpit.runner import RunResult  # noqa: E402
 from lib.bridge_cockpit.store import WebStore  # noqa: E402
 from test_bridge_cockpit import World, fail, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
@@ -170,8 +170,10 @@ def test_a_failed_start_keeps_the_task_and_its_card_says_why_until_a_start_worke
     assert b.world.act("coordinator_start", slug="ship-the-export")["ok"]
     card = b.card("ship-the-export")
     assert (card["unsplit"], card["start"], card["failed"]) == ("splitting", False, None)
-    b.world.clock.advance(60)
-    assert b.card("ship-the-export")["failed"] is None and b.card("ship-the-export")["start"] is True
+    b.world.clock.advance(60)                     # it answered "started": on its way for a while, no second start
+    assert b.card("ship-the-export")["failed"] is None and b.card("ship-the-export")["start"] is False
+    b.world.clock.advance(dg.START_GRACE_S)       # nothing came of it
+    assert b.card("ship-the-export")["start"] is True
 
 
 def test_the_other_pages_have_the_card_before_the_start_is_over(b):

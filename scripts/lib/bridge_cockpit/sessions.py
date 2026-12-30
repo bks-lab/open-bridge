@@ -433,6 +433,29 @@ def _answer(result: Any) -> str | None:
     return result.strip()[:ANSWER_MAX] if isinstance(result, str) and result.strip() else None
 
 
+BEGAN_LINES = 40     # how far into a transcript its first time is looked for
+
+
+def transcript_began(path: Path) -> int | None:
+    """When a session itself began: the first time in its transcript. After a /clear the process, and so the startedAt
+    of sessions/<pid>.json, is older than the session; None where no entry near the top tells a time"""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for _, line in zip(range(BEGAN_LINES), fh):
+                try:
+                    stamp = json.loads(line).get("timestamp")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(stamp, str):
+                    try:
+                        return int(dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() * 1000)
+                    except ValueError:
+                        continue
+    except OSError:
+        return None
+    return None
+
+
 def read_run(path: Path) -> dict | None:
     """One wf_*.json as the page knows it, with the text its task is found in (kept here, never sent)"""
     wf = _json(path)
@@ -463,6 +486,7 @@ class Sessions:
         self.lock = threading.Lock()
         self.surfaces: dict[int, tuple[str | None, str | None]] = {}
         self.moved: dict[str, int] = {}     # sid -> when its transcript or one of its agents' last grew (moved_ms)
+        self.own_start: dict[str, int] = {}  # sid -> when the session itself began (transcript_began), once known
         self.last: list[dict] = []
         self.run_cache: dict[str, tuple[tuple, dict | None]] = {}   # path -> ((mtime, size), read_run)
         self.runs: list[dict] = []
@@ -492,6 +516,19 @@ class Sessions:
         """Whether the file of a session outlived it and its process number belongs to another program by now"""
         began = self.began(pid) if isinstance(started, (int, float)) and started else None
         return began is not None and began > started + REUSED_MS
+
+    def began_of(self, sid: str, transcript: Path) -> int | None:
+        """transcript_began, read once per session: its first entry does not change. Never where the person switched
+        reading transcripts off (cockpit.projects.recognise: false): then it is not known"""
+        if not getattr(getattr(self.app, "cfg", None), "projects_recognise", True):
+            return None
+        if sid not in self.own_start:
+            at = transcript_began(transcript)
+            if at is None:
+                return None
+            with self.lock:
+                self.own_start[sid] = at
+        return self.own_start[sid]
 
     def surface_of(self, pid: int) -> str | None:
         return self.env_of(pid)[0]
@@ -530,7 +567,7 @@ class Sessions:
                 "id": sid[:8], "sid": sid, "tab_slug": tab_slug, "pid": pid, "name": _text(data.get("name"), 80) or sid[:8],
                 "project": Path(cwd).name, "cwd": cwd, "here": Path(cwd) == self.app.root,
                 "status": status, "since_ms": int(data.get("statusUpdatedAt") or data.get("updatedAt") or started or 0),
-                "started_ms": started, "kind": _text(data.get("kind"), 20), "version": _text(data.get("version"), 20),
+                "started_ms": started, "began_ms": self.began_of(sid, folder.with_suffix(".jsonl")), "kind": _text(data.get("kind"), 20), "version": _text(data.get("version"), 20),
                 "remote": bool(data.get("bridgeSessionId")), "relay": sid in relay_sessions,
                 "tab": {"ref": tab["ref"], "ws_ref": tab.get("ws_ref") or None, "name": tab["name"],
                         "workspace": tab["workspace"], "state": tab["state"],

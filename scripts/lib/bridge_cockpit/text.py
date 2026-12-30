@@ -83,7 +83,7 @@ EN: dict = {
     "done_note": "marked done in the cockpit",
     # a project's signal on its workspace in the terminal (terminal_signal.py): short, the row is narrow
     "signal": {"progress": "{done} of {total}", "progress_many": "{done} of {total} in {count} projects",
-               "waits": "waits for you: {n}", "stuck": "stuck: {n}"},
+               "waits": "waits for you: {n}", "stuck": "stuck: {n}", "still": "stands still: {n}"},
     # an ask folded into a line ("ask about this row") ends with that line, and says which one it was
     "also_closed_note": "ended with the line it asked about: {title}",
     "swept_note": "its row is no longer in the briefing",
@@ -202,6 +202,7 @@ EN: dict = {
     "launch_team": "Team, role {role}",
     "launch_delegate": "Coordinator",
     "coordinator_there": "A session or a tab of this task is there already, or on its way. Nothing was started.",
+    "coordinator_unseen": "Coordinator not seen: {names} is at work and may be it, so nothing was started. Look in its tab first, or confirm Start anyway.",
     "project_new": "New project: {title}",
     "project_moved": "The project changed in the meantime, nothing was closed. The page shows it as it is now.",
     "project_twin": "A stream has the same name. Closing the task could not be taken back, so nothing was closed. Rename one of them first.",
@@ -593,7 +594,7 @@ DE: dict = {
     "drop_note": "im Cockpit verworfen",
     "done_note": "im Cockpit als erledigt markiert",
     "signal": {"progress": "{done} von {total}", "progress_many": "{done} von {total} in {count} Projekten",
-               "waits": "wartet auf dich: {n}", "stuck": "hängt: {n}"},
+               "waits": "wartet auf dich: {n}", "stuck": "hängt: {n}", "still": "steht still: {n}"},
     "also_closed_note": "endet mit der Zeile, zu der gefragt wurde: {title}",
     "swept_note": "die Zeile steht nicht mehr im Briefing",
     "go_on": "Mach weiter.",
@@ -707,6 +708,7 @@ DE: dict = {
     "launch_team": "Team, Rolle {role}",
     "launch_delegate": "Koordinator",
     "coordinator_there": "Eine Session oder ein Tab dieser Aufgabe ist schon da oder startet gerade. Es wurde nichts gestartet.",
+    "coordinator_unseen": "Koordinator nicht gesehen: {names} arbeitet und könnte es sein, deshalb wurde nichts gestartet. Schau erst in den Tab oder bestätige Trotzdem starten.",
     "project_new": "Neues Project: {title}",
     "project_moved": "Das Project hat sich inzwischen geändert, es wurde nichts geschlossen. Die Seite zeigt es jetzt, wie es ist.",
     "project_twin": "Ein Stream heißt genauso. Das Schließen der Aufgabe ließe sich nicht zurücknehmen, darum wurde nichts geschlossen. Benenne zuerst eines von beiden um.",

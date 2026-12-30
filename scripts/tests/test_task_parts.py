@@ -338,3 +338,84 @@ def test_the_schema_refuses_dots_as_a_name_too():
     for key, tail in (("repo", ""), ("pr", "#1")):
         rx = re.compile(item["properties"][key]["pattern"])
         assert rx.search("acme/.github" + tail) and not rx.search("acme/.." + tail) and not rx.search("../.." + tail)
+
+
+# ---------------------------------------------------------------- a checked part whose CI still runs waits for the CI
+
+RUNS = {"PENDING": [{"name": "tests", "status": "IN_PROGRESS"}], "SUCCESS": [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+        "FAILURE": [{"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}],
+        "RERUN": [{"name": "tests", "status": "COMPLETED", "conclusion": "CANCELLED", "completedAt": "2026-12-30T10:00:00Z"},
+                  {"name": "tests", "status": "IN_PROGRESS", "startedAt": "2026-12-30T10:05:00Z"}]}
+
+
+def rollup(word):
+    """A pull request as resolve_refs reads it, with its check runs (None: no checks at all)"""
+    return {"__typename": "PullRequest", "state": "OPEN", "merged": False, "closedAt": None, "title": "x", "baseRef": {"branchProtectionRule": None},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": word, "contexts": {"nodes": RUNS[word]}} if word else None}}]}}
+
+
+class Asked:
+    """`gh api graphql` as task.py runs it, answering every pull request with these checks; None: GitHub is silent"""
+
+    def __init__(self, word):
+        self.word, self.calls = word, []
+
+    def __call__(self, argv, timeout=None):
+        self.calls.append(argv)
+        self.timeout = timeout
+        if self.word is False:
+            return subprocess.CompletedProcess(argv, 1, "", "no network")
+        query = next(a for a in argv if a.startswith("query="))
+        nums = re.findall(r"n(\d+): issueOrPullRequest", query)
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"data": {"r0": {f"n{n}": rollup(self.word) for n in nums}}}), "")
+
+
+def test_overview_counts_a_checked_part_with_running_ci_as_waiting_for_the_ci():
+    parts = [{"id": "a", "what": "x", "state": "decision", "checked": "Kim ran it", "pr": "acme/app#7"},
+             {"id": "b", "what": "x", "state": "decision", "pr": "acme/app#8"},
+             {"id": "c", "what": "x", "state": "decision", "checked": "read it", "pr": "acme/app#9"}]
+    ci = {"acme/app#7": "running", "acme/app#8": "running", "acme/app#9": "passed"}
+    out = P.overview(parts, ci)
+    assert (out["waits_for_you"], out["ci_running"]) == (["b", "c"], ["a"])      # b is not checked yet: it waits for you
+    assert P.overview(parts)["waits_for_you"] == ["a", "b", "c"]                   # nothing known of the CI: as before
+    assert P.STATES == ("open", "building", "checking", "decision", "done", "dropped")   # derived, no new state
+    said = P.render(parts, [], ci)
+    assert "waits for you: b, c" in said and "checked, CI running: a" in said
+
+
+@pytest.mark.parametrize("word, waits, running", [("PENDING", [], ["a"]), ("SUCCESS", ["a"], []), ("FAILURE", ["a"], []), (None, ["a"], []),
+                                                 ("RERUN", [], ["a"])])
+def test_parts_asks_github_for_the_ci_of_a_checked_part_also_without_live(repo, word, waits, running):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "Kim ran it", "--pr", "acme/app#7")
+    ok(repo, "part", "alpha", "b", "--what", "second")
+    ask = Asked(word)
+    out = task.parts_state(repo, "alpha", run=ask)
+    assert len(ask.calls) == 1 and (out["waits_for_you"], out["ci_running"]) == (waits, running)
+    assert "statusCheckRollup" in next(a for a in ask.calls[0] if a.startswith("query="))
+
+
+def test_a_silent_github_leaves_it_waiting_for_you_and_says_so(repo):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--checked", "Kim ran it", "--pr", "acme/app#7")
+    ask = Asked(False)
+    out = task.parts_state(repo, "alpha", run=ask)
+    assert out["waits_for_you"] == ["a"] and out["ci_running"] == [] and out["live"] == ["a: CI unknown, GitHub did not answer about acme/app#7 within 8 s"]
+    assert ask.timeout == 8                                                       # a hanging gh holds it up for seconds, not 40
+    task.parts_state(repo, "alpha", live=True, run=ask)
+    assert ask.timeout == 40                                                      # --live waits as long as it always did
+
+
+def test_task_py_and_the_cockpit_read_ci_with_one_function():
+    import task
+    from lib import pull_ci
+    assert task.pull_ci_of is pull_ci.ci_of and pull_ci.CONTEXTS in task.CI_FIELDS and pull_ci.REQUIRED in task.CI_FIELDS
+    briefing = (ROOT / "scripts" / "briefing.py").read_text(encoding="utf-8")
+    assert "_CI.ci_of(" in briefing and "_CI.CONTEXTS" in briefing
+
+
+def test_nothing_is_asked_where_no_checked_part_waits(repo):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--pr", "acme/app#7")
+    ask = Asked("PENDING")
+    assert task.parts_state(repo, "alpha", run=ask)["waits_for_you"] == ["a"] and ask.calls == []

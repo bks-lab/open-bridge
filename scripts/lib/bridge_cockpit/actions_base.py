@@ -99,7 +99,8 @@ SPEC: dict[str, dict[str, tuple[str, bool]]] = {
               "saw": ("command_mark", False)},
     # the coordinator of a task started again (workplace.py launch --mode delegate), only while nobody is there
     # saw: the note on what comes next (`next:`) the page showed, "" for none; another one by now refuses the start
-    "coordinator_start": {"slug": ("slug", True), "saw": ("next_seen", False)},
+    # anyway: "Start anyway" beside sessions that may be its coordinator, the mark of exactly those the person confirmed
+    "coordinator_start": {"slug": ("slug", True), "saw": ("next_seen", False), "anyway": ("command_mark", False)},
     # the form New project: goal and released exactly as typed, `form` its id (one form, one project), `session` the
     # one that runs without a project and becomes this one (then no coordinator starts)
     "project_new": {"form": ("form_id", True), "goal": ("typed", True), "released": ("typed", False), "name": ("title", False),

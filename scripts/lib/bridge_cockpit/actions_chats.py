@@ -238,7 +238,8 @@ class ChatVerbs:
         link = self.app.store.session_links().get(session) or {}
         linked = bool(link) and slug in (None, link.get("task"))
         if not linked and not (slug is None and now.get("how") == "seen"):
-            slug = self.app.delegations.tied_to(session, slug)
+            maybe = slug if slug and any(x["sid"] == session for x in self.app.delegations.candidates(slug)) else None
+            slug = self.app.delegations.tied_to(session, slug) or maybe      # a session that may be its coordinator: no, it is not
             if slug is None:
                 raise ActionError(409, "stale_row", "the session is not linked", "session")
         slug = slug or now.get("task") or link.get("task")

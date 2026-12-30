@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from lib.bridge_cockpit import design, features as ft, terminal_signal as ts  # noqa: E402
 from lib.bridge_cockpit.runner import RunResult  # noqa: E402
 from test_bridge_cockpit import World, ok, private_key_dir  # noqa: E402,F401  (the autouse fixture comes along)
-from test_bridge_cockpit_delegations import Bridge, part, question, session, write_task  # noqa: E402
+from test_bridge_cockpit_delegations import SID, Bridge, part, question, session, write_task  # noqa: E402
 
 CAPS = ["tabs", "sessions", "open", "launch", "send", "rename", "workspaces", "signal"]
 DARK = design.palette({})["dark"]          # no DESIGN.md in the temp Bridge: the neutral defaults
@@ -92,7 +92,7 @@ def test_what_waits_for_the_person_is_said_and_coloured_from_the_design(b):
 def test_a_stuck_part_is_said_when_nothing_waits(b):
     s = Signals(b)
     write_task(b.root, "export", [part("plan", "done"), part("api", "building", pr="acme/app#1")])
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": [], "ci": "failing"}}}}
     b.sessions(session(1, "export"))
     b.view()
     b.view()
@@ -103,7 +103,7 @@ def test_two_projects_in_one_workspace_give_one_signal_and_what_waits_wins(b):
     s = Signals(b)
     write_task(b.root, "export", [part("plan", "done"), part("api", "building", pr="acme/app#1"), part("page")])
     write_task(b.root, "upkeep", [part("ci", "done"), part("ask", "decision")], title="Upkeep")
-    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": []}}}}
+    b.pulls = {"acme/app#1": {"pr": {"checks": {"state": "failure", "failing": ["test"], "running": [], "ci": "failing"}}}}
     b.items = [question(task="upkeep", key="delegate:upkeep:ask:yes")]
     b.sessions(session(1, "export"), in_ws(session(2, "upkeep"), "workspace:1"))
     b.view()
@@ -157,6 +157,7 @@ def test_a_finished_project_shows_nothing(b):
     write_task(b.root, "export", [part("plan", "done"), part("page")])
     row = session(1, "export", status="idle")
     row["tab"]["state"] = "waiting"
+    b.app.sessions.moved = {SID.format(1): b.world.clock.now}         # it moved just now, so it does not stand still
     b.sessions(row)
     b.view()
     assert s.take() == [["workspace:1", *setting(0.5, "1 of 2")]]
