@@ -1,7 +1,7 @@
 # Landing code through a shared pipeline
 
 For several checked parts, of one or more projects, that change the same target branch. Fewer than three parts, or no long pipeline: merge them
-one by one as `delegate`, section 6, says. The target branch is red: nothing lands until it is repaired, by whoever broke it, or ask the person
+one by one as `delegate`, section 6, says (in a flight the Tower does it). The target branch is red: nothing lands until it is repaired, by whoever broke it, or ask the person
 who does it.
 
 ## Read the pipeline
@@ -9,12 +9,26 @@ who does it.
 `python3 scripts/repo-rules.py <repo>`, then what it lists, the contributor guide and the CI files. Look for: required checks, what runs one after
 the other, what is cancelled by a newer push, whether a green pull request run is **reused** after the merge and under which condition, whether the
 repository describes batching or has a merge queue. **What the repository offers wins over this file.** Take run times from the last green
-runs (`gh run list`), and look who else merges there, and whether somebody builds the same thing already. A wave of four parts that are each
+runs (`gh run list`), and look who else merges there, and whether somebody builds the same thing already:
+then that part waits or falls away. A wave of four parts that are each
 right nine times out of ten is green only two times out of three: plan twice the run time.
 
 ## Who lands
 
-One session with one goal lands its own parts. In a flight:
+**Without a flight** the session the person asked lands them. It needs their word for merging into this branch (`delegate`, section 2).
+"Land these five" is that word for these five at the commits they have now, for no others and no later commit by somebody else.
+
+- "Finished" is a claim. Look at each: its checks, open review remarks, conflicts, and whether anybody but the author looked at it. What
+  nobody checked is checked first, as deep as its risk asks.
+- Where the steps below name the plan or a project's section, write into the task, or into the wave's pull request when there is no task. The
+  slot is then taken `--by <task or repository>:wave1:coordinator`.
+- **Parts that already have a pull request**: name them in the wave's pull request. A squash merge leaves them open: once the wave has landed,
+  check that their content is in the target branch, then close them with a link to it. Somebody else's pull request is neither bundled nor
+  closed before they or the person said yes.
+
+Merged, checked and running at the person's place are three facts. Say which one is reached.
+
+**In a flight:**
 
 **The landing agreement: while the flight runs, only the Tower lands.** One hand on the target branch, so no part lands twice and
 no run is cancelled by our own next merge. Before the start, write this into each project's STATUS.md under `## Flight plan`:

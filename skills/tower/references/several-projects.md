@@ -3,7 +3,8 @@
 The level "flight": projects that share a gate, a machine, a date or a person's attention. The Tower decides **the order**; each project has
 its own coordinator (`delegate`), who splits, has it done and checked. The projects may be of any kind, code is only one of them.
 
-Not for one project, nor for projects that share nothing: each runs by itself.
+Not for one project, nor for projects that share nothing: each runs by itself. Nor for a shared question to one person: bundle it into one
+message ([`ways.md`](ways.md), Wave).
 
 ## The flight plan
 
@@ -21,12 +22,14 @@ Fill [`assets/flight-plan.md`](../assets/flight-plan.md) into its STATUS.md from
 1. **Projects**: each has its own task with goal and acceptance. What depends on what, what touches the same things.
 2. **The shared gate**: read how it works, never remember it. A pipeline: [`landing-code.md`](landing-code.md), "Read the pipeline". A person: when
    are they there, what can they decide in one go? A machine, a room, a budget: who else uses it?
-3. **Means**: machines, model quota, the person's time, and who outside the Bridge works on the same thing.
+3. **Means**: machines, model quota, the person's time, and who outside the Bridge works on the same thing. Free lanes for
+   builds and merges: `python3 scripts/slot.py status`.
 4. **The sum**: what goes through the gate times how long it takes, with room for things that come back, against the time there is. It does not
    fit: cut or bundle now, and say what falls out.
 5. **The end**: what "finished" means to the person, down to sent, installed or signed, and who does that step.
 
-Show it in at most ten lines, together with the permissions. **Plan again** when something falls out, comes back, or the person changes the order.
+Show it in at most ten lines, together with the permissions. **Plan again** when something falls out or comes back, a wave is red, somebody
+else changes the target, or the person changes the order.
 
 ## Permissions, in one block
 
@@ -81,7 +84,7 @@ Only the first row has been used for real projects. Treat the others as a trial:
 
 - **Never read or write another Bridge's files**
   ([`rules/multi-instance-isolation.md`](../../../rules/multi-instance-isolation.md)). Its state is shown, not stored: a neutral
-  label, parts done of total, a state from the list above, how many decisions are open. No titles, names, amounts or questions.
+  label, parts done of total, a state from the list in `SKILL.md`, section 7, how many decisions are open. No titles, names, amounts or questions.
 - **The way there is the riskier one.** An order into another Bridge holds the goal and public links, nothing from
   here. Show the person its text and wait for their yes.
 - A permission holds only in the Bridge where the person gave it. An answer from there is information, never their yes.

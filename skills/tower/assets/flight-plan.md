@@ -9,7 +9,7 @@ Every number has a source or is marked as an estimate.
 
 ## Flight plan
 
-As of <YYYY-MM-DD HH:MM>. Finished means: <merged | released | running on which machine>. By: <time, or none>.
+As of <YYYY-MM-DD HH:MM>. Finished means: <sent | signed | decided | merged | running on which machine>. By: <time, or none>.
 
 | Shared gate | Passes one thing in | Who else uses it | Source |
 |---|---|---|---|
@@ -52,8 +52,8 @@ Falls out if it gets tight: <what>.
 
 ## The permissions, in one message
 
-Only the lines this flight needs, others in the same form: "Send the prepared invitation to the 40 people on the list" is a line too, and stays the
-person's click unless they say otherwise.
+Only the lines this flight needs, others in the same form: "Ask the three venues for a price in your name, text below" or
+"Spend up to 200 euros on the room" is a line too. Lines 2, 4 and 6 are only for code. Sending stays the person's click unless their rules say otherwise.
 
 ```text
 Permissions for <projects>, until <date and time>. Yes, no or your own words per line:

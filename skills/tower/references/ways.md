@@ -45,7 +45,9 @@ Several changes through one test pipeline: [`landing-code.md`](landing-code.md).
 ## Watch
 
 Say what is looked at, where, how often, what counts as a change, and when watching ends. Prepare the next step for each likely outcome.
-Use what the Bridge has: a due date or `closes_when` on an inbox item, a workload for something regular; never a session that sits and waits.
+Use what the Bridge has: an inbox item with a due date, `waits_for` when it should come up once something has happened, `closes_when`
+only when nothing is left to do then ([`docs/inbox.md`](../../../docs/inbox.md)); a workload for something regular. An inbox item wakes no session:
+write into it what the second way is, so that whoever opens it can start it.
 It does not work: nothing moves by the date, then the second way starts.
 *Example: an offer that was sent, a ticket at a provider, prices for a trip, a running migration.*
 

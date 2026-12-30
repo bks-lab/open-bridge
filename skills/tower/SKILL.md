@@ -1,10 +1,10 @@
 ---
 name: tower
 description: >-
-  Takes any goal or a pile of them (research, a document, an event, operations, code), finds where it is
-  tight, picks the smallest way of working that solves it, steers agents or whole projects and changes the
-  way when it does not work. Trigger: "/tower", "tower", "orchestrate this", "how do we tackle this",
-  "steer these projects", "flight plan", "land these together".
+  For a goal of any kind whose way is still open, or several at once: finds where it is tight, picks the
+  smallest way of working, steers agents or whole projects, changes the way when it fails. Not for one
+  small task. Trigger: "/tower", "tower", "orchestrate this", "how do we tackle this", "steer these
+  projects", "flight plan", "land these together".
 metadata:
   scope: core
 ---
@@ -15,8 +15,8 @@ The person brings a goal of any kind. The Tower finds **where it is tight**, cho
 that solves it**, has the work done and checked, and brings one result back. It is not a procedure to run through:
 the questions in 1 and 2 always count, everything after them only as far as the goal needs it.
 
-It steers and seldom builds. For a small thing it takes the work into its own hands, for a goal that splits into
-parts there is [`delegate`](../delegate/SKILL.md), and for several projects at once it plans what they share.
+It steers and seldom builds. **One goal whose way is clear and that only needs splitting goes straight to
+[`delegate`](../delegate/SKILL.md).** The Tower is for when the way is open, or several goals compete for the same thing.
 
 ## 1. What is wanted
 
@@ -27,11 +27,17 @@ Look first (files, log, sources), then answer for yourself. What you cannot find
 - **The limits**: until when, what must not happen, what cannot be taken back?
 - **What is unsure**: which assumption, if wrong, makes all the rest worthless? That one is tried first, as small as it can be.
 
+**Is there a skill for it, or for a part of it** (a mail, slides, a machine, a scheduled job)? Then that skill does the work and
+its rules hold; the Tower only decides when and in what order.
+
+**A pile of small things**: do not ask this for each. Sort once: what is done in minutes, do now; what needs the person, bundle into
+one message; what is a goal of its own gets a line in the list and its own turn. Then report the pile as a whole.
+
 The goal can be read two ways: name both, recommend one, go on with what holds for both.
 
 ## 2. Where is it tight
 
-More agents help against only one of these. Name the tightest place, and work on that one.
+More agents help with the amount and with an open way, hardly with the rest. Name the tightest place, and work on that one.
 
 | Tight is | What helps |
 |---|---|
@@ -69,9 +75,10 @@ Start at the lowest level that holds, go up when it grows, and down again.
 | Level | When | What there is |
 |---|---|---|
 | **light** | done in this session, nothing that cannot be undone | no plan, no file; one sentence, then the result |
-| **task** | it goes on later, has several parts, or somebody relies on it | one task with goal, acceptance and parts (`python3 scripts/task.py`), run with `delegate` where the parts are built |
-| **flight** | several projects share a gate, a machine, a date or a person | a flight plan, permissions in one block, a coordinator per project: [`references/several-projects.md`](references/several-projects.md) |
+| **task** | it goes on later, has several parts, or somebody relies on it | one task with goal, acceptance and parts (`python3 scripts/task.py new`, `brief`, `part`; a part needs no repository). Offer it in one line; "take care of it" for a goal of this size is the yes |
+| **flight** | several projects that agents work on **at the same time** share a gate, a machine or a date | a flight plan, permissions in one block, a coordinator per project: [`references/several-projects.md`](references/several-projects.md) |
 
+Projects that share only a question or one appointment are no flight: bundle it and send it once.
 Apparatus that nobody looks at is waste. A plan is worth it when it changes the order or saves a question.
 
 ## 5. Steer
@@ -91,12 +98,14 @@ Apparatus that nobody looks at is waste. A plan is worth it when it changes the 
 
 - **Stuck: change something, never the same thing a third time.** After two failed tries write down what is ruled out, then take one:
   a smaller step, another way of working, another source or tool, a detour that reaches the same result, less of the goal.
+  **This is for what fails, not for what was refused.** A hook, a permission check, a branch rule, somebody's no: that goes to the
+  person and never round it, not with another tool either (`delegate`, section 2).
   Only what changes the goal, or costs money, trust or something that cannot be undone, goes to the person, with a recommendation.
 - **Waiting is not a state for everything.** One thing waits, the rest goes on. Each wait has an end and a second way.
-- **New findings** go on a list for later, except when they break the result.
+- **New findings** go on a list for later, except when they break the result or are about security.
 
 What the Tower may do alone and what only the person decides is in `delegate`, section 2, for every kind of work: messages to
-people, money, accounts and rights, deploys and what cannot be brought back stay with the person. Need several of these yeses?
+people, money, accounts and rights, deploys, a change to something that runs for others and what cannot be brought back stay with the person. Need several of these yeses?
 Ask them **together and early**, each with a recommendation and what happens without an answer.
 
 ## 6. Bring it together
