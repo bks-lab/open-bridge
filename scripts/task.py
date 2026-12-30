@@ -134,7 +134,7 @@ from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 from lib.parts import STATES as PART_STATES
 from lib.parts import block as parts_block
-from lib.parts import live_notes, overview, shaky, unmet
+from lib.parts import live_notes, open_lines, overview, question_part, shaky, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
 from lib.pull_ci import CONTEXTS as CI_CONTEXTS
@@ -866,7 +866,16 @@ def _heads(part: dict, run) -> list | None:
     return found if isinstance(found, list) else None
 
 
-def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
+def _open_asks(root: Path) -> list | None:
+    """The open items of the inbox as dicts, None where it cannot be read"""
+    try:
+        box = _module("inbox", ROOT / "scripts" / "inbox.py").Inbox(root / "work" / "inbox", actor="task")
+        return [i.as_dict() for i in box.open_items()]
+    except Exception:       # noqa: BLE001  (an inbox that cannot be read leaves the question text out, nothing else)
+        return None
+
+
+def parts_state(root: Path, slug: str, *, live: bool = False, run=None, inbox=None) -> dict:
     """The parts of a task, what can start, what waits for the person and, with `live`, where GitHub says otherwise.
 
     A checked part in `decision` with a pull request waits for the person only once its CI has spoken, so GitHub is
@@ -888,7 +897,16 @@ def parts_state(root: Path, slug: str, *, live: bool = False, run=None) -> dict:
             notes = live_notes(parts, states, heads)
         else:
             notes = [f"{p['id']}: CI unknown, GitHub did not answer about {p['pr']} within {CI_ASK_S} s" for p in waits if states.get(p["pr"], {}).get("state") == "unknown"]
-    return {"slug": slug, "parts": parts, **overview(parts, ci), "ci": ci, "shaky": shaky(parts), "live": notes}
+    items = (inbox or (lambda: _open_asks(root)))() if any(p["state"] == "decision" for p in parts) else []
+    asks = {}
+    for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("task") == slug and i.get("kind") in ("decision", "question")
+                     and i.get("state") == "open"), key=lambda i: str(i.get("created") or i.get("id") or "")):
+        if (named := question_part(i)) and named not in asks:
+            asks[named] = " ".join(str(i.get("summary") or i.get("id")).split())
+    if items is None:
+        notes.append("inbox not read: the questions of the parts that wait for you are not shown")
+    return {"slug": slug, "parts": parts, **overview(parts, ci), "ci": ci, "shaky": shaky(parts), "live": notes,
+            "lines": open_lines(parts, ci, asks)}
 
 
 def mark_brief_edited(root: Path, slug: str) -> dict:
@@ -2465,7 +2483,7 @@ def main(argv=None) -> int:
         if args.cmd == "parts":
             out = parts_state(root, args.slug, live=args.live)
             print(json.dumps(out, ensure_ascii=False) if args.json else
-                  render_parts(out["parts"], out["live"], out["ci"]) if out["parts"] else f"{args.slug}: no parts")
+                  render_parts(out["parts"], out["live"], out["ci"], out["lines"]) if out["parts"] else f"{args.slug}: no parts")
             return 0
         if args.cmd == "log":
             what = " ".join(args.text.split())

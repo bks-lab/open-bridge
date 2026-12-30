@@ -125,6 +125,63 @@ def overview(parts: list[dict], ci: dict | None = None) -> dict:
             "waits_for_you": [p["id"] for p in parts if p["state"] == "decision" and p["id"] not in running], "ci_running": running}
 
 
+QUESTION_KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
+OPEN_LIST = ("open", "building", "checking", "decision")
+
+
+def question_part(item: dict) -> str | None:
+    """The part an inbox question names in its key (`delegate:<task>:<part>:...`, skill delegate), of its own task only"""
+    named = QUESTION_KEY_RE.match(str(item.get("key") or ""))
+    return named[2] if named and named[1] == item.get("task") else None
+
+
+def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = None, who: dict | None = None,
+               slots: dict | None = None) -> dict:
+    """{done, total, open}: every part not done and not dropped as one line {id, what, state, word, who, waits}, in the
+    order of the list. The same lines stand in `task.py parts` and on the cockpit page Projects (delegations.py).
+
+    `word`: the state, or `ci_wait` for a checked decision whose CI still runs (derived, `ci_wait`). `who`: the agents
+    and sessions at work on it as [{kind, name}], [] for nobody; None where nobody asked (task.py has no session scan).
+    `waits`, the first that holds: the CI of a checked decision; the person (`question`: the text of its open question,
+    None without one); the parts it needs that are not ground yet; a build or merge slot it stands in line for; the CI of
+    its open pull request while that runs or is red; else nothing (`on`: None).
+    `ci`: {"owner/repo#n": word} of open pull requests (lib/pull_ci.py words); `asks`: {part id: question text};
+    `slots`: {part id: what slot it waits for}"""
+    by_id, ci, asks, slots = {p["id"]: p for p in parts}, ci or {}, asks or {}, slots or {}
+    out = []
+    for p in parts:
+        if p["state"] not in OPEN_LIST:
+            continue
+        word = ci.get(p.get("pr") or "")
+        if ci_wait(p, word):
+            waits = {"on": "ci", "ci": word}
+        elif p["state"] == "decision":
+            waits = {"on": "you", "question": asks.get(p["id"])}
+        elif need := [n for n in p.get("needs") or [] if n in by_id and not ground(by_id[n])]:
+            waits = {"on": "parts", "parts": [{"id": n, "what": by_id[n]["what"]} for n in need]}
+        elif p["id"] in slots:
+            waits = {"on": "slot", "slot": slots[p["id"]]}
+        elif word in ("running", "failing"):
+            waits = {"on": "ci", "ci": word}
+        else:
+            waits = {"on": None}
+        out.append({"id": p["id"], "what": p["what"], "state": p["state"], "pr": p.get("pr"), "branch": p.get("branch"), "word": "ci_wait" if ci_wait(p, word) else p["state"],
+                    "who": None if who is None else list(who.get(p["id"]) or []), "waits": waits})
+    return {"done": sum(p["state"] == "done" for p in parts), "total": sum(p["state"] != "dropped" for p in parts), "open": out}
+
+
+def line_words(line: dict) -> str:
+    """One open part for the terminal: state, id, what, who, and what it waits for"""
+    w = line["waits"]
+    waits = ("waits for you" + (f": {w['question']}" if w.get("question") else "") if w["on"] == "you"
+             else ("checked, CI running" if line["word"] == "ci_wait" else "CI running" if w["ci"] == "running" else "CI is red") if w["on"] == "ci"
+             else "waits for " + ", ".join(f"{x['id']} ({x['what']})" for x in w["parts"]) if w["on"] == "parts"
+             else f"waits for a slot: {w['slot']}" if w["on"] == "slot" else None)
+    who = None if line["who"] is None else ", ".join(x["name"] for x in line["who"]) or "nobody"
+    tail = " · ".join(x for x in (line.get("pr") or line.get("branch"), who and f"who: {who}", waits) if x)
+    return f"{line['word']:<9} {line['id']}  {line['what']}{f'  ({tail})' if tail else ''}"
+
+
 def live_notes(parts: list[dict], states: dict, heads: dict | None = None) -> list[str]:
     """Where GitHub says something else than the list, and what could not be asked. `states`: {"owner/repo#n": {kind,
     state, merged}}; `heads`: for a part with a branch and no pull request, the ones GitHub has for that branch
@@ -171,15 +228,15 @@ def block(parts: list[dict], nl: str = "\n") -> str:
     return nl.join(["parts:", *lines]) + nl
 
 
-def render(parts: list[dict], notes: list[str] = (), ci: dict | None = None) -> str:
-    """The list for the terminal; `ci` as for overview"""
-    o = overview(parts, ci)
+def render(parts: list[dict], notes: list[str] = (), ci: dict | None = None, lines: dict | None = None) -> str:
+    """The list for the terminal: how many are done, then one line per open part (`lines`, as open_lines gives them,
+    worked out here without them), the finished ones by id only; `ci` as for overview"""
+    o, lines = overview(parts, ci), lines or open_lines(parts, ci)
     out = [f"{o['done']} of {o['total']} done"]
-    width = max(len(p["id"]) for p in parts)
-    for p in parts:
-        tail = " · ".join(x for x in (p.get("pr") or p.get("branch") or p.get("result"),
-                                      f"needs {', '.join(p['needs'])}" if p.get("needs") else None) if x)
-        out.append(f"  {p['state']:<9} {p['id']:<{width}}  {p['what']}{f'  ({tail})' if tail else ''}")
+    out += [f"  {line_words(x)}" for x in lines["open"]]
+    for word in ("done", "dropped"):
+        if ids := [p["id"] for p in parts if p["state"] == word]:
+            out.append(f"  {word}: {', '.join(ids)}")
     if o["can_start"]:
         out.append(f"can start: {', '.join(o['can_start'])}")
     if o["waits_for_you"]:

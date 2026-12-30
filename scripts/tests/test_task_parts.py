@@ -419,3 +419,59 @@ def test_nothing_is_asked_where_no_checked_part_waits(repo):
     ok(repo, "part", "alpha", "a", "--what", "first", "--state", "decision", "--pr", "acme/app#7")
     ask = Asked("PENDING")
     assert task.parts_state(repo, "alpha", run=ask)["waits_for_you"] == ["a"] and ask.calls == []
+
+
+# ------------------------------------------------------------ the open parts, one line each (cockpit page Projects too)
+
+def test_each_open_part_is_one_line_with_its_state_who_and_what_it_waits_for():
+    parts = [{"id": "plan", "what": "Plan", "state": "done", "checked": "Kim read it", "result": "plan.md"},
+             {"id": "api", "what": "Build the API", "state": "building", "branch": "feat/api"},
+             {"id": "page", "what": "Draw the page", "state": "open", "needs": ["api"]},
+             {"id": "copy", "what": "Write the copy", "state": "decision"},
+             {"id": "ship", "what": "Ship it", "state": "decision", "checked": "Kim ran it", "pr": "acme/app#7"},
+             {"id": "old", "what": "Old idea", "state": "dropped"},
+             {"id": "docs", "what": "Docs", "state": "open"}]
+    out = P.open_lines(parts, ci={"acme/app#7": "running"}, asks={"copy": "Which tone, plain or warm?"},
+                       who={"api": [{"kind": "agent", "name": "api: build it"}]}, slots={"docs": "build acme/app"})
+    assert (out["done"], out["total"]) == (1, 6)
+    lines = {x["id"]: x for x in out["open"]}
+    assert list(lines) == ["api", "page", "copy", "ship", "docs"]                  # done and dropped are not listed
+    assert lines["api"]["word"] == "building" and lines["api"]["who"] == [{"kind": "agent", "name": "api: build it"}]
+    assert lines["api"]["waits"] == {"on": None}
+    assert lines["page"]["who"] == [] and lines["page"]["waits"] == {"on": "parts", "parts": [{"id": "api", "what": "Build the API"}]}
+    assert lines["copy"]["waits"] == {"on": "you", "question": "Which tone, plain or warm?"}
+    assert lines["ship"]["word"] == "ci_wait" and lines["ship"]["state"] == "decision" and lines["ship"]["waits"] == {"on": "ci", "ci": "running"}
+    assert lines["docs"]["waits"] == {"on": "slot", "slot": "build acme/app"}
+    assert P.open_lines(parts)["open"][0]["who"] is None                           # nobody asked who works: not known, not nobody
+
+
+def test_a_red_ci_of_a_part_at_work_is_what_it_waits_for_and_a_decision_without_a_question_waits_for_you():
+    parts = [{"id": "a", "what": "x", "state": "building", "pr": "acme/app#1"}, {"id": "b", "what": "y", "state": "decision"}]
+    lines = {x["id"]: x for x in P.open_lines(parts, ci={"acme/app#1": "failing"})["open"]}
+    assert lines["a"]["waits"] == {"on": "ci", "ci": "failing"} and lines["b"]["waits"] == {"on": "you", "question": None}
+
+
+def test_a_question_names_its_part_in_its_key():
+    assert P.question_part({"key": "delegate:alpha:api:merge", "task": "alpha"}) == "api"
+    assert P.question_part({"key": "delegate:alpha:api", "task": "alpha"}) == "api"
+    assert P.question_part({"key": "delegate:beta:api:merge", "task": "alpha"}) is None
+    assert P.question_part({"key": "web:x", "task": "alpha"}) is None
+
+
+def test_parts_prints_one_line_per_open_part_with_the_question_from_the_inbox(repo):
+    import task
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "building")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--needs", "a")
+    ok(repo, "part", "alpha", "c", "--what", "third", "--state", "decision")
+    asked = [{"id": "20261201-0900-tone-aaaa", "state": "open", "kind": "decision", "task": "alpha", "key": "delegate:alpha:c:tone", "summary": "Which tone?"},
+             {"id": "20261201-0901-other-bbbb", "state": "open", "kind": "decision", "task": "beta", "key": "delegate:beta:c:x", "summary": "Not this one"}]
+    out = task.parts_state(repo, "alpha", inbox=lambda: asked)
+    lines = {x["id"]: x for x in out["lines"]["open"]}
+    assert lines["c"]["waits"] == {"on": "you", "question": "Which tone?"}
+    assert lines["b"]["waits"] == {"on": "parts", "parts": [{"id": "a", "what": "first"}]}
+    said = P.render(out["parts"], out["live"], out["ci"], out["lines"])
+    assert "0 of 3 done" in said
+    assert re.search(r"building\s+a\s+first", said) and re.search(r"open\s+b\s+second.*waits for a \(first\)", said)
+    assert re.search(r"decision\s+c\s+third.*waits for you: Which tone\?", said)
+    said = ok(repo, "parts", "alpha")          # the real inbox of this Bridge: empty, so the decision waits for you without a question
+    assert re.search(r"decision\s+c\s+third.*waits for you", said)

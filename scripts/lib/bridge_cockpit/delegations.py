@@ -85,7 +85,6 @@ AGENT_RE = re.compile(r"\s*([a-z0-9][a-z0-9-]*):", re.I)
 NOTE_RE = re.compile("^(?:" + "|".join(re.escape(t[k]) for t in TABLES.values() for k in ("done_note", "drop_note")) + r")(?::\s*|\Z)")
 SID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 COORDINATOR = "claude/delegate"     # who files a coordinator's questions (skills/delegate)
-KEY_RE = re.compile(r"delegate:([^:]+):([^:]+)(?::|\Z)")
 
 
 def open_steps(body: str) -> list[str]:
@@ -121,8 +120,6 @@ def read_task(path: Path) -> dict | None:
     if "parts" not in text:         # spares reading the YAML of every other task
         return None
     front, body = details.split_front(text)
-    if str(front.get("status") or "").strip() == "done":
-        return None
     parts = dict(UNSPLIT) if front.get("parts") == [] else details.parts_of(front, details._head(text, body))
     return {"title": details._heading(body) or path.parent.name, "parts": parts, "status": str(front.get("status") or "").strip() or None,
             "day_ms": end_of_day(front.get("last_updated")), "steps": open_steps(body), "next_said": said_next(front.get("next"))} if parts else None
@@ -151,7 +148,10 @@ def written_ms(task: dict, now: float) -> float:
 
 def band_of(task: dict, card: dict, held: bool, known: bool, busy: bool, asked: bool, moved_ms: float, now: float) -> str:
     """`finished`, `now` or `resting`. `known`: the inbox and the sessions answered, so nothing is taken for none;
-    `busy`: somebody is at work or on the way, or it is not certain that nobody is; `asked`: a question waits for the person, in the inbox or in a tab"""
+    `busy`: somebody is at work or on the way, or it is not certain that nobody is; `asked`: a question waits for the person, in the inbox or in a tab.
+    A task whose status says done is finished whatever else is said: it is reached under finished only"""
+    if task["status"] == "done" and not task["stream"]:
+        return "finished"
     states = [p["state"] for p in card["parts"]]
     if (known and not (task["stream"] or card["problem"] or busy or asked or held or card["contradictions"])
             and "done" in states and set(states) <= {"done", "dropped"}):
@@ -263,9 +263,8 @@ def waits_you(part: dict) -> bool:
 
 
 def part_of(item: dict) -> str | None:
-    """The part a question names in its key (`delegate:<task>:<part>:...`)"""
-    named = KEY_RE.match(str(item.get("key") or ""))
-    return named[2] if named and named[1] == item.get("task") else None
+    """The part a question names in its key (`delegate:<task>:<part>:...`), read as task.py parts reads it"""
+    return pt.question_part(item)
 
 
 def question_of(item: dict, card: dict) -> dict | None:
@@ -337,8 +336,52 @@ def contradictions(parts: list[dict], asked: bool | None, idle: bool) -> list[di
         + [{"kind": "asked_again", "parts": [p["id"]], "answer": p["again"]} for p in parts if p["again"]]
 
 
+def lines_of(raw: list[dict], parts: list[dict], questions: list[dict] | None, sessions: list[dict], slots: dict | None = None) -> dict:
+    """The open parts one line each, as task.py parts says them (lib/parts.py open_lines), with what only this page
+    knows: who works on each (the agents named for it; for a part at work that no agent names, the sessions of the project
+    that are at work), the text of its question, and an answer not taken up yet, which waits for nobody"""
+    ci = {p["pr"]: p["ci"] for p in parts if p.get("pr") and p["github"] == "open" and p["ci"]}
+    asks: dict[str, str] = {}
+    for q in questions or []:
+        if q["part"] and q["part"] not in asks:
+            asks[q["part"]] = " ".join(q["summary"].split())
+    at = [{"kind": "session", "name": (x.get("tab") or {}).get("name") or x.get("name") or "session"} for x in sessions if at_work(x)]
+    who = {p["id"]: [{"kind": "agent", "name": a.get("description") or a.get("type") or "agent"} for a in p["agents"]]
+           or (at if p["state"] in pt.WORKING else []) for p in parts}
+    out = pt.open_lines(raw, ci, asks, who, slots)
+    shown = {p["id"]: p for p in parts}
+    for x in out["open"]:
+        if shown[x["id"]]["shown"] == "answered":
+            x.update(word="answered", waits={"on": None})
+    return out
+
+
+def slot_waits(slug: str, raw: list[dict]) -> dict[str, str]:
+    """{part id: "build owner/repo"} of the parts that stand in the line of a build or merge slot (scripts/slot.py) of
+    their repository: the waiter calls itself `<task>:<part>` or by the part's branch. Read from the slot files, never
+    through slot.py itself, which tidies them as it reads; a slot that cannot be read is no wait"""
+    repos = {(p.get("repo") or "").casefold().removesuffix(".git") for p in raw if p["state"] in pt.OPEN_LIST and "/" in (p.get("repo") or "")}
+    if not repos:
+        return {}
+    import os
+    from urllib.parse import quote
+    base = os.environ.get("BRIDGE_SLOTS_DIR") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "open-bridge" / "slots")
+    out: dict[str, str] = {}
+    for repo in sorted(repos):
+        for kind in ("build", "merge"):
+            try:
+                data = json.loads((Path(base) / f"{kind}.{quote(repo, safe='')}.json").read_text(encoding="utf-8"))
+                names = {str(w.get("by")) for w in data.get("waiting") or [] if isinstance(w, dict)}
+            except (OSError, ValueError, AttributeError):
+                continue
+            for p in raw:
+                if (p.get("repo") or "").casefold().removesuffix(".git") == repo and p["id"] not in out and ({f"{slug}:{p['id']}", p.get("branch")} & names):
+                    out[p["id"]] = f"{kind} {repo}"
+    return out
+
+
 def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held: list[tuple[str | None, dict]], pulls: dict[str, dict], idle: bool, twin: bool = False,
-            given: list[tuple[str | None, dict]] | None = None) -> dict:
+            given: list[tuple[str | None, dict]] | None = None, slots: dict | None = None) -> dict:
     """One project. `questions`: the open ones of this task, None when the inbox did not answer; `held`: (part, held_of)
     of the others that exist; `given`: (part, answer_of) of the newest question of a part, and of
     those that name none; `twin`: a task and a stream share the slug, so whose question is missing is not known"""
@@ -371,7 +414,7 @@ def card_of(task: dict, sessions: list[dict], questions: list[dict] | None, held
                       "again": {k: said[k] for k in ("how", "text")} if said and said["kind"] == "again" else None, "unsure": bool(said and said["kind"] == "unsure"), "asks": i in asks, "held": None if i in asks else off.get(i),
                       "agents": named[i]})
     running = sum(x["agents"]["running_count"] for x in sessions)
-    return {"key": task["key"], "slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
+    return {"lines": lines_of(raw, parts, questions, sessions, slots), "key": task["key"], "slug": task["slug"], "stream": task["stream"], "title": task["title"], "problem": task["parts"]["problem"],
             "done": task["parts"]["done"], "total": task["parts"]["total"], "parts": parts, "edges": edges(raw), "agents": loose, "running": running,
             "more_agents": running - len(loose) - sum(len(v) for v in named.values()), "tab": tab_of(sessions), "at_work": any(at_work(x) for x in sessions),
             "asks": len(questions or []), "contradictions": contradictions(parts, asked, idle and not twin)}
@@ -780,6 +823,8 @@ class Delegations:
         for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("kind") in ASKS and i.get("task") in of_slug),
                         key=lambda i: (i.get("urgency") != "now", str(i.get("created") or ""))):
             card, off = card_for(i), held_of(i)
+            if card["status"] == "done":        # its status says it is over: a question left behind (`beyond`), asking nobody here
+                continue
             q = question_of(i, card)
             if not q and not off and i.get("from") == COORDINATOR:
                 event = (details.inbox_facts(self.app.root, str(i.get("id"))) or {}).get("answer")
@@ -846,7 +891,8 @@ class Delegations:
                 self.bare_moved[key] = now
             moved = max(t["changed_ms"], self.moved.get(key, 0), *(self.app.sessions.moved_ms(x["sid"]) for x in mine), 0 if mine else free_moved)
             cards.append(card_of(t, mine, None if items is None else asks[key], held[key], pulls,
-                                 self.scanned and not near["maybe"] and all(surely_idle(x) for x, _ in tied) and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key]))
+                                 self.scanned and not near["maybe"] and all(surely_idle(x) for x, _ in tied) and nobody_there(mine, free, moved, now), len(of_slug[t["slug"]]) > 1, given[key],
+                                 slot_waits(t["slug"], t["parts"]["list"])))
             one, busy = cards[-1], works_here or t["slug"] in coming
             # an inbox that did not answer may hold the question of a part that waits for the person
             places = [x["tab"] for x in mine if x.get("tab") and not self.is_control(x["tab"], x.get("tab_slug"))] + bare
@@ -966,7 +1012,7 @@ class Delegations:
         if not isinstance(slug, str) or not details.SLUG_RE.match(slug):
             return False
         here = [kept for path, kept in self.files.items() if Path(path).parent.name == slug]
-        return all(not kept[2] and kept[3] == "done" for kept in here) if here else self.closed_ms(slug) is not None
+        return all(kept[2]["status"] == "done" if kept[2] else kept[3] == "done" for kept in here) if here else self.closed_ms(slug) is not None
 
     def without_project(self, sessions: list[tuple[dict, str | None]], now: float) -> tuple[list[dict], list[dict]]:
         """(seen, also): the work recognised in these (session, slug of a task without parts), and what else is at
