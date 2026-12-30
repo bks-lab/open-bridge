@@ -607,3 +607,36 @@ def test_a_stored_settle_beyond_the_cap_is_dropped(env):
                  "settle_until": "2099-01-01T00:00:00+00:00"}, kind="merge")
     r = run(env, "take", KEY, "--kind", "merge", "--by", "agent-b")
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# ---------------------------------------------------------------- read_slots: the rules, read-only (cockpit, task.py)
+
+def _files(root):
+    return {p.name: p.read_bytes() for p in sorted(root.iterdir())} if root.exists() else {}
+
+
+def test_read_slots_applies_the_rules_of_status_and_writes_nothing(tmp_path):
+    mod = _load("slot_read")
+    root = tmp_path / "slots"
+    root.mkdir()
+    at = dt.datetime.now().astimezone()
+    iso = lambda d: d.isoformat(timespec="seconds")      # noqa: E731
+    live = os.getpid()
+    (root / "build.example-org%2Fwidget.json").write_text(json.dumps({"key": KEY, "kind": "build", "settle_until": None,
+        "holder": {"by": "alpha:api:author", "pid": live, "since": iso(at), "t": at.timestamp()},
+        "waiting": [{"by": "alpha:docs:check1", "token": "w1", "pid": live, "since": iso(at), "until": iso(at + dt.timedelta(minutes=5))},
+                    {"by": "alpha:old:author", "token": "w2", "pid": live, "since": iso(at), "until": iso(at - dt.timedelta(minutes=1))},
+                    {"by": 7, "token": "w3"}]}))
+    (root / "merge.example-org%2Fwidget.json").write_text(json.dumps({"key": KEY, "kind": "merge", "settle_until": None, "waiting": [],
+        "holder": {"by": "alpha:gone:coordinator", "pid": 4194304, "since": iso(at)}}))
+    (root / "build.example-org%2Fbroken.json").write_text("{ not json")
+    (root / "notes.txt").write_text("not a slot")
+    before = _files(root)
+    got = {(v["key"], v["kind"]): v for v in mod.read_slots(root)}
+    assert _files(root) == before                                                 # nothing written, no lock file made
+    build = got[(KEY, "build")]
+    assert build["holder"]["by"] == "alpha:api:author"
+    assert [w["by"] for w in build["waiting"]] == ["alpha:docs:check1"]          # past its until, and of the wrong shape: dropped
+    assert (KEY, "merge") not in got                                              # its holder's process is gone: free, so not listed
+    assert ("example-org/broken", "build") not in got                             # unreadable: no slot, no crash
+    assert mod.read_slots(tmp_path / "nowhere") == []

@@ -13,6 +13,8 @@ agree on: who builds now, who merges next.
     python3 scripts/slot.py free <key> --kind build|merge --by <who> [--settle <minutes>]
     python3 scripts/slot.py status [<key>] [--json]
 
+``read_slots()`` gives what ``status --json`` lists, read-only: no lock, no write.
+
 ``<key>`` is ``owner/repo`` or ``machine:<name>``. Exit codes: 0 granted (or
 freed), 3 not granted within ``--wait`` (default 0: answer at once), 2 wrong
 usage, 1 anything else.
@@ -600,6 +602,45 @@ def _line(v: dict, at: dt.datetime) -> str:
     if v["waiting"]:
         parts.append(f"{len(v['waiting'])} waiting: " + ", ".join(w["by"] for w in v["waiting"]))
     return f"{v['key']} {v['kind']}: " + ", ".join(parts)
+
+
+def read_slots(root: Path | None = None) -> list[dict]:
+    """Every slot that is held, has a line or settles, in the shape of `status --json`, read without a lock and
+    without writing: the same rules as `status` (entries of the wrong shape dropped, a dead or expired holder passed
+    over, a waiter past its until or whose process is gone left out), applied to a copy. For readers that only look,
+    such as the cockpit; a file that cannot be read is no slot."""
+    root = root or state_dir()
+    if not root.is_dir():
+        return []
+    found: dict[tuple[str, str], dict] = {}
+    for p in sorted(root.glob("*.json")):
+        hit = key_of_file(p)
+        if hit is None:
+            continue
+        kind, key = hit
+        try:
+            state, _ = _clean(json.loads(p.read_text(encoding="utf-8")), {"key": key, "kind": kind, "holder": None, "waiting": [], "settle_until": None})
+        except (OSError, ValueError):
+            continue
+        st = found.setdefault((key, kind), state)
+        if st is not state:          # another spelling of the same slot: merged as a take would merge it
+            st["holder"] = st["holder"] or state["holder"]
+            tokens = {w["token"] for w in st["waiting"]}
+            st["waiting"] += [w for w in state["waiting"] if w["token"] not in tokens]
+            st["settle_until"] = st["settle_until"] or state["settle_until"]
+    views, at = [], now()
+    for (key, kind), state in found.items():
+        s = Slot(key, kind, root)
+        s.state = state
+        try:
+            s.prune(at)
+            v = s.view()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if v["holder"] or v["waiting"] or v["settle_until"]:
+            views.append(v)
+    views.sort(key=lambda v: (v["key"], KINDS.index(v["kind"])))
+    return views
 
 
 def status(key: str | None, as_json: bool) -> int:

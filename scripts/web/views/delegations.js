@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The cockpit, the page "Projects". On top what waits for the person, one question at a time (it stays until the
-// person moves on), then what contradicts itself. Below in three bands: now (projects as cards, and work the server
+// The cockpit, the page "Projects". On top what waits for the person across all projects, one line each with the way to
+// the inbox, then one question at a time to answer here (it stays until the person moves on), then what contradicts itself. Below in three bands: now (projects as cards, and work the server
 // recognised without a project), resting and finished (a row each, closed with one click, taken back in its place).
 // The server put it together (delegations.py, GET /api/delegations), the band included; nothing is worked out here but
 // where the lines of the flow run. An answer goes through the verbs every inbox item has.
@@ -137,7 +137,7 @@ function Asks({ list, answers, cards, known, c }) {
   const kept = ['words', 'no'].map(k => typed[`${q.key}/${k}`]).filter(Boolean)
   const label = how === 'no' ? d.noLabel : d.answerLabel
   return html`<section class=${`panel panel-pad dlg-ask${mine || gone ? ' is-over' : ''}`} aria-labelledby="dlg-ask-head" ref=${box}>
-    <div class="dlg-label"><h3 class="dlg-label-word" id="dlg-ask-head">${d.asks}</h3>
+    <div class="dlg-label"><h3 class="dlg-label-word" id="dlg-ask-head">${d.answerHere}</h3>
       ${at >= 0 && open.length > 1 ? html`<span class="dlg-dots" aria-hidden="true">${open.map((x, n) => html`<i key=${x.key} class=${n === at ? 'is-now' : ''}></i>`)}</span>` : null}
       <span class="muted"><${Dots} list=${[at >= 0 ? d.of(at + 1, open.length) : d.left(others.length), isolated(q.title)]} /></span></div>
     <p class="dlg-question" tabindex="-1" data-line=${mine || gone ? undefined : ''}>${isolated(q.summary)}</p>
@@ -166,6 +166,18 @@ function Asks({ list, answers, cards, known, c }) {
     </form>` : null}`}
     ${alone && !gone ? html`<${Starter} key=${alone.key} card=${alone} c=${c} />` : null}
   </section>`
+}
+
+/** Everything that waits for the person across all projects, one line each: the question, where it comes from, and the
+ *  way to answer it in the inbox view */
+function Waiting({ list, cards, c }) {
+  const d = T().delegations
+  if (!list.length) return null
+  const whatOf = q => cards.find(x => x.key === q.card)?.parts.find(p => p.id === q.part)?.what
+  return html`<section class="panel panel-pad dlg-wait" aria-labelledby="dlg-wait-head"><h3 class="dlg-label-word" id="dlg-wait-head">${d.asks} (${list.length})</h3>
+    <ul>${list.map(q => html`<li key=${q.key} data-wait=${q.key}><span class="dlg-wait-q" title=${q.summary}>${isolated(q.summary)}</span>
+      <span class="dlg-wait-of muted"><${Dots} list=${[isolated(q.title), whatOf(q) ? isolated(whatOf(q)) : null]} /></span>
+      <button type="button" class="dlg-link" data-u="project-wait-open" onClick=${() => c.openItem(q.key)}>${d.answerInInbox}</button></li>`)}</ul></section>`
 }
 
 function Odd({ cards }) {
@@ -289,6 +301,7 @@ function Projects({ data, status, error, s, c }) {
       <${Segmented} label=${d.view.label} values=${[['tiles', d.view.tiles], ['flow', d.view.flow]]} current=${s.ui.projectView === 'flow' ? 'flow' : 'tiles'} onPick=${v => c.projectView(v)} u="project-view" /></div></div>
     ${launches || personOf(s) ? null : html`<p class="muted small dlg-nolaunch">${d.form.noLaunch}</p>`}
     ${status === 'error' ? html`<p class="dlg-broken" role="status">${d.failed} ${error}</p>` : null}
+    <${Waiting} list=${data.questions} cards=${data.cards} c=${c} />
     <${Asks} list=${data.questions} answers=${data.answers ?? []} cards=${data.cards} known=${data.sources.inbox} c=${c} />
     <${Odd} cards=${data.cards} />
     <${Bands} data=${data} s=${s} c=${c} h=${h} />
@@ -328,6 +341,11 @@ export function delegationsActions({ get, set, setUi, save, read, act, undo, pro
       setUi({ projectView: v })
     },
     projectPart(at) { setUi({ projectPart: at }) },
+    /** Whether the finished projects are shown under their toggle; kept like the view */
+    projectFinished(open) {
+      save('bridge-cockpit.projectFinished', open ? 'open' : 'closed')
+      setUi({ projectFinished: !!open })
+    },
     /** `how`: yes approves (`said`: what the page said it does, the server starts no agent beyond that), no closes it as
      *  not wanted with the reason, words close it with the answer as its note. `was` and `unanswered`: an answer given
      *  elsewhere, a yes included, is not overrun; `saw`: the command the page showed. `act` hands back what a verb

@@ -24,12 +24,24 @@ const en = text.TABLES.en.delegations
 
 const agent = (description, id = description) => ({ id, type: 'general-purpose', description, since_ms: NOW - 180000, background: false })
 const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, state, shown: state, needs: [], after: [], waits_for: [], column: 0, github: null, ci: null, asks: false, held: null, agents: [], answer: null, ...over })
-const card = over => ({ there: [], next_said: null, key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [], band: 'now', quiet_since_ms: null, next: [], status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false,
+// the lines delegations.py sends with a card (lib/parts.py open_lines), worked out from the parts the test gives
+const linesOf = (parts, questionOf = {}) => {
+  const by = new Map(parts.map(p => [p.id, p]))
+  const ground = id => by.get(id)?.state === 'done' || (by.get(id)?.state === 'decision' && !!by.get(id)?.checked)
+  const waits = p => (p.shown === 'stuck' ? { on: 'ci', ci: 'failing' } : p.shown === 'ci_wait' ? { on: 'ci', ci: 'running' } : p.shown === 'answered' ? { on: null } : p.state === 'decision' ? { on: 'you', question: questionOf[p.id] ?? null }
+    : (p.needs ?? []).some(n => by.has(n) && !ground(n)) ? { on: 'parts', parts: p.needs.filter(n => by.has(n) && !ground(n)).map(n => ({ id: n, what: by.get(n).what })) }
+    : p.github === 'open' && ['running', 'failing'].includes(p.ci) ? { on: 'ci', ci: p.ci } : { on: null })
+  return { done: parts.filter(p => p.state === 'done').length, total: parts.filter(p => p.state !== 'dropped').length,
+    open: parts.filter(p => ['open', 'building', 'checking', 'decision'].includes(p.state)).map(p => ({ id: p.id, what: p.what, state: p.state, word: ['ci_wait', 'answered', 'stuck'].includes(p.shown) ? p.shown : p.state,
+      who: (p.agents ?? []).map(a => ({ kind: 'agent', name: a.description })), waits: waits(p) })) }
+}
+const withLines = x => (x.lines ? x : { ...x, lines: linesOf(x.parts, x.questionOf) })
+const card = over => withLines({ there: [], next_said: null, key: 'tasks/export', slug: 'export', stream: false, title: 'Export for app', problem: null, done: 1, total: 3, edges: [], agents: [], running: 0, more_agents: 0, tab: null, at_work: false, asks: 0, contradictions: [], band: 'now', quiet_since_ms: null, next: [], status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false,
   parts: [part('plan', 'done'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 })], ...over })
 const flowing = over => card({ edges: [['plan', 'api'], ['api', 'page']], ...over })
 const ask = over => ({ key: 'inbox:20261201-0900-merge-aaaa', id: '20261201-0900-merge-aaaa', kind: 'decision', gate: 'your-yes', urgency: 'today', summary: 'Merge the export?', detail: 'Recommendation: yes.', task: 'export', title: 'Export for app', part: 'api', yes: { do: 'start' }, ...over })
 const data = over => ({ cards: [card()], questions: [], seen: [], also: [], ended: [], beyond: null, running: 0, rev: 1, sources: { sessions: true, inbox: true, asking: false }, ...over })
-const state = (over = {}, ui = {}) => cockpitState(NOW, { delegations: { on: true, waiting: 0, rev: 1 }, projects: { status: 'ok', data: data(over), error: null }, ui: { page: PAGE, projectView: 'tiles', projectPart: null, ...ui } })
+const state = (over = {}, ui = {}) => cockpitState(NOW, { delegations: { on: true, waiting: 0, rev: 1 }, projects: { status: 'ok', data: data(over), error: null }, ui: { page: PAGE, projectView: 'tiles', projectPart: null, projectFinished: true, ...ui } })
 // an open part is drawn, read and put away before its drawer reaches for the focus, which this DOM has none of
 const page = (s, c = recorder()) => {
   const el = mount(html`<${DelegationsPage} s=${s} c=${c} />`)
@@ -49,15 +61,59 @@ test('the tab stands after the briefing, only where a task has parts, and counts
   assert.equal(text.TABLES.de.delegations.tab, 'Projects')
 })
 
-test('a project shows its parts as tiles, each a button with its state in words', () => {
-  const el = page(state({ cards: [card({ parts: [part('plan', 'answered'), part('api', 'building', { agents: [agent('api: build it')] }), part('page', 'open', { waits_for: ['api'] }), part('x', 'decision', { shown: 'stuck' })] })] }))
-  const tiles = el.$$('button.dlg-tile')
-  assert.equal(tiles.length, 4)
-  assert.ok(tiles[0].text().includes(en.state.answered) && tiles[0].text().includes('Deliver plan'))
-  assert.ok(tiles[1].text().includes(en.state.building) && tiles[1].text().includes('1 agent'))
-  assert.ok(tiles[2].text().includes('waiting for 1 part'))
-  assert.ok(tiles[3].text().includes(en.state.stuck))
-  assert.ok(el.$('.dlg-card').text().includes('1 of 3 done'))
+test('a card leads with one line per open part: state, who works on it, what it waits for; done parts are counted', () => {
+  const parts = [part('plan', 'done'), part('api', 'building', { agents: [agent('api: build it')] }), part('page', 'open', { needs: ['api'] }), part('copy', 'decision'),
+    part('ship', 'decision', { shown: 'ci_wait', checked: 'Kim ran it', github: 'open', ci: 'running' }), part('old', 'dropped')]
+  const lines = { ...linesOf(parts, { copy: 'Which tone, plain or warm?' }) }
+  lines.open = lines.open.map(x => (x.id === 'page' ? { ...x, waits: { on: 'slot', slot: 'build acme/app', holds: false } } : x.id === 'api' ? { ...x, waits: { on: 'slot', slot: 'merge acme/app', holds: true } } : x))
+  const el = page(state({ cards: [card({ parts, lines })] }))
+  const rows = el.$$('button.dlg-pline')
+  assert.deepEqual(rows.map(x => x.getAttribute('data-part')), ['api', 'page', 'copy', 'ship'], 'done and dropped parts are not listed')
+  assert.ok(el.$('.dlg-card .dlg-count').text().includes('1 of 5 done'))
+  const L = en.lines
+  assert.ok(rows[0].text().includes('Deliver api') && rows[0].text().includes(L.state.building) && rows[0].text().includes('api: build it') && rows[0].text().includes(`${L.waits} ${L.nothing}, ${L.holds} merge acme/app`))
+  assert.ok(rows[1].text().includes(`${L.who} ${L.nobody}`) && rows[1].text().includes(`${L.slot} build acme/app`) && !rows[1].text().includes(L.holds))
+  assert.ok(rows[2].text().includes(L.state.decision) && rows[2].text().includes('Which tone, plain or warm?'))
+  assert.ok(rows[3].text().includes(L.state.ci_wait) && rows[3].text().includes(L.ci))
+  assert.equal(el.$$('button.dlg-tile').length, 0, 'the list view has no tiles')
+  const waitsOn = page(state({ cards: [card()] })).$$('button.dlg-pline')[1]
+  assert.ok(waitsOn.text().includes(`${L.waits} Deliver api`), 'a part it needs is named by what it delivers')
+  rows[1].click()
+})
+
+test('a red CI on a decision reads as that, an unknown session as not known, and a done status with an open part says so', () => {
+  const parts = [part('ship', 'decision', { shown: 'stuck', github: 'open', ci: 'failing' }), part('page', 'open')]
+  const lines = { done: 0, total: 2, open: [{ id: 'ship', what: 'Deliver ship', state: 'decision', word: 'stuck', who: null, waits: { on: 'ci', ci: 'failing' } },
+    { id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: null, waits: { on: null } }] }
+  const el = page(state({ cards: [card({ parts, lines, status: 'done', status_open: ['ship', 'page'] })] }))
+  const [ship, pg] = el.$$('button.dlg-pline')
+  assert.ok(ship.text().includes(en.lines.red) && !ship.text().includes(en.lines.state.decision) && ship.text().includes(en.state.stuck), ship.text())
+  assert.ok(pg.text().includes(`${en.lines.who} ${en.lines.unknown}`) && !pg.text().includes(en.lines.nobody))
+  assert.ok(el.$('[data-status-open]').text().includes('Deliver ship, Deliver page'))
+  assert.equal(page(state({ cards: [card({ status_open: [] })] })).$('[data-status-open]'), null)
+})
+
+test('a part with an open question names it in its line, beside a red CI too', () => {
+  const lines = { done: 0, total: 2, open: [{ id: 'api', what: 'Deliver api', state: 'building', word: 'stuck', who: [], waits: { on: 'ci', ci: 'failing', question: 'Which library?' } },
+    { id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: [], waits: { on: 'you', question: 'Start now?' } }] }
+  const [api, pg] = page(state({ cards: [card({ lines })] })).$$('button.dlg-pline')
+  assert.ok(api.text().includes(`${en.lines.waits} ${en.lines.red}, ${en.lines.andYou} “Which library?”`), api.text())
+  assert.ok(pg.text().includes(`${en.lines.waits} ${en.lines.you} “Start now?”`), pg.text())
+})
+
+test('a question is added to what a part waits for, beside other parts and a slot', () => {
+  const lines = { done: 0, total: 2, open: [{ id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: [], waits: { on: 'parts', parts: [{ id: 'api', what: 'Deliver api' }], question: 'Start now?' } },
+    { id: 'docs', what: 'Deliver docs', state: 'open', word: 'open', who: [], waits: { on: 'slot', slot: 'build acme/app', holds: false, question: 'Which slot?' } }] }
+  const [pg, docs] = page(state({ cards: [card({ lines })] })).$$('button.dlg-pline')
+  assert.ok(pg.text().includes(`${en.lines.waits} Deliver api, ${en.lines.andYou} “Start now?”`), pg.text())
+  assert.ok(docs.text().includes(`${en.lines.slot} build acme/app, ${en.lines.andYou} “Which slot?”`), docs.text())
+})
+
+test('a session at work on the project stands where no agent names the part, and nothing open is said so', () => {
+  const lines = { done: 2, total: 3, open: [{ id: 'api', what: 'Deliver api', state: 'building', word: 'building', who: [{ kind: 'session', name: 'tab 1' }], waits: { on: null } }] }
+  assert.ok(page(state({ cards: [card({ lines })] })).$('button.dlg-pline').text().includes(`${en.lines.session} tab 1`))
+  const none = page(state({ cards: [card({ lines: { done: 2, total: 2, open: [] } })] }))
+  assert.ok(none.$('.dlg-count').text().includes(`2 of 2 done, ${en.lines.none}`) && !none.$('button.dlg-pline'))
 })
 
 test('a list that does not hold shows the sentence that says why', () => {
@@ -66,12 +122,13 @@ test('a list that does not hold shows the sentence that says why', () => {
   assert.equal(el.$$('button.dlg-tile').length, 0)
 })
 
-test('tiles and flow show the same parts and states, the flow in columns with one line per need', () => {
-  const said = el => el.$$('button.dlg-tile').map(x => x.text()).sort()
-  const list = { parts: [part('plan', 'answered'), ...card().parts.slice(1)] }
+test('the list shows the open parts, the flow every part in columns with one line per need', () => {
+  const list = { parts: [part('plan', 'done'), ...card().parts.slice(1)] }
   const tiles = page(state({ cards: [flowing(list)] }))
   const flow = page(state({ cards: [flowing(list)] }, { projectView: 'flow' }))
-  assert.deepEqual(said(tiles), said(flow))
+  assert.deepEqual(tiles.$$('button[data-part]').map(x => x.getAttribute('data-part')), ['api', 'page'])
+  assert.deepEqual(flow.$$('button[data-part]').map(x => x.getAttribute('data-part')).sort(), ['api', 'page', 'plan'])
+  assert.ok(flow.$('.dlg-count').text().includes('1 of 3 done'))
   assert.equal(tiles.$$('.dlg-col').length, 0)
   assert.equal(flow.$$('.dlg-col').length, 3)
   assert.deepEqual(flow.$$('path[data-edge]').map(x => x.getAttribute('data-edge')), ['plan>api', 'api>page'])
@@ -96,7 +153,7 @@ test('a part opens with state, needs, what comes after it, pull request, branch,
   const panel = el.$('[role="dialog"]')
   for (const w of ['Deliver api', en.state.checking, 'Deliver plan', 'Deliver page', 'acme/app#7', en.github.open, en.ci.running, 'feat/api', 'Kim ran it', 'api: look at it']) assert.ok(panel.text().includes(w), w)
   assert.equal(panel.$('a').getAttribute('href'), 'https://example.org/7')
-  assert.equal(el.$$('button.dlg-tile').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
+  assert.equal(el.$$('button.dlg-pline').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
   panel.$$('button.dlg-link')[0].click()
   assert.deepEqual(c.calls.at(-1), ['projectPart', 'tasks/export/plan'])
   // a part that is gone opens nothing
@@ -356,8 +413,8 @@ test('a yes taken back says that the agent it started keeps running, and only th
 test('a part whose question is answered says so instead of waiting for the person', () => {
   for (const [answer, words] of Object.entries(en.given)) {
     const el = page(state({ cards: [card({ parts: [part('api', 'decision', { shown: 'answered', answer })] })] }))
-    const tile = el.$('button.dlg-tile').text()
-    assert.ok(tile.includes(en.state.answered) && tile.includes(words) && !tile.includes(en.state.decision), tile)
+    const tile = el.$('button.dlg-pline').text()
+    assert.ok(tile.includes(en.lines.state.answered) && tile.includes(words) && !tile.includes(en.lines.state.decision) && tile.includes(`${en.lines.waits} ${en.lines.nothing}`), tile)
     assert.ok(el.$('.dlg-bar .is-answered') && !el.$('.dlg-bar .is-decision'))
   }
 })
@@ -427,9 +484,9 @@ test('what the Yes does stands under the buttons', () => {
 })
 
 test('a part that waits for the person keeps saying so, with its red CI and its put-off question beside it', () => {
-  const tile = over => page(state({ cards: [card({ parts: [part('api', 'decision', over)] })] })).$('button.dlg-tile').text()
+  const tile = over => page(state({ cards: [card({ parts: [part('api', 'decision', over)] })] })).$('button.dlg-pline').text()
   const red = tile({ github: 'open', ci: 'failing' })
-  assert.ok(red.includes(en.state.decision) && red.includes(en.ci.failing) && !red.includes(en.state.stuck))
+  assert.ok(red.includes(en.lines.state.decision) && red.includes(en.ci.failing) && !red.includes(en.state.stuck))
   assert.ok(tile({ held: { state: 'deferred', until: '2026-12-20' } }).includes('put off until'))
   assert.ok(tile({ held: { state: 'waiting', until: null } }).includes(en.held.waits))
 })
@@ -448,7 +505,7 @@ test('foreign text is isolated, a task and a stream of one name are told apart',
   const title = '\u05D0\u05D1\u05D2 (1)'
   const el = page(state({ questions: [ask({ title, summary: title })], cards: [card({ title, at_work: true }), card({ key: 'streams/export', stream: true })] }, { projectPart: 'streams/export/api' }))
   assert.ok(el.$$('bdi').filter(x => x.text() === title).length >= 3)
-  assert.equal(el.$$('button.dlg-tile').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
+  assert.equal(el.$$('button.dlg-pline').filter(x => x.getAttribute('class').includes('is-picked')).length, 1)
   assert.equal(new Set(el.$$('.dlg-card h4').map(x => x.getAttribute('id'))).size, 2)
 })
 
@@ -876,7 +933,7 @@ async function focusing(el, fn) {
 test('the bands stand in their order under what waits and what does not add up, and an empty one does not show', () => {
   const x = living({ questions: [ask()], cards: [card({ contradictions: [{ kind: 'nobody', parts: ['api'] }] }), RESTING('r'), FINISHED('f')], seen: [SEEN, QUIET] })
   const heads = x.el.$$('h3').map(h => h.text())
-  assert.deepEqual(heads, [en.asks, en.oddTitle, en.band.now, en.band.resting, en.band.finished])
+  assert.deepEqual(heads, [`${en.asks} (1)`, en.answerHere, en.oddTitle, en.band.now, en.band.resting, `${en.band.finished} (1)`])
   assert.deepEqual(x.el.$$('.dlg-sec').map(b => b.$$('[data-row]').map(r => r.getAttribute('data-row'))), [['tasks/export', 'seen/s2'], ['tasks/r', 'seen/s3'], ['tasks/f']])
   assert.ok(x.el.$('.dlg-top').text().includes('1 running, 2 resting, 1 finished, one waits for you'))
   const bare = living({ cards: [RESTING('r')] })
@@ -885,38 +942,68 @@ test('the bands stand in their order under what waits and what does not add up, 
   assert.ok(living({ cards: [] }).band('now').text().includes(en.empty))
 })
 
+test('the finished projects stay off the main list behind one toggle with their count, kept like the view', async () => {
+  const saved = []
+  let s = state({ cards: [card(), FINISHED('f'), FINISHED('g')] }, { projectFinished: false })
+  const c = new Proxy({}, { get: (o, name) => (name === 'projectFinished' ? v => { saved.push(v) } : () => {}) })
+  const el = page(s, c)
+  const toggle = el.$('[data-u="project-finished"]')
+  assert.ok(toggle.text().includes(`${en.band.finished} (2)`) && toggle.getAttribute('aria-expanded') === 'false')
+  assert.equal(el.$$('[data-row]').filter(x => ['tasks/f', 'tasks/g'].includes(x.getAttribute('data-row'))).length, 0)
+  toggle.click()
+  assert.deepEqual(saved, [true])
+  const open = page(state({ cards: [card(), FINISHED('f'), FINISHED('g')] }), c)
+  assert.equal(open.$$('.dlg-sec[data-band="finished"] [data-row]').length, 2)
+  // the controller keeps the choice
+  const kept = []
+  const acts = delegationsActions({ get: () => s, set: () => {}, setUi: x => kept.push(x), save: (k, v) => kept.push([k, v]), read: async () => ({ ok: true, data: data() }), act: async () => null, undo: async () => null, problem: () => '' })
+  acts.projectFinished(true)
+  assert.deepEqual(kept, [['bridge-cockpit.projectFinished', 'open'], { projectFinished: true }])
+})
+
+test('what waits for the person across all projects is one short list on top, each with the way to the inbox', () => {
+  const c = recorder()
+  const questions = [ask(), ask({ key: 'inbox:20261201-0901-tone-bbbb', id: '20261201-0901-tone-bbbb', summary: 'Which tone, plain or warm?', task: 'site', title: 'New site', card: 'tasks/site', part: null })]
+  const el = page(state({ questions: questions.map(q => ({ card: 'tasks/export', ...q })) }), c)
+  const box = el.$('.dlg-wait')
+  assert.ok(box && el.$$('section')[0] === box, 'it stands first')
+  const rows = box.$$('li')
+  assert.equal(rows.length, 2)
+  assert.ok(rows[0].text().includes('Merge the export?') && rows[0].text().includes('Export for app') && rows[0].text().includes('Deliver api'))
+  assert.ok(rows[1].text().includes('Which tone, plain or warm?') && rows[1].text().includes('New site'))
+  rows[1].$('[data-u="project-wait-open"]').click()
+  assert.deepEqual(c.calls.at(-1), ['openItem', 'inbox:20261201-0901-tone-bbbb'])
+  assert.equal(page(state()).$('.dlg-wait'), null, 'nothing waits: no list')
+})
+
 test('what could not be read is not said to be nothing', () => {
   const el = living({ cards: [RESTING('r')], sources: { sessions: false, inbox: false, asking: false } }).el
   assert.ok(!el.text().includes(en.idle) && !el.text().includes('othing running') && !el.text().includes('no project waits for you'))
   assert.ok(el.text().includes(en.noSessions) && el.$('.dlg-top').text().includes(en.head.unknown))
 })
 
-test('the finished parts of a project at work are one line that opens, and stay open over an update', async () => {
+test('the finished parts of a project at work are counted in one line, the flow draws them too', async () => {
   const x = living({ cards: [flowing({ parts: [over('plan'), part('api', 'building', { needs: ['plan'], column: 1 }), part('page', 'open', { needs: ['api'], waits_for: ['api'], column: 2 }), part('old', 'dropped')] })] })
-  const names = () => x.el.$$('.dlg-tile .dlg-what').map(t => t.text())
+  const names = () => x.el.$$('.dlg-pline-what').map(t => t.text())
   assert.deepEqual(names(), ['Deliver api', 'Deliver page'])
-  const fold = () => x.el.$('.dlg-fold')
-  assert.ok(fold().text().includes('1 finished part, 1 dropped') && fold().getAttribute('aria-expanded') === 'false')
-  await x.click(fold())
-  assert.deepEqual(names(), ['Deliver plan', 'Deliver old', 'Deliver api', 'Deliver page'])
+  assert.ok(x.el.$('.dlg-count').text().includes('1 of 3 done') && !x.el.$('.dlg-fold'))
   await x.live({ rev: 5 })
-  assert.equal(names().length, 4)
-  await x.click(fold())
+  assert.equal(names().length, 2)
   x.ui({ projectView: 'flow' })
-  assert.deepEqual([x.el.$$('.dlg-col').length, names().length, fold()], [3, 4, null], 'the flow draws the finished ones too')
+  assert.deepEqual([x.el.$$('.dlg-col').length, x.el.$$('.dlg-tile .dlg-what').length], [3, 4], 'the flow draws the finished ones too')
   assert.equal(x.el.$$('[data-edge]').length, 2)
   x.ui({ projectView: 'tiles' })
-  assert.deepEqual([names().length, !!fold()], [2, true])
+  assert.equal(names().length, 2)
 })
 
-test('a finished project shows no tile until its row is opened, and it stays open over an update', async () => {
+test('a finished project shows no line until its row is opened, and it stays open over an update', async () => {
   const x = living({ cards: [FINISHED('f')] })
   const row = () => x.row('tasks/f')
-  assert.ok(row().text().includes('2 of 2 done, last moved on') && !x.el.$('.dlg-tile'))
+  assert.ok(row().text().includes('2 of 2 done, last moved on') && !x.el.$('.dlg-count'))
   await x.click(row().$('.dlg-row-open'))
-  assert.equal(x.el.$$('.dlg-tile').length, 2)
+  assert.ok(row().$('.dlg-count').text().includes(`2 of 2 done, ${en.lines.none}`) && !row().$('button.dlg-pline'))
   await x.live({ rev: 7 })
-  assert.equal(x.el.$$('.dlg-tile').length, 2)
+  assert.ok(row().$('.dlg-count'))
   assert.ok(living({ cards: [FINISHED('f', {}, { quiet_since_ms: NOW })] }).el.text().includes(en.movedToday))
 })
 
@@ -1412,10 +1499,10 @@ test('the head and the foot say what this page does not cover, and nothing where
 
 test('a checked part whose CI still runs says so and does not wait for the person', () => {
   const el = page(state({ cards: [card({ parts: [part('api', 'decision', { shown: 'ci_wait', checked: 'Kim ran it', github: 'open', ci: 'running' }), part('page', 'decision')] })] }))
-  const [api, pg] = el.$$('button.dlg-tile')
-  assert.ok(api.text().includes('checked, CI running') && !api.text().includes(en.state.decision), api.text())
+  const [api, pg] = el.$$('button.dlg-pline')
+  assert.ok(api.text().includes('checked, CI running') && !api.text().includes(en.lines.state.decision), api.text())
   assert.ok(!api.text().includes(en.ci.running), 'the state says it already')
-  assert.ok(pg.text().includes(en.state.decision))
+  assert.ok(pg.text().includes(en.lines.state.decision) && pg.text().includes(en.lines.youNoQuestion))
   assert.equal(text.TABLES.de.delegations.state.ci_wait, 'geprüft, CI läuft')
 })
 
@@ -1423,8 +1510,8 @@ test('each open pull request says in plain words where it stands, a conflict fir
   const open = (id, over) => part(id, 'checking', { github: 'open', ...over })
   const el = page(state({ cards: [card({ parts: [open('a', { conflict: true, ci: 'not_started' }), open('b', { ci: 'cancelled' }), open('c', { ci: 'failing' }),
     open('d', { ci: 'running', behind: 57 }), open('e', { ci: 'passed', behind: 0 }), part('f', 'done', { github: 'merged', ci: 'passed' })] })] }))
-  const said = el.$$('button.dlg-tile').map(x => x.$$('[data-pull]').map(y => y.text()))
-  assert.deepEqual(said, [['conflict with the target branch', 'CI not started'], ['CI cancelled, no result'], ['CI is red'], ['CI is running', '57 commits behind its target'], ['CI is green']])   // the merged one is folded away, and says nothing of a CI
+  const said = el.$$('button.dlg-pline').map(x => [...x.$$('[data-pull]').map(y => y.text()), ...x.$$('[data-waits="ci"]').map(y => y.text().replace(`${en.lines.waits} `, ''))])
+  assert.deepEqual(said, [['conflict with the target branch', 'CI not started'], ['CI cancelled, no result'], [en.lines.red], ['57 commits behind its target', en.lines.ci], ['CI is green']])   // the merged one is counted, and says nothing of a CI
 })
 
 test('a coordinator that ended says so and resumes only on a click, through the same start', async () => {

@@ -42,7 +42,6 @@
 .dlg-bar .is-checking, .dlg-bar .is-ci_wait { background: var(--info); }
 .dlg-bar .is-building { background: var(--accent); }
 .dlg .dlg-broken { margin-top: 12px; padding: 6px 10px; border-left: 3px solid var(--warning); background: var(--surface-muted); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-.dlg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr)); gap: 10px; }
 .dlg-tile { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 92px; padding: 9px 11px; text-align: left; font: inherit; color: inherit; cursor: pointer;
   background: var(--surface-raised); border: 1px solid var(--border); border-radius: 8px; }
 .dlg-tile:hover { border-color: var(--border-strong); background: var(--surface-muted); }
@@ -128,10 +127,6 @@
 .dlg-found ul.dlg-now, .dlg-card ul.dlg-now { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 3px 24px; }
 .dlg-now li > .mono { white-space: nowrap; }
 /* the finished parts of a project at work, one line that opens */
-.dlg-fold { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: -8px 0 4px -6px; padding: 0 10px 0 6px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--on-surface-muted); cursor: pointer; }
-.dlg-fold:hover { background: var(--surface-muted); color: var(--on-surface); }
-.dlg-fold .dlg-state { font-size: 13px; }
-.dlg-tiles + .dlg-tiles { margin-top: 10px; }
 .dlg-turn { display: inline-flex; flex: none; transition: transform var(--motion); }
 .dlg [aria-expanded="true"] > .dlg-turn { transform: rotate(90deg); }
 /* what rests and what is done: one panel, one compact row each */
@@ -208,3 +203,29 @@
   .dlg-card-head > div, .dlg-card-head > .btn-row { flex: 1 1 100%; }
   .dlg .btn-sm { min-height: 36px; }
 }
+/* the open parts of a card, one line each (views/delegations-bands.js Lines) */
+.dlg .dlg-count { margin: 0 0 6px; color: var(--on-surface); font-weight: 500; }
+.dlg-plist { list-style: none; display: flex; flex-direction: column; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.dlg-plist > li { border-bottom: 1px solid var(--border); }
+.dlg-pline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; width: 100%; padding: 7px 6px; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.dlg-pline:hover { background: var(--surface-muted); }
+.dlg-pline:focus-visible, .dlg-pline.is-picked { outline: 2px solid var(--secondary); outline-offset: -2px; }
+.dlg-pline-what { flex: 1 1 220px; min-width: 0; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.dlg-pline-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; flex: 0 1 auto; min-width: 0; }
+.dlg-pline-fact { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--on-surface); }
+.dlg-pline-q { display: inline-block; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.dlg-pline-fact code { font-size: 12px; }
+.dlg-pline.is-open .dlg-pline-what { color: var(--on-surface-muted); }
+/* the finished projects behind one toggle */
+.dlg-finished-open { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; margin-left: -2px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; color: inherit; cursor: pointer; }
+.dlg-finished-open:hover { background: var(--surface-muted); }
+.dlg-finished-open:focus-visible { outline: 2px solid var(--secondary); outline-offset: 1px; }
+/* what waits for the person across all projects, one line each (views/delegations.js Waiting) */
+.dlg-wait { border-color: var(--warning); }
+.dlg-wait ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.dlg-wait li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--border); }
+.dlg-wait li:first-child { border-top: 0; }
+.dlg-wait-q { flex: 1 1 260px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dlg-wait-of { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.dlg-wait .dlg-link { flex: none; }
+@media (max-width: 520px) { .dlg-pline-q { max-width: 100%; } .dlg-wait-q { flex-basis: 100%; } }

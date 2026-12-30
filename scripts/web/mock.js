@@ -1735,13 +1735,22 @@ function demoDelegations(now, answered = null, told = false, made = [], { gone =
     const parts = list.map(p => ({ needs: [], held: null, answer: null, again: null, unsure: false, ...p, after: list.filter(q => q.needs?.includes(p.id)).map(q => q.id), waits_for: (p.needs ?? []).filter(n => !holds(n)),
       column: column(p.id), github: null, ci: null, shown: p.state, asks: false, agents: agentsOf[p.id] ?? [], ...live[p.id] }))
     const more = over.agents?.length ?? 0
-    return { key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, starting: false, there: [], no_close: null, unsplit: null, failed: null, tab: null, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
+    // one line per open part, as lib/parts.py open_lines and delegations.py lines_of say them
+    const ground = id => by.get(id)?.state === 'done' || (by.get(id)?.state === 'decision' && !!by.get(id)?.checked)
+    const waitsOf = p => (p.shown === 'stuck' ? { on: 'ci', ci: 'failing' } : p.shown === 'ci_wait' ? { on: 'ci', ci: 'running' } : p.shown === 'answered' ? { on: null }
+      : p.state === 'decision' ? { on: 'you', question: over.questionOf?.[p.id] ?? null }
+      : (p.needs ?? []).some(n => !ground(n)) ? { on: 'parts', parts: p.needs.filter(n => !ground(n)).map(n => ({ id: n, what: by.get(n).what })) }
+      : p.github === 'open' && ['running', 'failing'].includes(p.ci) ? { on: 'ci', ci: p.ci } : { on: null })
+    const lines = { done: list.filter(p => p.state === 'done').length, total: list.filter(p => p.state !== 'dropped').length,
+      open: parts.filter(p => ['open', 'building', 'checking', 'decision'].includes(p.state)).map(p => ({ id: p.id, what: p.what, state: p.state, pr: p.pr ?? null, branch: p.branch ?? null,
+        word: ['ci_wait', 'answered', 'stuck'].includes(p.shown) ? p.shown : p.state, who: p.agents.map(a => ({ kind: 'agent', name: a.description })), waits: waitsOf(p) })) }
+    return { lines, status_open: [], key: `tasks/${over.slug}`, stream: false, problem: null, agents: [], more_agents: 0, asks: 0, contradictions: [], at_work: true, band: 'now', quiet_since_ms: null, status: 'doing', close: null, start: false, go_on: null, next_said: null, tab_asks: false, starting: false, there: [], no_close: null, unsplit: null, failed: null, tab: null, next: parts.filter(p => p.state === 'open' && !p.waits_for.length).map(p => p.id), done: list.filter(p => p.state === 'done').length,
       total: list.filter(p => p.state !== 'dropped').length, parts, edges: list.flatMap(p => (p.needs ?? []).map(n => [n, p.id])), running: parts.reduce((n, p) => n + p.agents.length, more), ...over }
   }
   const guide = DEMO_PARTS['demo-task'].list.map(p => (p.id === 'report' && answered ? { ...p, state: answered === 'yes' ? 'done' : 'building' } : p))
   const url = n => `https://example.org/repo/pull/${n}`
   const cards = [
-    project({ slug: 'demo-task', title: 'Guide for new team members', asks: answered ? 0 : 1, tab: { ref: 'surface:12', name: 'demo-task research', workspace: 'Demo', state: 'waiting' } }, guide,
+    project({ slug: 'demo-task', title: 'Guide for new team members', asks: answered ? 0 : 1, questionOf: answered ? {} : { report: 'Review the demo report' }, tab: { ref: 'surface:12', name: 'demo-task research', workspace: 'Demo', state: 'waiting' } }, guide,
       { screenshots: [agent('p1', 'screenshots: take the setup steps', 6)] }, { outline: { github: 'merged' }, report: { asks: !answered }, tests: { github: 'open', ci: 'running' } }),
     project({ slug: 'alpha-release', title: 'Reports as a file in the app', agents: [agent('p4', 'Look for a library that writes the format', 2)], tab: { ref: 'surface:7', name: 'alpha-release', workspace: 'Ops', state: 'needs-you' }, tab_asks: true,
       contradictions: [{ kind: 'no_question', parts: ['pilot'], red: [] }] }, [
