@@ -17,9 +17,10 @@ Not yours: <files and topics other parts change right now>
 
 How to work:
 - Test first where there are tests, and see each new test fail before your change. Run the tests of
-  what you touched, not the whole suite, each run inside the build slot: python3 <bridge root>/scripts/slot.py
-  take <owner/repo> --kind build --by <part> --wait 20 (exit 3: report it, do not build), free after.
-- New files: register them in <the repository's scope router> and regenerate <its file counts>.
+  what you touched, not the whole suite, each inside the build slot (python3 <bridge root>/scripts/slot.py):
+  take <owner/repo> --kind build --by <task>:<part> --wait 20 before, free <owner/repo> --kind build
+  --by <task>:<part> after. Exit 3: still held, report it, do not build. Exit 2: fix your own call.
+- New files: register them in <the repository's scope router>, regenerate <its file counts>.
 - Start the program and look at your change before you report. How: <verify skill or commands>
 - Commit on your branch by the repository's rules: <language, sign-off, commit format, attribution>.
   Do not push, merge, deploy, open issues or write to anybody.
@@ -35,5 +36,4 @@ check, what you decided yourself, what surprised you. No file lists.
 
 - Could a colleague who joined today do it from this text alone? What they would ask belongs in it.
 - Say the decision, not only the wish: "at most six rows, the rest counted", not "keep it short".
-- Name what went wrong before in this place. It is in memory, the log and closed issues.
-- No secrets, no personal data the part does not need.
+- Name what went wrong before here (memory, the log, closed issues). No secrets, no personal data it does not need.
