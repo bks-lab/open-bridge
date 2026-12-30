@@ -53,13 +53,15 @@ uses for owner approval:
                                               state: working | waiting | needs-you | shell
                                               state_source (optional): hook | glyph, where the state was read;
                                               a glyph goes once a tab has a title of its own
-                                              optional, what tidy reads when the terminal can tell: is_self,
-                                              cwd, agents (sub-agents running), running (a command), last_active (ISO)
+                                              optional, what tidy needs, left out when unknown for this tab:
+                                              is_self, cwd (its own folder), agents (sub-agents, 0 for none),
+                                              running (its foreground command), last_active (ISO)
     {"verb": "sessions"}                   -> {"sessions": {"<tab name>": "<session id>"}}
     {"verb": "open", "plan": {...}, "only": [...] | null, "resume": bool, "here": ref | null}
                                            -> {"report": ["line", ...]}
-    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}],
+    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases", "ws_ref" (optional)}],
      "target": "tab" | "workspace" | "area", "here": ref | null}
+                                              ws_ref with area: exactly that workspace, never one of a like name
                                            -> {"report": ["line", ...]}
     {"verb": "send", "tab": ref, "text": "..."}       -> {"report": [...]}
     {"verb": "rename", "tab": ref, "title": "..."}    -> {"report": [...]}

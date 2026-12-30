@@ -163,10 +163,10 @@ the same shape `agents/_runtime/approval.py` uses for owner approval:
 
 | Request | Answer |
 |---|---|
-| `{"verb": "tabs"}` | `{"tabs": [{"name", "workspace", "ref", "state", "last"}]}`, state one of `working`, `waiting`, `needs-you`, `shell`; optionally `id` (a stable tab id), `is_self` (the tab the caller runs in), `ws_ref` (the driver's own name for the tab's workspace: `workspace:2` in cmux, the session id `$2` in tmux), what `tidy` reads when a terminal can tell it: `cwd` (the tab's folder), `agents` (how many sub-agents it runs), `running` (the command its shell runs, null for none) and `last_active` (ISO time of its last activity); and `state_source` (`hook` or `glyph`: where the state was read. A state read off the title's status glyph is lost once the tab has a title of its own, so the cockpit offers no rename for such an agent tab) |
+| `{"verb": "tabs"}` | `{"tabs": [{"name", "workspace", "ref", "state", "last"}]}`, state one of `working`, `waiting`, `needs-you`, `shell`; optionally `id` (a stable tab id), `is_self` (the tab the caller runs in), `ws_ref` (the driver's own name for the tab's workspace: `workspace:2` in cmux, the session id `$2` in tmux), what `tidy` needs before it closes anything, each left out when the terminal cannot tell it for this tab: `cwd` (the tab's own folder), `agents` (how many sub-agents it runs, 0 for none), `running` (its foreground command, the shell itself when idle; tmux reports `cwd` and `running` for a window of one pane) and `last_active` (ISO time of its last activity); and `state_source` (`hook` or `glyph`: where the state was read. A state read off the title's status glyph is lost once the tab has a title of its own, so the cockpit offers no rename for such an agent tab) |
 | `{"verb": "sessions"}` | `{"sessions": {"<tab name>": "<session id>"}}` |
 | `{"verb": "open", "plan": {...}, "only": [...] or null, "resume": bool, "here": ref or null}` | `{"report": ["line", ...]}` |
-| `{"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}], "target": "tab" \| "workspace" \| "area", "here": ref \| null}`: one `target` key with one of three values, never `auto` (the CLI splits `--target auto` into one `workspace` call and one `area` call) | `{"report": ["line", ...]}` |
+| `{"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases", "ws_ref"}], "target": "tab" \| "workspace" \| "area", "here": ref \| null}`: `ws_ref` is optional and comes with `area`: the tab goes into exactly that workspace, an unknown ref is an `ERROR` line (cmux and tmux); one `target` key with one of three values, never `auto` (the CLI splits `--target auto` into one `workspace` call and one `area` call) | `{"report": ["line", ...]}` |
 | `{"verb": "send", "tab": ref, "text": "..."}` | `{"report": [...]}` |
 | `{"verb": "rename", "tab": ref, "title": "..."}` | `{"report": [...]}` |
 | `{"verb": "caps"}` | `{"caps": ["tabs", "sessions", "open", "launch", "send", "rename", ...]}`: the verbs this driver serves. A driver that answers without a `caps` list counts as serving the six above; a call that fails (a crash, a non-zero exit, no readable JSON, an `error` key) is no answer: `workplace.py caps` then exits 1 with the driver's error, and the cockpit keeps the last good answer |
@@ -451,8 +451,11 @@ topic before it opens a new one. No router is asked; the rule is one function,
 3. it holds a tab on the same repository (`sync.github.repo` or the `repo` of a part) or of
    the same `context:` as the task.
 
-The first fit in that order with room wins: the coordinator opens there as an `area` tab. A
-workspace is full at `limits.max_tabs` tabs. A new workspace, named after the task, is right
+Names compare by case and surrounding space only. The first fit in that order with room wins:
+the coordinator opens there as an `area` tab, with the workspace's `ws_ref`, so a driver never
+picks another workspace of the same name. Two open workspaces of the fit's name that no ref
+tells apart open nothing for the task (an error line). A workspace is full at
+`limits.max_tabs` tabs; it counts once whether its tabs carry a `ws_ref` or not. A new workspace, named after the task, is right
 when nothing fits, when the fit is full, or with `--target workspace`. The dry run shows the
 choice and the report repeats it:
 
@@ -476,37 +479,53 @@ a permission it was given.
 ## Tidying finished tabs
 
 `workplace.py tidy` is a dry run. It lists every tab that is finished, with its reason, every
-other tab as `kept: <why>`, and the workspaces that would be empty afterwards. A tab is finished
-only when all of these hold:
+other tab as `kept: <why>`, and the workspaces that would be empty afterwards. A tab is closed
+only when every fact it needs is positively known for that tab. A field the driver does not
+send keeps the tab (`kept: cwd unknown`, `agents unknown`, `running unknown`, `session id
+unknown`); a missing folder is never replaced by the workspace's folder or the Bridge's. With
+drivers that report little, tidy closes little or nothing, and that is correct. A tab is
+finished when all of these hold:
 
-- its task is done (in `work/done/`, two month folders back) or its inbox item is closed; a tab
-  that belongs to neither must have been idle longer than `limits.stale_days` (the driver's
-  `last_active`, else the newest write to its agent session's transcript);
-- its folder loses nothing: `git status` there is empty and its branch is merged into the
-  repository's base branch (origin's HEAD, else `main`, `master` or `development`) or it has
-  none. A folder outside git has nothing to lose. In the Bridge itself the branch is the
-  person's, and only changes under the tab's own paths (its task folder, its inbox item) count;
-- it is not working and does not ask (state `waiting` or `shell`), runs no agents and no
-  command (`agents`, `running` when the driver reports them), and is not the calling tab
-  (`is_self`, `--here`).
+- it is not the calling tab. tidy can tell that only when the driver marks the caller
+  (`is_self` on every tab) or `--here REF` names it; without either, `tidy --yes` refuses;
+- it does not work or ask (state `waiting` or `shell`). An agent tab (`waiting`) reports
+  `agents: 0` and has a known session id. A shell tab counts as idle only when its foreground
+  command (`running`) is the shell itself: vim, a dev server or ssh keep it;
+- its task is done (in `work/done/`, two month folders back) and no pull request of it
+  (`sync.github.pull_requests`, the `pr` of a part) is open or unreadable; or its inbox item is
+  closed; or it belongs to neither and has been idle longer than `limits.stale_days` (the
+  driver's `last_active`, else the newest write to its agent session's transcript);
+- its own `cwd` loses nothing: `git status` there is empty and HEAD is reachable from origin's
+  default branch (`refs/remotes/origin/HEAD` as last fetched; a branch not merged there, an
+  unpushed commit, a detached HEAD with a commit on no branch, or an unknown default branch keep
+  it). In the Bridge itself the branch is the person's, and only changes under the tab's own
+  paths count. Every part of its task that has a branch must have its worktree clean and
+  published too; a part in a repository whose worktrees are not visible from the tab's folder
+  keeps it. A folder outside git has nothing to lose, unless a part has a branch.
 
-Anything uncertain (a folder or idle time nobody can tell, a task neither active nor done, a
-squash merge git does not see as merged) keeps the tab. The dry run ends with the command to
-close what it listed, carrying a mark of that set:
+A squash merge git does not see as merged keeps the tab as well. The dry run ends with the
+command to close what it listed, carrying a mark of that set:
 
 ```bash
 python3 scripts/workplace.py tidy --yes --basis 3f2a9c0d1e4b5a67
 ```
 
-`tidy --yes` refuses without the mark, and when the finished tabs changed since the dry run
-(the mark no longer matches: run the dry run again and look). It closes each tab through the
-driver's `close` verb, one call per tab, and first appends one line per tab to
-`.bridge/workplace-closed.jsonl`: its name, workspace, refs, task or item, session id and the
-command that brings it back (`agent.resume` on that session, in its folder). `tidy --closed`
-lists those lines. A workspace it emptied is closed (`close_workspace`) only when the terminal
-still lists it with no tab left, so nothing that runs there goes with it. A driver whose `caps`
-do not name `close` makes the command say `this driver cannot close; close by hand` and close
-nothing.
+The mark proves only that the set is unchanged since the dry run: `tidy --yes` refuses without
+it, and when the finished tabs changed (run the dry run again and look). It is not a person's
+yes. Running `tidy --yes` is the person's step; an agent shows the dry run and leaves it there.
+
+`tidy --yes` closes each tab through the driver's `close` verb, one call per tab, and stops at
+the first failure. Before each close it appends a record to `.bridge/workplace-closed.jsonl`
+(refused when `.bridge` or the file is a link, or lies outside the Bridge; a file it cannot
+write closes nothing): name, workspace, refs, task or item, folder, session id and the command
+that brings it back, `agent.resume` on that session in the folder the session ran in (its
+transcript's `cwd`, else the tab's own), every value quoted. Each record goes from `closing` to
+`closed`, or to `failed` with the driver's answer. `tidy --closed` lists them with their state.
+A workspace it emptied is closed (`close_workspace`) only when the terminal still lists it with
+no tab left. A driver whose `caps` do not name `close` makes the command say `this driver
+cannot close; close by hand` and close nothing; without a terminal driver tidy says there is
+none. Names, titles and refs are printed with their control characters escaped, so a tab name
+cannot forge a line.
 
 ## Teams: several role tabs on one task
 
