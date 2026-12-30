@@ -21,8 +21,9 @@ function whoWords(line) {
 export function waitsWords(line) {
   const w = T().delegations.lines
   const x = line.waits ?? { on: null }
-  if (x.on === 'you') return x.question ? html`${w.you} <span class="dlg-pline-q" title=${x.question}>${isolated(T().delegations.quoted(x.question))}</span>` : w.youNoQuestion
-  if (x.on === 'ci') return x.ci === 'failing' ? w.red : w.ci
+  const q = x.question ? html`<span class="dlg-pline-q" title=${x.question}>${isolated(T().delegations.quoted(x.question))}</span>` : null
+  if (x.on === 'you') return q ? html`${w.you} ${q}` : w.youNoQuestion
+  if (x.on === 'ci') return x.ci === 'failing' ? (q ? html`${w.red}, ${w.andYou} ${q}` : w.red) : w.ci
   if (x.on === 'parts') return x.parts.map((p, i) => html`<${Keep} key=${p.id}>${i ? ', ' : ''}<b>${isolated(p.what)}</b><//>`)
   if (x.on === 'slot') return x.holds ? html`<span class="muted">${w.nothing}</span>, ${w.holds} <code>${isolated(x.slot)}</code>` : html`${w.slot} <code>${isolated(x.slot)}</code>`
   return html`<span class="muted">${w.nothing}</span>`

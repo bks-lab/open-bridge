@@ -500,7 +500,7 @@ def test_a_line_takes_the_state_the_card_draws_red_ci_and_an_open_question_inclu
     lines = {x["id"]: x for x in P.open_lines(parts, ci, asks={"asked": "Merge it?", "asked-red": "Ship anyway?"})["open"]}
     assert (lines["red"]["word"], lines["red"]["waits"]) == ("stuck", {"on": "ci", "ci": "failing"})
     assert (lines["asked"]["word"], lines["asked"]["waits"]) == ("decision", {"on": "you", "question": "Merge it?"})       # the question wins over the CI
-    assert (lines["asked-red"]["word"], lines["asked-red"]["waits"]) == ("decision", {"on": "you", "question": "Ship anyway?"})
+    assert (lines["asked-red"]["word"], lines["asked-red"]["waits"]) == ("decision", {"on": "ci", "ci": "failing", "question": "Ship anyway?"})
     assert (lines["ci"]["word"], lines["ci"]["waits"]) == ("ci_wait", {"on": "ci", "ci": "running"})
     assert "its red CI to be fixed" in P.line_words(lines["red"]) and "decision" not in P.line_words(lines["red"])
     assert P.word_of(parts[0], "failing", asked=False, unasked=True) == "stuck"
@@ -537,3 +537,15 @@ def test_parts_reads_slots_through_slot_py_and_ci_it_did_not_read_says_so(repo, 
     lines = {x["id"]: x for x in out["lines"]["open"]}
     assert lines["a"]["waits"] == {"on": "ci", "ci": None} and lines["b"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False}
     assert "CI not read (--live)" in P.render(out["parts"], out["live"], out["ci"], out["lines"])
+
+
+def test_every_part_with_an_open_question_names_it_in_its_line_whatever_its_state_and_ci():
+    parts = [{"id": "b", "what": "x", "state": "building", "pr": "acme/app#1"}, {"id": "o", "what": "y", "state": "open", "needs": ["b"]},
+             {"id": "d", "what": "z", "state": "decision", "pr": "acme/app#2"}, {"id": "c", "what": "w", "state": "checking"}]
+    asks = {"b": "Which library?", "o": "Start now?", "d": "Ship anyway?", "c": "Is this enough?"}
+    lines = {x["id"]: x for x in P.open_lines(parts, {"acme/app#1": "failing", "acme/app#2": "failing"}, asks)["open"]}
+    assert lines["b"]["word"] == "stuck" and lines["b"]["waits"] == {"on": "ci", "ci": "failing", "question": "Which library?"}
+    assert lines["d"]["word"] == "decision" and lines["d"]["waits"] == {"on": "ci", "ci": "failing", "question": "Ship anyway?"}
+    assert lines["o"]["waits"] == {"on": "you", "question": "Start now?"} and lines["c"]["waits"] == {"on": "you", "question": "Is this enough?"}
+    assert "waits for its red CI to be fixed, and you: Which library?" in P.line_words(lines["b"])
+    assert "waits for you: Start now?" in P.line_words(lines["o"])

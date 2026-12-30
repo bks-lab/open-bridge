@@ -93,6 +93,14 @@ test('a red CI on a decision reads as that, an unknown session as not known, and
   assert.equal(page(state({ cards: [card({ status_open: [] })] })).$('[data-status-open]'), null)
 })
 
+test('a part with an open question names it in its line, beside a red CI too', () => {
+  const lines = { done: 0, total: 2, open: [{ id: 'api', what: 'Deliver api', state: 'building', word: 'stuck', who: [], waits: { on: 'ci', ci: 'failing', question: 'Which library?' } },
+    { id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: [], waits: { on: 'you', question: 'Start now?' } }] }
+  const [api, pg] = page(state({ cards: [card({ lines })] })).$$('button.dlg-pline')
+  assert.ok(api.text().includes(`${en.lines.waits} ${en.lines.red}, ${en.lines.andYou} “Which library?”`), api.text())
+  assert.ok(pg.text().includes(`${en.lines.waits} ${en.lines.you} “Start now?”`), pg.text())
+})
+
 test('a session at work on the project stands where no agent names the part, and nothing open is said so', () => {
   const lines = { done: 2, total: 3, open: [{ id: 'api', what: 'Deliver api', state: 'building', word: 'building', who: [{ kind: 'session', name: 'tab 1' }], waits: { on: null } }] }
   assert.ok(page(state({ cards: [card({ lines })] })).$('button.dlg-pline').text().includes(`${en.lines.session} tab 1`))
