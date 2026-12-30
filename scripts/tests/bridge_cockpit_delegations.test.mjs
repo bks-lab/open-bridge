@@ -28,11 +28,11 @@ const part = (id, state = 'open', over = {}) => ({ id, what: `Deliver ${id}`, st
 const linesOf = (parts, questionOf = {}) => {
   const by = new Map(parts.map(p => [p.id, p]))
   const ground = id => by.get(id)?.state === 'done' || (by.get(id)?.state === 'decision' && !!by.get(id)?.checked)
-  const waits = p => (p.shown === 'ci_wait' ? { on: 'ci', ci: 'running' } : p.shown === 'answered' ? { on: null } : p.state === 'decision' ? { on: 'you', question: questionOf[p.id] ?? null }
+  const waits = p => (p.shown === 'stuck' ? { on: 'ci', ci: 'failing' } : p.shown === 'ci_wait' ? { on: 'ci', ci: 'running' } : p.shown === 'answered' ? { on: null } : p.state === 'decision' ? { on: 'you', question: questionOf[p.id] ?? null }
     : (p.needs ?? []).some(n => by.has(n) && !ground(n)) ? { on: 'parts', parts: p.needs.filter(n => by.has(n) && !ground(n)).map(n => ({ id: n, what: by.get(n).what })) }
     : p.github === 'open' && ['running', 'failing'].includes(p.ci) ? { on: 'ci', ci: p.ci } : { on: null })
   return { done: parts.filter(p => p.state === 'done').length, total: parts.filter(p => p.state !== 'dropped').length,
-    open: parts.filter(p => ['open', 'building', 'checking', 'decision'].includes(p.state)).map(p => ({ id: p.id, what: p.what, state: p.state, word: ['ci_wait', 'answered'].includes(p.shown) ? p.shown : p.state,
+    open: parts.filter(p => ['open', 'building', 'checking', 'decision'].includes(p.state)).map(p => ({ id: p.id, what: p.what, state: p.state, word: ['ci_wait', 'answered', 'stuck'].includes(p.shown) ? p.shown : p.state,
       who: (p.agents ?? []).map(a => ({ kind: 'agent', name: a.description })), waits: waits(p) })) }
 }
 const withLines = x => (x.lines ? x : { ...x, lines: linesOf(x.parts, x.questionOf) })
@@ -79,6 +79,18 @@ test('a card leads with one line per open part: state, who works on it, what it 
   const waitsOn = page(state({ cards: [card()] })).$$('button.dlg-pline')[1]
   assert.ok(waitsOn.text().includes(`${L.waits} Deliver api`), 'a part it needs is named by what it delivers')
   rows[1].click()
+})
+
+test('a red CI on a decision reads as that, an unknown session as not known, and a done status with an open part says so', () => {
+  const parts = [part('ship', 'decision', { shown: 'stuck', github: 'open', ci: 'failing' }), part('page', 'open')]
+  const lines = { done: 0, total: 2, open: [{ id: 'ship', what: 'Deliver ship', state: 'decision', word: 'stuck', who: null, waits: { on: 'ci', ci: 'failing' } },
+    { id: 'page', what: 'Deliver page', state: 'open', word: 'open', who: null, waits: { on: null } }] }
+  const el = page(state({ cards: [card({ parts, lines, status: 'done', status_open: ['ship', 'page'] })] }))
+  const [ship, pg] = el.$$('button.dlg-pline')
+  assert.ok(ship.text().includes(en.lines.red) && !ship.text().includes(en.lines.state.decision) && ship.text().includes(en.state.stuck), ship.text())
+  assert.ok(pg.text().includes(`${en.lines.who} ${en.lines.unknown}`) && !pg.text().includes(en.lines.nobody))
+  assert.ok(el.$('[data-status-open]').text().includes('Deliver ship, Deliver page'))
+  assert.equal(page(state({ cards: [card({ status_open: [] })] })).$('[data-status-open]'), null)
 })
 
 test('a session at work on the project stands where no agent names the part, and nothing open is said so', () => {

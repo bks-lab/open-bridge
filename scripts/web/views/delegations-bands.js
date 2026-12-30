@@ -494,6 +494,7 @@ function Card({ card, s, c, h, place }) {
       <div class="btn-row" data-spot=${card.key}>${card.close && !personOf(s) ? html`<${Btn} variant="ghost" u="project-close" onClick=${e => h.close(card, place, e)}>${asks ? d.close.ask : d.close.close}<//>` : null}
       <${Look} tab=${card.tab} s=${s} c=${c} />${card.tab ? html`<${Btn} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}</div></div>
     <${Told} words=${h.told[card.key]} /><${Sure} card=${card} h=${h} />
+    <${StatusOpen} card=${card} />
     <${Inside} card=${card} s=${s} c=${c} h=${h} />
     ${card.running ? html`<${Agents} list=${agents} more=${card.more_agents} s=${s} />` : card.unsplit || !s.projects.data.sources.sessions ? null : html`<p class="muted small dlg-now">${d.noAgent}</p>`}
     ${card.no_close ? html`<p class="muted small">${d.noClose[card.no_close]}</p>` : null}
@@ -566,6 +567,13 @@ function Inside({ card, s, c, h, row = false }) {
   return card.unsplit ? html`<${Unsplit} card=${card} c=${c} row=${row} />` : html`<${Parts} card=${card} s=${s} c=${c} />`
 }
 
+/** Its status says done while a part of it is open: it stays on the main list and says so */
+function StatusOpen({ card }) {
+  if (!card.status_open?.length) return null
+  const names = card.status_open.map(id => card.parts.find(p => p.id === id)?.what ?? id).join(', ')
+  return html`<p class="dlg-still small" role="status" data-status-open=${card.key}><${Warn}><${Said} words=${T().delegations.statusOpen(card.status_open.length)} put=${{ ids: bold(names) }} /><//></p>`
+}
+
 const Warn = ({ children }) => html`<span class="dlg-state is-decision"><${Mark} of="stuck" /><span>${children}</span></span>`
 
 /** A project that rests or is finished: one line, its parts only once it is opened */
@@ -591,6 +599,7 @@ function Row({ card, s, c, h, place }) {
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     <${Still} card=${card} s=${s} row />
+    ${card.status_open?.length ? html`<div class="dlg-row-told"><${StatusOpen} card=${card} /></div>` : null}
     ${card.unseen ? html`<div class="dlg-row-told"><${Unseen} card=${card} s=${s} c=${c} /></div>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
     <${There} card=${card} s=${s} c=${c} h=${h} />

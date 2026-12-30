@@ -490,3 +490,50 @@ def test_parts_says_a_checked_part_whose_ci_runs_waits_for_the_ci_and_not_for_yo
     assert "waits for you" not in line_a and "decision" not in line_a and "checked, CI running" in line_a, said
     assert "waits for you: b" in said and "waits for you: a" not in said and "checked, CI running: a" in said
     assert out["waits_for_you"] == ["b"] and out["ci_running"] == ["a"]
+
+
+def test_a_line_takes_the_state_the_card_draws_red_ci_and_an_open_question_included():
+    dec = lambda pid, **more: {"id": pid, "what": pid, "state": "decision", **more}      # noqa: E731
+    parts = [dec("red", pr="acme/app#1"), dec("asked", pr="acme/app#2", checked="Kim ran it"), dec("asked-red", pr="acme/app#3"),
+             dec("ci", pr="acme/app#4", checked="Kim ran it")]
+    ci = {"acme/app#1": "failing", "acme/app#2": "running", "acme/app#3": "failing", "acme/app#4": "running"}
+    lines = {x["id"]: x for x in P.open_lines(parts, ci, asks={"asked": "Merge it?", "asked-red": "Ship anyway?"})["open"]}
+    assert (lines["red"]["word"], lines["red"]["waits"]) == ("stuck", {"on": "ci", "ci": "failing"})
+    assert (lines["asked"]["word"], lines["asked"]["waits"]) == ("decision", {"on": "you", "question": "Merge it?"})       # the question wins over the CI
+    assert (lines["asked-red"]["word"], lines["asked-red"]["waits"]) == ("decision", {"on": "you", "question": "Ship anyway?"})
+    assert (lines["ci"]["word"], lines["ci"]["waits"]) == ("ci_wait", {"on": "ci", "ci": "running"})
+    assert "its red CI to be fixed" in P.line_words(lines["red"]) and "decision" not in P.line_words(lines["red"])
+    assert P.word_of(parts[0], "failing", asked=False, unasked=True) == "stuck"
+
+
+def test_a_pull_request_whose_ci_was_not_read_says_so_and_never_waits_for_nothing():
+    parts = [{"id": "a", "what": "x", "state": "building", "pr": "acme/app#1"}, {"id": "b", "what": "y", "state": "building"}]
+    lines = {x["id"]: x for x in P.open_lines(parts, unread={"acme/app#1"})["open"]}
+    assert lines["a"]["waits"] == {"on": "ci", "ci": None} and lines["b"]["waits"] == {"on": None}
+    assert "CI not read (--live)" in P.line_words(lines["a"])
+
+
+def test_the_questions_of_one_part_are_ordered_once_for_both_readers():
+    items = [{"id": "3", "urgency": "today", "created": "2026-10-09T09:00"}, {"id": "2", "urgency": "now", "created": "2026-10-09T10:00"},
+             {"id": "1", "urgency": "today", "created": "2026-10-08T09:00"}]
+    assert [i["id"] for i in sorted(items, key=P.ask_order)] == ["2", "1", "3"]
+    import task
+    from lib.bridge_cockpit import delegations
+    assert "pt.ask_order" in Path(delegations.__file__).read_text() and "ask_order" in Path(task.__file__).read_text()
+
+
+def test_parts_reads_slots_through_slot_py_and_ci_it_did_not_read_says_so(repo, monkeypatch):
+    import task
+    slots = repo / "slots"
+    slots.mkdir()
+    monkeypatch.setenv("BRIDGE_SLOTS_DIR", str(slots))
+    import datetime as dt, os
+    at = dt.datetime.now().astimezone()
+    (slots / "build.acme%2Fapp.json").write_text(json.dumps({"key": "acme/app", "kind": "build", "settle_until": None, "holder": None,
+        "waiting": [{"by": "alpha:b:author", "token": "t", "pid": os.getpid(), "since": at.isoformat(), "until": (at + dt.timedelta(minutes=5)).isoformat()}]}))
+    ok(repo, "part", "alpha", "a", "--what", "first", "--state", "building", "--pr", "acme/app#1")
+    ok(repo, "part", "alpha", "b", "--what", "second", "--repo", "acme/app")
+    out = task.parts_state(repo, "alpha", inbox=lambda: [])
+    lines = {x["id"]: x for x in out["lines"]["open"]}
+    assert lines["a"]["waits"] == {"on": "ci", "ci": None} and lines["b"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False}
+    assert "CI not read (--live)" in P.render(out["parts"], out["live"], out["ci"], out["lines"])

@@ -134,7 +134,8 @@ def test_a_task_with_parts_is_one_card_and_nothing_else_is(b):
     write_task(b.root, "over", [part("x")], status="done")
     cards = b.view()["cards"]
     assert {c["slug"] for c in cards} == {"export", "upkeep", "over"}
-    assert next(c for c in cards if c["slug"] == "over")["band"] == "finished"      # its status says done: reached under finished only
+    over = next(c for c in cards if c["slug"] == "over")
+    assert over["band"] != "finished" and over["status_open"] == ["x"]           # its status says done, but a part is open
     card = b.card()
     assert (card["title"], card["done"], card["total"], card["problem"]) == ("Export for app", 1, 2, None)
     assert b.page.state()["on"] is True
@@ -163,12 +164,14 @@ def test_each_open_part_is_one_line_with_who_works_on_it_and_what_it_waits_for(b
     slots = tmp_path / "slots"
     slots.mkdir()
     monkeypatch.setenv("BRIDGE_SLOTS_DIR", str(slots))
+    now = dt.datetime.now().astimezone()
+    later = now + dt.timedelta(minutes=10)
     (slots / "build.acme%2Fapp.json").write_text(json.dumps({"key": "acme/app", "kind": "build", "settle_until": None,
-        "holder": {"by": "other", "pid": 1, "since": "2026-10-09T09:00:00+00:00", "token": "t1"},
-        "waiting": [{"by": "export:docs:author", "since": "2026-10-09T09:05:00+00:00", "token": "t2"},
-                    {"by": "export:doc:check1", "since": "2026-10-09T09:06:00+00:00", "token": "t3"}]}), encoding="utf-8")
+        "holder": {"by": "other", "pid": os.getpid(), "since": now.isoformat()},
+        "waiting": [{"by": "export:docs:author", "since": now.isoformat(), "until": later.isoformat(), "pid": os.getpid(), "token": "t2"},
+                    {"by": "export:doc:check1", "since": now.isoformat(), "until": later.isoformat(), "pid": os.getpid(), "token": "t3"}]}), encoding="utf-8")
     (slots / "merge.acme%2Fapp.json").write_text(json.dumps({"key": "acme/app", "kind": "merge", "settle_until": None, "waiting": [],
-        "holder": {"by": "export:solo:coordinator", "pid": 1, "since": "2026-10-09T09:00:00+00:00", "token": "t4"}}), encoding="utf-8")
+        "holder": {"by": "export:solo:coordinator", "pid": os.getpid(), "since": now.isoformat()}}), encoding="utf-8")
     write_task(b.root, "export", [part("plan", "done"), part("api", "building"), part("page", needs=["api"]), part("copy", "decision"),
                                   part("ship", "decision", checked="Kim ran it", pr="acme/app#7"), part("docs", repo="acme/app"),
                                   part("solo", "building", repo="acme/app"), part("doc", repo="acme/app"), part("old", "dropped")])
@@ -198,6 +201,43 @@ def test_a_line_says_the_same_as_task_py_parts(b):
     shown = b.card()["lines"]
     assert [{k: v for k, v in x.items() if k != "who"} for x in shown["open"]] == [{k: v for k, v in x.items() if k != "who"} for x in said["open"]]
     assert (shown["done"], shown["total"]) == (said["done"], said["total"])
+
+
+def test_a_done_status_with_an_open_part_stays_in_the_main_list_and_says_so(b):
+    write_task(b.root, "over", [part("plan", "done"), part("page")], status="done")
+    card = b.card("over")
+    assert card["band"] != "finished" and card["status_open"] == ["page"]
+    write_task(b.root, "over", [part("plan", "done")], status="done")
+    assert b.card("over")["band"] == "finished" and b.card("over")["status_open"] == []
+
+
+def test_a_line_says_what_the_bar_and_the_tile_say(b):
+    write_task(b.root, "export", [part("red", "decision", pr="acme/app#1"), part("asked", "decision", pr="acme/app#2", checked="Kim ran it")])
+    b.items = [question(key="delegate:export:asked:merge", summary="Merge it?")]
+    b.pulls = {"acme/app#1": {"pr": {"checks": {"ci": "failing", "required_known": True}}}, "acme/app#2": {"pr": {"checks": {"ci": "running", "required_known": True}}}}
+    b.view()
+    card = b.card()
+    shown = {p["id"]: p["shown"] for p in card["parts"]}
+    lines = {x["id"]: x for x in card["lines"]["open"]}
+    assert shown == {"red": "stuck", "asked": "decision"} and {i: x["word"] for i, x in lines.items()} == shown
+    assert lines["red"]["waits"] == {"on": "ci", "ci": "failing"} and lines["asked"]["waits"] == {"on": "you", "question": "Merge it?"}
+    assert [q["summary"] for q in b.view()["questions"]] == ["Merge it?"]
+
+
+def test_a_session_whose_state_is_unknown_makes_who_not_known(b):
+    write_task(b.root, "export", [part("api", "building"), part("page")])
+    b.sessions(session(1, "export", status="unknown"))
+    assert [x["who"] for x in b.card()["lines"]["open"]] == [None, None]
+    b.sessions(session(1, "export", status="idle"))
+    assert [x["who"] for x in b.card()["lines"]["open"]] == [[], []]
+
+
+def test_a_malformed_slot_file_never_breaks_the_page(b, tmp_path, monkeypatch):
+    monkeypatch.setenv("BRIDGE_SLOTS_DIR", str(tmp_path / "slots"))
+    (tmp_path / "slots").mkdir()
+    (tmp_path / "slots" / "build.acme%2Fapp.json").write_text('{"holder": {"by": 1}, "waiting": "x"}')
+    write_task(b.root, "export", [part("docs", repo="acme/app")])
+    assert b.card()["lines"]["open"][0]["waits"] == {"on": None}
 
 
 def test_an_answered_decision_waits_no_more_for_the_person(waits):

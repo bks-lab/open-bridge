@@ -134,7 +134,7 @@ from lib import bridge_language as bl
 from lib.bridge_cockpit.card_fields import brief_basis, validate_brief
 from lib.parts import STATES as PART_STATES
 from lib.parts import block as parts_block
-from lib.parts import live_notes, open_lines, overview, question_part, shaky, unmet
+from lib.parts import ask_order, live_notes, open_lines, overview, question_part, shaky, slot_lines, unmet
 from lib.parts import problems as part_problems
 from lib.parts import render as render_parts
 from lib.pull_ci import CONTEXTS as CI_CONTEXTS
@@ -875,6 +875,14 @@ def _open_asks(root: Path) -> list | None:
         return None
 
 
+def _slots() -> list:
+    """What slot.py's read_slots gives, read-only; nothing where it cannot be read"""
+    try:
+        return _module("slot", ROOT / "scripts" / "slot.py").read_slots()
+    except Exception:       # noqa: BLE001  (a slot that cannot be read is no wait, never a failed command)
+        return []
+
+
 def parts_state(root: Path, slug: str, *, live: bool = False, run=None, inbox=None) -> dict:
     """The parts of a task, what can start, what waits for the person and, with `live`, where GitHub says otherwise.
 
@@ -900,13 +908,17 @@ def parts_state(root: Path, slug: str, *, live: bool = False, run=None, inbox=No
     items = (inbox or (lambda: _open_asks(root)))() if any(p["state"] == "decision" for p in parts) else []
     asks = {}
     for i in sorted((i for i in items or [] if isinstance(i, dict) and i.get("task") == slug and i.get("kind") in ("decision", "question")
-                     and i.get("state") == "open"), key=lambda i: str(i.get("created") or i.get("id") or "")):
+                     and i.get("state") == "open"), key=ask_order):
         if (named := question_part(i)) and named not in asks:
             asks[named] = " ".join(str(i.get("summary") or i.get("id")).split())
     if items is None:
         notes.append("inbox not read: the questions of the parts that wait for you are not shown")
-    return {"slug": slug, "parts": parts, **overview(parts, ci), "ci": ci, "shaky": shaky(parts), "live": notes,
-            "lines": open_lines(parts, ci, asks)}
+    # what the cockpit would show of a pull request's CI and was not read here: said, never taken for no wait
+    asked_prs = {p["pr"] for p in (parts if live else waits) if p.get("pr")}
+    unread = {p["pr"] for p in parts if p.get("pr") and p["pr"] not in asked_prs}
+    slots = slot_lines(slug, parts, _slots())
+    return {"slug": slug, "parts": parts, **overview(parts, ci, set(asks)), "ci": ci, "shaky": shaky(parts), "live": notes,
+            "lines": open_lines(parts, ci, asks, None, slots, None if items is not None else set(), unread)}
 
 
 def mark_brief_edited(root: Path, slug: str) -> dict:
