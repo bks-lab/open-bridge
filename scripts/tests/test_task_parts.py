@@ -432,7 +432,7 @@ def test_each_open_part_is_one_line_with_its_state_who_and_what_it_waits_for():
              {"id": "old", "what": "Old idea", "state": "dropped"},
              {"id": "docs", "what": "Docs", "state": "open"}]
     out = P.open_lines(parts, ci={"acme/app#7": "running"}, asks={"copy": "Which tone, plain or warm?"},
-                       who={"api": [{"kind": "agent", "name": "api: build it"}]}, slots={"docs": "build acme/app"})
+                       who={"api": [{"kind": "agent", "name": "api: build it"}]}, slots={"docs": {"slot": "build acme/app", "holds": False}})
     assert (out["done"], out["total"]) == (1, 6)
     lines = {x["id"]: x for x in out["open"]}
     assert list(lines) == ["api", "page", "copy", "ship", "docs"]                  # done and dropped are not listed
@@ -441,7 +441,10 @@ def test_each_open_part_is_one_line_with_its_state_who_and_what_it_waits_for():
     assert lines["page"]["who"] == [] and lines["page"]["waits"] == {"on": "parts", "parts": [{"id": "api", "what": "Build the API"}]}
     assert lines["copy"]["waits"] == {"on": "you", "question": "Which tone, plain or warm?"}
     assert lines["ship"]["word"] == "ci_wait" and lines["ship"]["state"] == "decision" and lines["ship"]["waits"] == {"on": "ci", "ci": "running"}
-    assert lines["docs"]["waits"] == {"on": "slot", "slot": "build acme/app"}
+    assert lines["docs"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False}
+    held = P.open_lines([{"id": "api", "what": "x", "state": "building"}], slots={"api": {"slot": "build acme/app", "holds": True}})["open"][0]
+    assert held["waits"] == {"on": "slot", "slot": "build acme/app", "holds": True}
+    assert "holds the slot: build acme/app" in P.line_words(held) and "waits for a slot" not in P.line_words(held)
     assert P.open_lines(parts)["open"][0]["who"] is None                           # nobody asked who works: not known, not nobody
 
 

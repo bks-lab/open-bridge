@@ -65,14 +65,14 @@ test('a card leads with one line per open part: state, who works on it, what it 
   const parts = [part('plan', 'done'), part('api', 'building', { agents: [agent('api: build it')] }), part('page', 'open', { needs: ['api'] }), part('copy', 'decision'),
     part('ship', 'decision', { shown: 'ci_wait', checked: 'Kim ran it', github: 'open', ci: 'running' }), part('old', 'dropped')]
   const lines = { ...linesOf(parts, { copy: 'Which tone, plain or warm?' }) }
-  lines.open = lines.open.map(x => (x.id === 'page' ? { ...x, waits: { on: 'slot', slot: 'build acme/app' } } : x))
+  lines.open = lines.open.map(x => (x.id === 'page' ? { ...x, waits: { on: 'slot', slot: 'build acme/app', holds: false } } : x.id === 'api' ? { ...x, waits: { on: 'slot', slot: 'merge acme/app', holds: true } } : x))
   const el = page(state({ cards: [card({ parts, lines })] }))
   const rows = el.$$('button.dlg-pline')
   assert.deepEqual(rows.map(x => x.getAttribute('data-part')), ['api', 'page', 'copy', 'ship'], 'done and dropped parts are not listed')
   assert.ok(el.$('.dlg-card .dlg-count').text().includes('1 of 5 done'))
   const L = en.lines
-  assert.ok(rows[0].text().includes('Deliver api') && rows[0].text().includes(L.state.building) && rows[0].text().includes('api: build it') && rows[0].text().includes(`${L.waits} ${L.nothing}`))
-  assert.ok(rows[1].text().includes(`${L.who} ${L.nobody}`) && rows[1].text().includes('build acme/app'))
+  assert.ok(rows[0].text().includes('Deliver api') && rows[0].text().includes(L.state.building) && rows[0].text().includes('api: build it') && rows[0].text().includes(`${L.waits} ${L.nothing}, ${L.holds} merge acme/app`))
+  assert.ok(rows[1].text().includes(`${L.who} ${L.nobody}`) && rows[1].text().includes(`${L.slot} build acme/app`) && !rows[1].text().includes(L.holds))
   assert.ok(rows[2].text().includes(L.state.decision) && rows[2].text().includes('Which tone, plain or warm?'))
   assert.ok(rows[3].text().includes(L.state.ci_wait) && rows[3].text().includes(L.ci))
   assert.equal(el.$$('button.dlg-tile').length, 0, 'the list view has no tiles')

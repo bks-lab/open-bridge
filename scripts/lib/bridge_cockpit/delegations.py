@@ -356,10 +356,12 @@ def lines_of(raw: list[dict], parts: list[dict], questions: list[dict] | None, s
     return out
 
 
-def slot_waits(slug: str, raw: list[dict]) -> dict[str, str]:
-    """{part id: "build owner/repo"} of the parts that stand in the line of a build or merge slot (scripts/slot.py) of
-    their repository: the waiter calls itself `<task>:<part>` or by the part's branch. Read from the slot files, never
-    through slot.py itself, which tidies them as it reads; a slot that cannot be read is no wait"""
+def slot_waits(slug: str, raw: list[dict]) -> dict[str, dict]:
+    """{part id: {slot: "build owner/repo", holds}} of the parts that hold a build or merge slot (scripts/slot.py) of
+    their repository or stand in its line. A holder or waiter is a part's when its `by` is `<task>:<part>`, begins with
+    `<task>:<part>:` (skill delegate adds the role: author, check1, check2, coordinator) or is the part's branch. A
+    part that holds a slot shows that before one it waits for. Read from the slot files, never through slot.py itself,
+    which tidies them as it reads; a slot that cannot be read is no wait"""
     repos = {(p.get("repo") or "").casefold().removesuffix(".git") for p in raw if p["state"] in pt.OPEN_LIST and "/" in (p.get("repo") or "")}
     if not repos:
         return {}
@@ -371,12 +373,20 @@ def slot_waits(slug: str, raw: list[dict]) -> dict[str, str]:
         for kind in ("build", "merge"):
             try:
                 data = json.loads((Path(base) / f"{kind}.{quote(repo, safe='')}.json").read_text(encoding="utf-8"))
-                names = {str(w.get("by")) for w in data.get("waiting") or [] if isinstance(w, dict)}
+                holder = data.get("holder") if isinstance(data.get("holder"), dict) else {}
+                names = [(str(holder["by"]), True)] if holder.get("by") else []
+                names += [(str(w.get("by")), False) for w in data.get("waiting") or [] if isinstance(w, dict) and w.get("by")]
             except (OSError, ValueError, AttributeError):
                 continue
             for p in raw:
-                if (p.get("repo") or "").casefold().removesuffix(".git") == repo and p["id"] not in out and ({f"{slug}:{p['id']}", p.get("branch")} & names):
-                    out[p["id"]] = f"{kind} {repo}"
+                if (p.get("repo") or "").casefold().removesuffix(".git") != repo or (out.get(p["id"]) or {}).get("holds"):
+                    continue
+                me = f"{slug}:{p['id']}"
+                for by, holds in names:
+                    if by == me or by.startswith(f"{me}:") or (p.get("branch") and by == p["branch"]):
+                        if holds or p["id"] not in out:
+                            out[p["id"]] = {"slot": f"{kind} {repo}", "holds": holds}
+                        break
     return out
 
 

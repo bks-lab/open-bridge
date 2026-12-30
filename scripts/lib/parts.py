@@ -144,9 +144,10 @@ def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = No
     and sessions at work on it as [{kind, name}], [] for nobody; None where nobody asked (task.py has no session scan).
     `waits`, the first that holds: the CI of a checked decision; the person (`question`: the text of its open question,
     None without one); the parts it needs that are not ground yet; a build or merge slot it stands in line for; the CI of
-    its open pull request while that runs or is red; else nothing (`on`: None).
+    its open pull request while that runs or is red; else nothing (`on`: None). A slot it holds (`holds`) is no wait: it
+    builds or merges in that slot now, and stands there so that the line says where.
     `ci`: {"owner/repo#n": word} of open pull requests (lib/pull_ci.py words); `asks`: {part id: question text};
-    `slots`: {part id: what slot it waits for}"""
+    `slots`: {part id: {slot: "build owner/repo", holds: whether it holds that slot or stands in its line}}"""
     by_id, ci, asks, slots = {p["id"]: p for p in parts}, ci or {}, asks or {}, slots or {}
     out = []
     for p in parts:
@@ -160,7 +161,7 @@ def open_lines(parts: list[dict], ci: dict | None = None, asks: dict | None = No
         elif need := [n for n in p.get("needs") or [] if n in by_id and not ground(by_id[n])]:
             waits = {"on": "parts", "parts": [{"id": n, "what": by_id[n]["what"]} for n in need]}
         elif p["id"] in slots:
-            waits = {"on": "slot", "slot": slots[p["id"]]}
+            waits = {"on": "slot", "slot": slots[p["id"]]["slot"], "holds": bool(slots[p["id"]]["holds"])}
         elif word in ("running", "failing"):
             waits = {"on": "ci", "ci": word}
         else:
@@ -176,7 +177,7 @@ def line_words(line: dict) -> str:
     waits = ("waits for you" + (f": {w['question']}" if w.get("question") else "") if w["on"] == "you"
              else ("checked, CI running" if line["word"] == "ci_wait" else "CI running" if w["ci"] == "running" else "CI is red") if w["on"] == "ci"
              else "waits for " + ", ".join(f"{x['id']} ({x['what']})" for x in w["parts"]) if w["on"] == "parts"
-             else f"waits for a slot: {w['slot']}" if w["on"] == "slot" else None)
+             else (f"holds the slot: {w['slot']}" if w.get("holds") else f"waits for a slot: {w['slot']}") if w["on"] == "slot" else None)
     who = None if line["who"] is None else ", ".join(x["name"] for x in line["who"]) or "nobody"
     tail = " · ".join(x for x in (line.get("pr") or line.get("branch"), who and f"who: {who}", waits) if x)
     word = {"ci_wait": "checked", "decision": "decision"}.get(line["word"], line["word"])

@@ -165,24 +165,29 @@ def test_each_open_part_is_one_line_with_who_works_on_it_and_what_it_waits_for(b
     monkeypatch.setenv("BRIDGE_SLOTS_DIR", str(slots))
     (slots / "build.acme%2Fapp.json").write_text(json.dumps({"key": "acme/app", "kind": "build", "settle_until": None,
         "holder": {"by": "other", "pid": 1, "since": "2026-10-09T09:00:00+00:00", "token": "t1"},
-        "waiting": [{"by": "export:docs", "since": "2026-10-09T09:05:00+00:00", "token": "t2"}]}), encoding="utf-8")
+        "waiting": [{"by": "export:docs:author", "since": "2026-10-09T09:05:00+00:00", "token": "t2"},
+                    {"by": "export:doc:check1", "since": "2026-10-09T09:06:00+00:00", "token": "t3"}]}), encoding="utf-8")
+    (slots / "merge.acme%2Fapp.json").write_text(json.dumps({"key": "acme/app", "kind": "merge", "settle_until": None, "waiting": [],
+        "holder": {"by": "export:solo:coordinator", "pid": 1, "since": "2026-10-09T09:00:00+00:00", "token": "t4"}}), encoding="utf-8")
     write_task(b.root, "export", [part("plan", "done"), part("api", "building"), part("page", needs=["api"]), part("copy", "decision"),
                                   part("ship", "decision", checked="Kim ran it", pr="acme/app#7"), part("docs", repo="acme/app"),
-                                  part("solo", "building"), part("old", "dropped")])
+                                  part("solo", "building", repo="acme/app"), part("doc", repo="acme/app"), part("old", "dropped")])
     b.items = [question(key="delegate:export:copy:tone", summary="Which tone, plain or warm?")]
     b.pulls = {"acme/app#7": {"pr": {"checks": {"ci": "running", "required_known": True}}}}
     b.sessions(session(1, "export", [agent("api: build it")]))
     b.view()
     card = b.card()
-    assert (card["lines"]["done"], card["lines"]["total"]) == (1, 7)
+    assert (card["lines"]["done"], card["lines"]["total"]) == (1, 8)
     lines = {x["id"]: x for x in card["lines"]["open"]}
-    assert list(lines) == ["api", "page", "copy", "ship", "docs", "solo"]
+    assert list(lines) == ["api", "page", "copy", "ship", "docs", "solo", "doc"]
+    assert lines["doc"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False}             # export:doc:check1, never export:docs
+    assert lines["solo"]["waits"] == {"on": "slot", "slot": "merge acme/app", "holds": True}             # it holds the slot, it waits for nothing
     assert lines["api"]["who"] == [{"kind": "agent", "name": "api: build it"}] and lines["api"]["waits"] == {"on": None}
     assert lines["solo"]["who"] == [{"kind": "session", "name": "tab 1"}]          # at work on the project, no agent named it
     assert lines["page"]["who"] == [] and lines["page"]["waits"] == {"on": "parts", "parts": [{"id": "api", "what": "Deliver api"}]}
     assert lines["copy"]["waits"] == {"on": "you", "question": "Which tone, plain or warm?"}
     assert lines["ship"]["word"] == "ci_wait" and lines["ship"]["waits"] == {"on": "ci", "ci": "running"}
-    assert lines["docs"]["waits"] == {"on": "slot", "slot": "build acme/app"}
+    assert lines["docs"]["waits"] == {"on": "slot", "slot": "build acme/app", "holds": False}
 
 
 def test_a_line_says_the_same_as_task_py_parts(b):
