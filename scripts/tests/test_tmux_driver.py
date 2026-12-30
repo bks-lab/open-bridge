@@ -598,3 +598,24 @@ def test_a_shell_with_a_child_or_a_script_is_not_reported_as_the_shell(tm, tmp_p
         time.sleep(0.1)
     assert "long.sh" in tabs["script"]["running"]
     assert "sleep 600" in tabs["bg"]["running"]
+
+
+@pytest.mark.parametrize("tree, running", [
+    # macOS: tmux execs the pane's command itself
+    (["cat"], "cat"),
+    (["sh"], "sh"),
+    (["-zsh"], "zsh"),
+    (["/bin/zsh -l"], "zsh"),
+    (["sh", "sleep 600"], "sleep 600"),
+    (["bash /tmp/long.sh", "sleep 1"], "bash /tmp/long.sh"),
+    # Linux: tmux starts it as `sh -c <command>`, and the wrapper may or may not exec it
+    (["sh -c cat"], "cat"),
+    (["sh -c cat", "cat"], "cat"),
+    (["sh -c sh"], "sh"),
+    (["sh -c sh", "sh"], "sh"),
+    (["sh -c sh", "sh", "sleep 600"], "sleep 600"),
+    (["sh -c bash /tmp/long.sh", "bash /tmp/long.sh", "sleep 1"], "bash /tmp/long.sh"),
+    (["/bin/bash -lc vim notes.md", "vim notes.md"], "vim notes.md"),
+])
+def test_pane_running_looks_past_a_shell_that_only_wraps_the_command(tree, running):
+    assert td.pane_running(tree) == running

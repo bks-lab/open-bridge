@@ -180,10 +180,19 @@ def pane_running(tree: list[str]) -> str:
     """What a pane runs, from the args of its process and everything below it (descendants): the bare shell's name
     only when the pane's process is a shell with no argument but flags and has no child at all; a pane that runs
     something else gives its own command line (`bash long.sh`), a shell with a child gives that child (a background
-    `sleep 600 &` too). tmux's pane_current_command
-    names the shell in both cases."""
+    `sleep 600 &` too). A shell that only wraps the command (`sh -c <command>`, as tmux starts a pane on Linux) is
+    looked past: its child when it has one, else the command it was given. tmux's pane_current_command names the
+    shell in all of these cases."""
     words = tree[0].split()
-    bare = bool(words) and Path(words[0]).name in SHELLS and all(w.startswith("-") for w in words[1:])
+    is_shell_proc = bool(words) and Path(words[0]).name in SHELLS
+    wrap = next((i for i, w in enumerate(words[1:], 1)
+                 if w.startswith("-") and not w.startswith("--") and "c" in w[1:]), None) if is_shell_proc else None
+    if wrap is not None and all(w.startswith("-") for w in words[1:wrap]):
+        if len(tree) > 1:
+            return pane_running(tree[1:])
+        command = " ".join(words[wrap + 1:])
+        return pane_running([command]) if command else Path(words[0]).name.lstrip("-")
+    bare = is_shell_proc and all(w.startswith("-") for w in words[1:])
     if not bare:
         return tree[0][:200]
     return (tree[1] if len(tree) > 1 else Path(words[0]).name.lstrip("-") or words[0])[:200]
