@@ -558,3 +558,25 @@ def test_close_workspace_kills_that_session_and_never_the_last_one(tm):
     assert len(tm.tabs()) == 2
     assert "no open workspace" in tm.call({"verb": "close_workspace", "workspace": "$999"}, ok=False)["error"]
     assert "not a tmux session ref" in tm.call({"verb": "close_workspace", "workspace": "Work"}, ok=False)["error"]
+
+
+@needs_tmux
+def test_a_one_pane_tab_reports_its_folder_and_foreground_command(tm, tmp_path):
+    tm.raw("new-window", "-d", "-t", "=Work:", "-n", "here", "-c", str(tmp_path), "sh")
+    tm.raw("split-window", "-d", "-t", "=Work:two", "sh")
+    tabs = {t["name"]: t for t in tm.tabs()}
+    assert tabs["one"]["running"] == "cat"
+    assert tabs["here"]["running"] in ("sh", "bash", "dash") and Path(tabs["here"]["cwd"]).resolve() == tmp_path.resolve()
+    # a split window has more than one foreground: neither is reported, so a reader takes them as unknown
+    assert "cwd" not in tabs["two"] and "running" not in tabs["two"]
+
+
+@needs_tmux
+def test_an_area_launch_with_a_ws_ref_goes_into_that_session(tm):
+    sid = tm.by_name("one")["ws_ref"]
+    tm.call({"verb": "launch", "target": "area", "tabs": [
+        {"label": "R1", "slug": "r1", "command": "cat", "workspace": "Elsewhere", "ws_ref": sid}]})
+    assert tm.by_name("R1")["workspace"] == "Work"
+    rep = tm.call({"verb": "launch", "target": "area", "tabs": [
+        {"label": "R2", "slug": "r2", "command": "cat", "workspace": "Work", "ws_ref": "$999"}]})["report"]
+    assert rep[0].startswith("ERROR") and "R2" not in {t["name"] for t in tm.tabs()}

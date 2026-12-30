@@ -7,10 +7,11 @@ The plan (which task, which workspace, new or resumed) belongs to CORE
 in whatever terminal app runs it (iTerm, Terminal, Ghostty, VS Code). It speaks
 the CORE JSON protocol: one request on stdin, one answer on stdout.
 
-    {"verb": "tabs"}       -> {"tabs": [{"name", "workspace", "ref", "ws_ref", "state", "last", "id", "is_self"}]}
+    {"verb": "tabs"}       -> {"tabs": [{"name", "workspace", "ref", "ws_ref", "state", "last", "id", "is_self",
+                                         "cwd", "running" (both only for a window of one pane)}]}
     {"verb": "sessions"}   -> {"sessions": {"<window name>": "<agent session id>"}}
     {"verb": "open", "plan": {...}, "only": [...] | null, "resume": bool, "here": ref | null}
-    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases"}],
+    {"verb": "launch", "tabs": [{"label", "slug", "command", "workspace", "aliases", "ws_ref" (optional)}],
      "target": "tab" | "workspace" | "area", "here": ref | null}
     {"verb": "send", "tab": ref, "text": "..."}
     {"verb": "rename", "tab": ref, "title": "..."}
@@ -252,7 +253,7 @@ def tmux(*args: str, check: bool = True) -> str:
 
 
 PANE_FIELDS = ["session_name", "session_id", "window_id", "window_name", "window_index", "pane_id", "pane_active",
-               "pane_current_command", "pane_pid", "window_active"]
+               "pane_current_command", "pane_pid", "window_active", "pane_current_path"]
 
 
 def split_row(line: str, maxsplit: int = -1) -> list[str]:
@@ -355,9 +356,14 @@ def tabs() -> list[dict]:
         tree = descendants(int(p["pane_pid"]), procs) if p["pane_pid"].isdigit() else []
         agent = any(is_agent_args(a) for a in tree) or (
             not is_shell(p["pane_current_command"]) and screen_shows_agent(screen))
-        out.append({"name": w["name"], "workspace": w["session"], "ref": p["pane_id"], "ws_ref": w["session_id"],
-                    "state": classify_state(screen, agent), "last": last_line(screen),
-                    "id": p["pane_id"], "is_self": bool(own) and own in w["panes"]})
+        tab = {"name": w["name"], "workspace": w["session"], "ref": p["pane_id"], "ws_ref": w["session_id"],
+               "state": classify_state(screen, agent), "last": last_line(screen),
+               "id": p["pane_id"], "is_self": bool(own) and own in w["panes"]}
+        if len(w["panes"]) == 1:
+            # one pane, one foreground: its folder and command (workplace.py tidy); a split window has several
+            # and reports neither, which a reader takes as unknown
+            tab.update({"cwd": p["pane_current_path"] or None, "running": p["pane_current_command"] or None})
+        out.append(tab)
     return out
 
 
@@ -588,6 +594,15 @@ def launch(req: dict) -> list[str]:
                     ref = new_session(name, root, label, t["command"])
                     existing.append(name)
                     report.append(f"workspace {name} ({ref})")
+                continue
+            if target == "area" and t.get("ws_ref"):
+                # the workspace the caller chose by its ref: never another one of a similar name
+                sid = str(t["ws_ref"])
+                if sid not in {w["session_id"] for w in wins} or not re.fullmatch(r"\$\d+", sid):
+                    report.append(f"ERROR tab {label}: no open workspace {sid}, not opened")
+                    continue
+                ref = new_window(sid, root, label, t["command"], by_id=True)
+                report.append(f"tab {label} ({ref}) in {sid}")
                 continue
             if target == "area":
                 area = t.get("workspace")
