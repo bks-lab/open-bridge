@@ -1453,3 +1453,23 @@ test('a project that stands still says since when and what it waits for', () => 
   assert.equal(page(state({ cards: [card({ still: { since_ms: at, waits: null } })] })).$('[data-still]').text().trim(), 'Stands still since 10:05')
   assert.equal(page(state()).$('[data-still]'), null)
 })
+
+test('a session tied to nothing that works may be the coordinator: not seen, named with the way to its tab, and no Resume', () => {
+  const calls = []
+  const c = new Proxy({}, { get: (_, name) => (name === 'projectCoordinator' ? slug => calls.push(slug) : () => {}) })
+  const unseen = [{ id: 's2', sid: 'x', name: 'session 2', tab: { ref: 'surface:2', name: 'tab 2', workspace: 'Export', state: 'working' } }]
+  const el = page(state({ cards: [card({ unseen, gone: null, start: false })] }), c)
+  const box = el.$('.dlg-unseen')
+  assert.ok(box.text().includes('Coordinator not seen') && box.text().includes('session 2'), box.text())
+  assert.ok(box.button('session 2'), 'the way to its tab')
+  assert.equal(el.$('.dlg-card').button('Resume'), null)
+  assert.equal(el.$('.dlg-card').button(en.startCoordinator), null)
+  const row = page(state({ cards: [card({ unseen, start: false, band: 'resting', quiet_since_ms: NOW - 3600000 })] })).$('.dlg-row')
+  assert.ok(row.text().includes('Coordinator not seen') && !row.button('Resume'))
+})
+
+test('green whose required checks could not be read says so, and a part that waits for you is counted on the card', () => {
+  const el = page(state({ cards: [card({ waits_you: ['api'], parts: [part('api', 'decision', { github: 'open', ci: 'passed', required_unknown: true })] })] }))
+  assert.ok(el.$('[data-pull="passed"]').text().includes('CI is green, required checks unknown'))
+  assert.ok(el.$('.dlg-card').text().includes('1 waits for you'))
+})

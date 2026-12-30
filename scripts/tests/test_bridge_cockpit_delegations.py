@@ -1068,3 +1068,74 @@ def test_a_listener_whose_process_ended_is_a_coordinator_that_ended(b):
     assert b.card()["gone"]["name"] is None
     write_task(b.root, "export", [part("api", "done")])
     assert b.card()["gone"] is None                                  # nothing is open any more
+
+
+# ------------------------------------------------------------ what a checker found in a sandbox
+
+def launcher(b):
+    drives(b, "launch")
+    b.launched = []
+    b.app.tabs.poll = lambda *a, **k: None
+    b.world.runner.handlers["workplace.launch"] = lambda argv: b.launched.append(argv) or ok({"report": ["started"], "items": [{"item": "export", "label": "export", "ref": "surface:9"}]})
+
+
+@pytest.mark.parametrize("state", ["busy", "unknown", "shell"])
+def test_an_untied_session_at_work_may_be_the_coordinator_so_it_is_not_seen_and_nothing_is_resumed(b, state):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    plain = session(2, None, status=state)                 # a plain tab, nothing read of it yet: a /clear, or a coordinator not tied yet
+    b.sessions(plain)
+    card = b.card()
+    assert card["gone"] is None and card["start"] is False and card["go_on"] is None
+    assert card["unseen"] == [{"id": "s2", "sid": SID.format(2), "name": "session 2", "tab": {"ref": "surface:2", "name": "tab 2", "workspace": "Export", "state": "working"}}]
+    with pytest.raises(Exception) as refused:
+        b.world.act("coordinator_start", slug="export")
+    assert refused.value.code == "coordinator_unseen" and "session 2" in str(refused.value) and b.launched == []
+    b.sessions(session(2, None, status="idle"))            # it rests: it could not be at work as a coordinator
+    card = b.card()
+    assert card["gone"]["name"] == "session 1" and card["unseen"] is None and card["start"] is True
+
+
+def test_the_control_tab_and_a_run_of_a_program_are_no_candidates(b):
+    write_task(b.root, "export", [part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    control = session(3, None)
+    control["tab"]["is_control"] = True
+    b.sessions(control)
+    assert b.card()["gone"] is not None and b.card()["unseen"] is None
+
+
+def test_a_start_the_page_made_counts_as_starting_until_a_session_ties_or_the_grace_is_over(b):
+    write_task(b.root, "export", [part("plan", "done"), part("api", "building")])
+    launcher(b)
+    b.sessions(session(1, "export", status="idle"))
+    b.sessions()
+    assert b.card()["start"] is True
+    b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+    card = b.card()                                        # the tab is not there yet
+    assert card["starting"] is True and card["start"] is False and card["gone"] is None
+    with pytest.raises(Exception):
+        b.world.act("coordinator_start", slug="export")
+    assert len(b.launched) == 1
+    b.world.clock.now += dg.START_GRACE_S * 1000 + 1      # nothing came of it
+    assert b.card()["start"] is True and b.card()["gone"] is not None
+    b.world.act("coordinator_start", slug="export")
+    b.sessions(session(4, "export", status="busy"))        # now a session ties: the grace ends there
+    assert "export" not in b.page.started
+
+
+def test_a_project_with_a_part_that_waits_for_the_person_never_stands_still(b):
+    write_task(b.root, "export", [part("api", "decision", checked="Kim ran it", pr="acme/app#1"), part("page", "building")])
+    b.pulls = {"acme/app#1": checks(*GREEN, rollup="SUCCESS")}       # green, and no question in the inbox
+    b.sessions(session(1, "export", status="idle"))
+    b.world.clock.now += 3 * 3_600_000
+    card = b.card()
+    assert card["still"] is None and card["waits_you"] == ["api"]
+    b.pulls = {"acme/app#1": checks(*RUNNING, rollup="PENDING")}     # while its CI runs it waits for the CI, not for you
+    b.page.pulls.clear()
+    b.page.asked_ms = None
+    card = b.card()
+    assert card["waits_you"] == [] and card["still"]["waits"] == {"kind": "ci", "parts": ["api"]}

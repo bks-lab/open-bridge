@@ -204,7 +204,7 @@ function PartPanel({ card, p, s, c }) {
     <dl class="dlg-facts">
       ${row(f.needs, html`<${Links} ids=${p.needs} card=${card} none=${f.none} c=${c} />`)}
       ${row(f.after, html`<${Links} ids=${p.after} card=${card} none=${f.none} c=${c} />`)}
-      ${row(f.pull, p.pr ? html`<a href=${p.url} target="_blank" rel="noopener noreferrer">${p.pr}</a> <span class="muted">${[d.github[p.github] ?? d.github.unknown, p.github === 'open' && p.conflict ? d.conflict : null, p.github === 'open' ? d.ci[p.ci] : null,
+      ${row(f.pull, p.pr ? html`<a href=${p.url} target="_blank" rel="noopener noreferrer">${p.pr}</a> <span class="muted">${[d.github[p.github] ?? d.github.unknown, p.github === 'open' && p.conflict ? d.conflict : null, p.github === 'open' ? d.ci[p.ci === 'passed' && p.required_unknown ? 'passed_unsure' : p.ci] : null,
         p.github === 'open' && p.behind ? d.behind(p.behind) : null].filter(Boolean).join(', ')}</span>`
         : html`<span class="muted">${f.noPull}</span>`)}
       ${p.repo ? row(f.repo, isolated(p.repo)) : null}

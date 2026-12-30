@@ -4004,12 +4004,15 @@ answered and holds no question for it does it read "hangs on CI". A click on a p
 needs, what comes after it, its pull request, branch and check, and its agents. Escape closes it.
 
 **What an open pull request says** stands under its part, in plain words, from `briefing.py detail`: **conflict with the
-target branch** (`conflict`), then its CI (`ci`): **CI not started** (no check at all, or a required one is missing),
-**CI cancelled, no result**, **CI is red**, **CI is running**, **CI is green**; and **N commits behind its target**
-(`behind`) where that is known, which is for a branch of the same repository. Green means every check passed, was skipped
-or is neutral: a cancelled check is never green and never red, and a check the branch protection requires that did not
-report keeps it from green. Where the protection rule cannot be read (it takes admin rights) only the checks that
-reported count.
+target branch** (`conflict`), then its CI (`ci`), and **N commits behind its target** (`behind`) where that is known,
+which is for a branch of the same repository. The CI has one meaning for the page and for `task.py parts`
+(`scripts/lib/pull_ci.py`): checks are grouped by name and only the latest run of each counts, so an old cancelled run
+beside a green re-run is green. Any latest run that failed, errored, timed out or asks for an action makes **CI is red**,
+also while others still run; else anything that runs is **CI is running**; else a required check that never reported
+is **CI not started**; else a latest cancelled run is **CI cancelled, no result**; else no check at all is **CI not
+started**; else **CI is green**. Where the required checks cannot be read (the branch protection takes admin rights,
+rulesets are not read) green says **CI is green, required checks unknown** (`required_unknown`); it still counts as the
+CI having spoken. `task.py parts` without `--live` waits 8 seconds for GitHub and then says "CI unknown".
 
 **An agent stands on a part only when its description begins with the part's id and a colon** (`jobs: build the
 notice`), upper or lower case. Every other agent stands on the card. A question belongs to a part when its key says so
@@ -4071,8 +4074,16 @@ The page watches by itself; it sends nobody a message.
   has ended, or a listener of its coordinator (`inbox.py listen`) whose process is gone left its claim. `since_ms` is when
   that session was last seen alive. The card offers **Resume**, the same start as **Start the coordinator**
   (`coordinator_start`, `workplace.py launch --items <slug> --mode delegate`), and only a click starts it.
+- **Coordinator not seen** (`unseen [{id, sid, name, tab}]`): no session is tied to the project, but a live session of
+  this Bridge tied to no project (or only by a guess) is at work or in a state nobody could read: a plain tab after a
+  `/clear`, or a coordinator not tied yet. Any of them could be it, so the card names them with a link to their tab and
+  offers no start; a click on a start that came anyway is refused (`coordinator_unseen`). The control tab, a run of a
+  program and a session the person marked "Not this task" are never such a candidate.
+- **A start on its way**: a start this page made that answered "started" counts as starting for five minutes, or until
+  a session ties to the project, so the card offers no second start while its tab opens.
 - **Stands still since ...** (`still {since_ms, waits}`): nothing of the project moved for `cockpit.projects.still_minutes`
-  (25 by default) while nothing waits for you, no question of it is put off, its status is no `backlog` and no start is on
+  (25 by default) while nothing waits for you (a part in `decision` that is not only waiting for its CI waits for you,
+  with or without a question in the inbox, and the card says so), no question of it is put off, its status is no `backlog` and no start is on
   its way. What moves is a part's state, its pull request or check, or a check that a pull request's state, CI, conflict or
   distance to its target changed (what GitHub last saw change counts too), and a transcript of one of its sessions. A
   session at work whose transcript is not known yet counts as moving. One sentence says what it waits for, where that is

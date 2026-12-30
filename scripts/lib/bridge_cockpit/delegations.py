@@ -27,7 +27,9 @@ contradict each other; the page only draws it. It reads and never writes: an ans
 - **Checked, CI running** (`ci_wait`): a part in `decision` that is checked waits for the CI of its open pull request,
   not for the person, as long as that runs. Derived, never a state of its own (lib/parts.py).
 - **The coordinator ended** (`gone`): nobody is there for a project with something open, and a session linked to it,
-  or a listener of its coordinator, is gone. Its card offers Resume, the same start as "Start the coordinator", and only on
+  or a listener of its coordinator, is gone. Only where no live session of this Bridge tied to no task is at work or in a
+  state nobody could read: any such one could be the coordinator, not tied yet, and the card names them (`unseen`) with
+  no start. A start this page made counts as on its way for START_GRACE_S, or until a session ties. Its card offers Resume, the same start as "Start the coordinator", and only on
   a click. **It stands still** (`still`): no part, pull request or session of it moved for `cockpit.projects.still_minutes`
   while nothing waits for the person; one sentence says what it waits for, where that is known.
 - **The signal in the terminal** (terminal_signal.py) is told every build: the cards and the workspaces of each
@@ -68,6 +70,7 @@ ENDED_MAX = 20
 CLOSE_LIST_MAX = 10          # the steps and the inbox items a close names, the rest as a number
 CLOSE_TEXT_MAX = 200
 LOOK_GAP_MS = 60_000         # between two looks for ended sessions, only while a page asks
+START_GRACE_S = 300         # a start this page made counts as on its way for this long, or until a session ties
 QUIET_S = 900               # nothing of a task moved for this long before "nobody is at work" is said
 DETAIL_MAX = 600
 COMMAND_MAX = 2000
@@ -411,6 +414,7 @@ class Delegations:
         self.failed: dict[str, str] = {}        # slug -> why its coordinator did not start, until one is there
         self.looked = False                     # whether anything was built yet
         self.spaces: dict[str, list] = {}       # card key -> the workspaces of its tabs, as the last build found them
+        self.started: dict[str, float] = {}     # slug -> when a start of its coordinator from here answered "started"
         self.parts_seen: dict[str, tuple] = {}  # card key -> (what its parts say, since when they say it)
         self.bare_moved: dict[str, float] = {}  # card key -> when a tab of it that no session is known in was last at work
         self.last_seen: dict[str, float] = {}   # linked session -> when it was last seen alive, kept for once it has ended
@@ -596,13 +600,39 @@ class Delegations:
         `ties`: as a build read them once for all its cards; a click reads them anew"""
         return (any(slug and slug in (x["task"], *x["others"]) for x in (self.ties() if ties is None else ties).values())
                 or any(m.is_live(t) and ((slug and t.get("slug") == slug) or t.get("item") in items) for t in self.app.tabs.tab_list())
-                or bool({slug, *items} & (self.begun | set(self.app.collector.starting_items()))))
+                or bool({slug, *items} & (self.begun | self.in_grace() | set(self.app.collector.starting_items()))))
 
-    def nobody(self, slug: str, ties: dict | None = None) -> bool:
-        """Certainly no coordinator: nobody listens and nobody works on the task or on an item of it"""
+    def in_grace(self) -> set[str]:
+        """The tasks whose coordinator this page started within START_GRACE_S and no session tied to yet"""
+        now = self.app.clock()
+        with self.lock:
+            return {s for s, at in self.started.items() if 0 <= now - at < START_GRACE_S * 1000}
+
+    def candidates(self, slug: str, ties: dict | None = None) -> list[dict]:
+        """The live sessions of this Bridge that could be the coordinator of `slug` nobody tied yet: tied to no task
+        (or only weakly), at work or in a state nobody could read; never the control tab, a run of a program, or one the
+        person said is not this task. {id, sid, name, tab}"""
+        ties = self.ties() if ties is None else ties
+        refused = self.app.store.session_refused()
+        out = []
+        for x in self.app.sessions.state():
+            tie = ties.get(x.get("sid") or "")
+            if (tie and not tie["weak"]) or (x.get("tab") or {}).get("is_control") or (self.recognised.of(x.get("sid") or "") or {}).get("headless") \
+                    or slug in (refused.get(x.get("sid") or "") or {}):
+                continue
+            if not surely_idle(x):
+                out.append({"id": x["id"], "sid": x.get("sid"), "name": x["name"], "tab": tab_of([x])})
+        return out
+
+    def unheld(self, slug: str, ties: dict | None = None) -> bool:
+        """Nobody listens and nobody works on the task or on an item of it, as far as the ties go"""
         with self.lock:
             items = [i for i in self.items or [] if isinstance(i, dict) and i.get("task") == slug]
         return self.scanned and not self.reading and not inbox_listen.listening(self.app.root, slug, COORDINATOR) and not self.works(slug, *(i.get("id") for i in items), ties=ties)
+
+    def nobody(self, slug: str, ties: dict | None = None) -> bool:
+        """Certainly no coordinator: unheld, and no session tied to nothing is at work that could be it"""
+        return self.unheld(slug, ties) and not self.candidates(slug, ties)
 
     def is_control(self, tab: dict | None, started_for: str | None) -> bool:
         """Whether a tab steers the others, so no card sends words there: the control tab, and with the relay off, where
@@ -635,12 +665,16 @@ class Delegations:
         self.on_answer()
 
     def start_came(self, slug: str, failed: str | None) -> None:
-        """What the start of a coordinator came to: why it failed, None when it did not"""
+        """What the start of a coordinator came to: why it failed, None when it did not. One that started counts as on
+        its way for START_GRACE_S, since its tab and its session show only a while later"""
         with self.lock:
             self.begun = self.begun - {slug}
             self.failed.pop(slug, None)
             if failed:
                 self.failed[slug] = failed[:DETAIL_MAX]
+                self.started.pop(slug, None)
+            else:
+                self.started[slug] = self.app.clock()
 
     def on_it(self, slug: str, sessions: list[dict], works: dict) -> str:
         """Who is on a project that is not split yet: `nobody`; `maybe`, only a session that looked at it; `unaware`, only sessions a person linked to it by hand,
@@ -764,8 +798,9 @@ class Delegations:
         for i in items or []:
             if isinstance(i, dict) and i.get("task") in of_slug and i.get("state") in ("open", "deferred", "waiting"):
                 waiting.setdefault(i["task"], []).append((str(i.get("id")), " ".join(str(i.get("summary") or i.get("id")).split())))
-        with self.lock:
-            coming = self.begun | set(self.app.collector.starting_items())
+        with self.lock:      # a session tied to a task ends the grace of its start
+            self.started = {s: at for s, at in self.started.items() if not (s in of_slug and own[of_slug[s][0]["key"]])}
+        coming = self.begun | self.in_grace() | set(self.app.collector.starting_items())
         for t in tasks:
             key, mine = t["key"], own[t["key"]]
             tied = [(x, tie["weak"] or tie["task"] != t["slug"]) for x in self.app.sessions.state() for tie in (works.get(x.get("sid") or ""),)
@@ -800,7 +835,9 @@ class Delegations:
                         "close": close_of(t, one, None if items is None else sorted(waiting.get(t["slug"], [])), busy or maybe or tab_asks or self.reading, [x for x, weak in tied if weak])})
             # nothing of it moved for long, and nothing waits for the person or for a day the person set
             moved_last = self.activity_of(t, one, mine, pulls, now)
-            calm = not (asked or held[key] or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
+            # a part that waits for the person, with or without a question in the inbox, is waiting, not standing still
+            one["waits_you"] = [p["id"] for p in one["parts"] if waits_you(p)]
+            calm = not (asked or one["waits_you"] or held[key] or one["band"] == "finished" or t["slug"] in coming or t["status"] == "backlog")
             one["still"] = {"since_ms": int(moved_last), "waits": still_waits(one, t)} if calm and now - moved_last >= self.app.cfg.projects_still_min * 60_000 else None
             if one["band"] == "finished":           # nothing is started there, so a session that only looked is no news
                 one["there"] = [x for x in one["there"] if x["id"] not in {y["id"] for y, weak in tied if weak}]
@@ -815,13 +852,18 @@ class Delegations:
             whole = not card["parts"] and not card["problem"]
             card["unsplit"] = self.on_it(card["slug"], own[card["key"]], works) if whole else None
             idle = card["band"] == "resting" and bool(card["next"])      # it rests, and something in it could go on
-            empty = self.nobody(card["slug"], works)
+            held_by_none = self.unheld(card["slug"], works)
+            maybe_it = self.candidates(card["slug"], works) if held_by_none else []
+            empty = held_by_none and not maybe_it
             alone = can and empty
-            # its coordinator was there and ended, with something still open: Resume, on a click only
+            # its coordinator was there and ended, with something still open: Resume, on a click only. Where a session
+            # tied to nothing works, it may be the coordinator: not seen, and nothing to start beside it
             left = not card["parts"] or any(p["state"] not in ("done", "dropped") for p in card["parts"])
-            card["gone"] = self.gone_of(card["slug"], live) if empty and left and card["band"] != "finished" else None
-            if card["gone"]:
-                card["still"] = None                # that it ended says more
+            ended = self.gone_of(card["slug"], live) if held_by_none and left and card["band"] != "finished" else None
+            card["gone"] = ended if empty else None
+            card["unseen"] = maybe_it if held_by_none and maybe_it and card["band"] != "finished" and (ended or asks_one or whole or idle) else None
+            if card["gone"] or card["unseen"]:
+                card["still"] = None                # that it ended, or who may be it, says more
             card["start"] = alone and (asks_one or whole or idle or bool(card["gone"]))
             card["go_on"] = None
             if card["band"] != "finished" and alone:

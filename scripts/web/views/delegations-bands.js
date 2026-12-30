@@ -293,7 +293,7 @@ const PULL_DOT = { conflict: 'danger', failing: 'danger', cancelled: 'warning', 
 export function pullWords(p) {
   const d = T().delegations
   if (p.github !== 'open') return []
-  return [p.conflict ? ['conflict', d.conflict] : null, p.ci && d.ci[p.ci] && !['stuck', 'ci_wait'].includes(p.shown) ? [p.ci, d.ci[p.ci]] : null,
+  return [p.conflict ? ['conflict', d.conflict] : null, p.ci && d.ci[p.ci] && !['stuck', 'ci_wait'].includes(p.shown) ? [p.ci, d.ci[p.ci === 'passed' && p.required_unknown ? 'passed_unsure' : p.ci]] : null,
     p.behind ? ['behind', d.behind(p.behind)] : null].filter(Boolean)
 }
 
@@ -496,7 +496,7 @@ function Card({ card, s, c, h, place }) {
   const count = st => card.parts.filter(p => p.shown === st).length
   const agents = [...card.parts.flatMap(p => p.agents), ...card.agents]
   const asks = staysOpen(card).length > 0
-  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
+  const meta = [card.problem || card.unsplit ? null : d.done(card.done, card.total), card.asks ? d.asksHere(card.asks) : card.waits_you?.length ? d.asksHere(card.waits_you.length) : null, card.tab_asks ? html`<${Warn}>${d.asksInTab}<//>` : null, count('stuck') ? d.stuckHere(count('stuck')) : null,
     card.stream ? d.stream : null, card.tab?.workspace ? html`${d.workspace} ${isolated(card.tab.workspace)}` : null, movedWord(card.quiet_since_ms, s)]
   return html`<section class=${`panel panel-pad dlg-card${!card.problem && !card.unsplit && flowOf(card, s) ? ' is-wide' : ''}`} data-row=${card.key} aria-labelledby=${titleId(card)}>
     <div class="dlg-card-head"><div><h4 class="dlg-title" id=${titleId(card)} tabindex="-1" data-head=${card.key}>${isolated(card.title)}</h4><p class="muted small"><${Dots} list=${meta} /></p></div>
@@ -508,12 +508,20 @@ function Card({ card, s, c, h, place }) {
     ${card.no_close ? html`<p class="muted small">${d.noClose[card.no_close]}</p>` : null}
     ${card.failed ? html`<p class="dlg-broken" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     <${There} card=${card} s=${s} c=${c} h=${h} />
+    ${card.unseen ? html`<${Unseen} card=${card} s=${s} c=${c} />` : null}
     ${card.gone ? html`<p class="dlg-start dlg-gone small" role="status" data-spot=${`start/${card.key}`}><${Warn}>${d.lost.title}<//> <span class="muted">${d.lost.since(atWord(card.gone.since_ms, s))}</span>
       ${card.start && !personOf(s) ? html`<${Btn} variant="primary" busy=${!!h.went[card.key]?.busy} u="project-resume" onClick=${e => h.goOn(card, place, e)}>${d.lost.resume}<//>` : null}</p>`
       : card.start ? html`<p class="dlg-start muted small" data-spot=${`start/${card.key}`}>${card.unsplit ? d.unsplit.nobody : d.noCoordinator} <${Btn} busy=${!!h.went[card.key]?.busy} u="project-coordinator" onClick=${e => h.goOn(card, place, e)}>${d.startCoordinator}<//></p>` : null}
     <${Still} card=${card} s=${s} />
     <${Talk} k=${card.key} tab=${card.tab} asks=${card.tab_asks} s=${s} c=${c} h=${h} place=${place} />
   </section>`
+}
+
+/** Nobody tied is there, but a session tied to nothing works and may be the coordinator: no start, the way to its tab */
+function Unseen({ card, s, c }) {
+  const d = T().delegations
+  return html`<div class="dlg-there dlg-unseen small" role="status" data-spot=${`unseen/${card.key}`}><p><${Warn}>${d.lost.unseen}<//> <span class="muted">${d.lost.maybe}</span></p>
+    <ul>${card.unseen.map(x => html`<li key=${x.id}>${x.tab ? html`<button type="button" class="dlg-link" title=${x.tab.name} data-u="project-unseen-tab" onClick=${() => jumpToTab(s, c, x.tab.ref)}>${isolated(x.name)}</button>` : html`<span>${isolated(x.name)}</span>`}</li>`)}</ul></div>`
 }
 
 /** The time of the day it was, today; the day before that */
@@ -570,7 +578,7 @@ function Row({ card, s, c, h, place }) {
     <p class="dlg-row-meta">${rests ? html`<span>${[count, card.stream ? d.stream : null, quiet ? d.quiet(dayWord(quiet)) : null].filter(Boolean).join(', ')}</span>`
       : html`<span class="dlg-state is-done"><${Mark} of="done" />${[count, movedWord(quiet, s)].filter(Boolean).join(', ')}</span>`}
       ${card.problem ? html`<${Warn}>${d.unreadable}<//>` : card.unsplit ? html`<span>${d.noParts}</span>` : null}
-      ${card.gone ? html`<${Warn}>${d.lost.title}<//>` : null}
+      ${card.gone ? html`<${Warn}>${d.lost.title}<//>` : card.unseen ? html`<${Warn}>${d.lost.unseen}<//>` : null}
       ${card.next_said ? html`<span>${d.nextSaid} ${isolated(d.quoted(card.next_said))}</span>` : null}${next ? html`<span>${d.nextPart} ${isolated(d.quoted(next.what))}</span>` : null}
       ${stays.filter(x => !['parts', 'next', 'unread', 'there'].includes(x.kind)).map(x => html`<${Warn} key=${x.kind}>${d.stays[x.kind](x.n)}<//>`)}</p></div>
     <div class="btn-row" data-spot=${card.key}>${card.tab ? html`<${Btn} variant=${rests && !card.go_on ? 'secondary' : 'ghost'} title=${card.tab.name} u="project-tab" onClick=${() => jumpToTab(s, c, card.tab.ref)}>${T().btnToTab}<//>` : null}
@@ -578,6 +586,7 @@ function Row({ card, s, c, h, place }) {
       ${card.close && mine ? html`<${Btn} variant=${rests ? 'ghost' : 'secondary'} u="project-close" onClick=${e => h.close(card, place, e)}>${stays.length ? d.close.ask : d.close.close}<//>` : null}</div></div>
     ${card.failed ? html`<p class="dlg-broken dlg-row-told" role="status">${d.startFailed} ${isolated(card.failed)}</p>` : null}
     <${Still} card=${card} s=${s} row />
+    ${card.unseen ? html`<div class="dlg-row-told"><${Unseen} card=${card} s=${s} c=${c} /></div>` : null}
     ${h.told[card.key] ? html`<div class="dlg-row-told"><${Told} words=${h.told[card.key]} /></div>` : null}
     <${There} card=${card} s=${s} c=${c} h=${h} />
     ${card.no_close ? html`<p class="muted small dlg-row-told">${d.noClose[card.no_close]}</p>` : null}

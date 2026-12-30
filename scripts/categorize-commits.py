@@ -304,6 +304,8 @@ SCRIPTS_CORE_ALLOWLIST = frozenset({
     "scripts/inbox.py",
     "scripts/work-sync.py",
     "scripts/lib/parts.py",   # the parts of a task that several agents build (task.py part, parts)
+    "scripts/lib/pull_ci.py",   # what a pull request's CI says, one meaning for task.py and the cockpit
+    "scripts/tests/test_pull_ci.py",
     "scripts/lib/inbox_listen.py",  # inbox.py listen, its files read by the cockpit
     "scripts/lib/inbox_verbs.py",   # the verbs that end an item, shared with the cockpit
     "scripts/lib/bridge_language.py",   # language.conversation / .artifacts, `auto`, the one chain every program walks

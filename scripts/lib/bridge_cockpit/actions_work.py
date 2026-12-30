@@ -252,8 +252,11 @@ class WorkVerbs:
             raise self.not_applicable("a coordinator starts on an open task with parts", "slug")
         if saw is not None and saw != (task["next_said"] or ""):
             raise ActionError(409, "point_moved", self.tx["next_moved"], None)
-        if not self.app.delegations.nobody(slug):
+        page = self.app.delegations
+        if not page.unheld(slug):
             raise ActionError(409, "coordinator_there", self.tx["coordinator_there"], None)
+        if maybe := page.candidates(slug):      # a session tied to nothing works: it may be the coordinator
+            raise ActionError(409, "coordinator_unseen", self.tx["coordinator_unseen"].format(names=", ".join(x["name"] for x in maybe[:5])), None)
         self.start_coordinator(ctx, slug, task["title"])
 
     def start_coordinator(self, ctx: Ctx, slug: str, title: str) -> None:

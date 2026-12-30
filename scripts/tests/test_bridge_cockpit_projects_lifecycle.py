@@ -152,6 +152,8 @@ def test_a_coordinator_on_its_way_is_work(b):
     b.page.start_begins("export")
     assert (b.card()["band"], b.card()["close"], b.card()["quiet_since_ms"], b.card()["starting"]) == ("now", None, None, True)
     b.page.start_came("export", None)
+    assert b.card()["starting"] is True                                  # it started: on its way until a session ties
+    b.world.clock.now += dg.START_GRACE_S * 1000 + 1
     assert b.card()["starting"] is False
     b.app.collector.hold(["export"])
     assert (b.card()["band"], b.card()["starting"]) == ("now", True)
@@ -326,7 +328,8 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     put(b, parts=[part("a")], updated=72 * HOUR)
     path = c.session(1, [5], prompt="Take over the project export and go on", status="busy")
     c.scan()
-    assert b.card()["go_on"] == {"how": "start"} and b.app.session_tasks() == {}
+    # at work and tied to nothing: it may be the coordinator, so nothing is started beside it
+    assert b.card()["go_on"] is None and [x["name"] for x in b.card()["unseen"]] == ["work 1"] and b.app.session_tasks() == {}
     add(path, uses("Bash", command=command))
     c.scan()
     card = b.card()
@@ -340,7 +343,7 @@ def test_a_coordinator_started_by_hand_is_known_without_work_through(c, command,
     add(path, *[uses("Bash", command="ls")] * rec.RECENT)
     c.scan()
     # a mention ends with time, work does not: a long run does not name its task again and again
-    assert b.card()["go_on"] == (None if at_it else {"how": "start"}) and b.card()["at_work"] is at_it
+    assert b.card()["go_on"] is None and b.card()["at_work"] is at_it            # still at work, so it may still be it
 
 
 def test_a_session_is_at_the_task_it_worked_on_last_and_may_go_back_to_any_other(c):
