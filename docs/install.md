@@ -112,9 +112,14 @@ native Windows). It arms the same guard and repairs the discovery symlinks.
 - **Cursor** (agent mode) was tested by a contributor on Windows: it reads
   `AGENTS.md`, runs the first-session check on its own, finds skills when asked
   for them by name, and runs `/bridge-onboard` through to the private-home step.
-- **Other tools that read `AGENTS.md`** (Gemini CLI, Windsurf) get the
-  instructions, but their skill discovery is untested here. On a tool without
-  slash commands, ask for the skill by name and the agent reads its `SKILL.md`.
+- **Gemini CLI** was tested by a contributor on Windows: it discovers and runs
+  skills when explicitly requested, completes the `bridge-onboard` skill, and runs
+  `/bridge-status` and `/briefing` successfully. The validation script passed
+  all 80 checks. Automatic onboarding did not trigger from a generic greeting
+  in a fresh clone.
+- **Windsurf** (and other tools that read `AGENTS.md`) gets the instructions,
+  but its skill discovery is untested here. On a tool without slash commands,
+  ask for the skill by name and the agent reads its `SKILL.md`.
 
 Tool names per platform, and what a missing sub-agent API means:
 [tool-mapping.md](tool-mapping.md). On native Windows a checkout can turn the
